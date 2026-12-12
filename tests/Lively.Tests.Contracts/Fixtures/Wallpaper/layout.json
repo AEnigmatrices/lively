@@ -1,0 +1,26 @@
+[
+  {
+    "LivelyScreen": {
+      "DeviceId": "synthetic-left",
+      "DeviceName": "TEST_LEFT",
+      "DisplayName": "Left",
+      "Index": 1,
+      "IsPrimary": false,
+      "Bounds": "-1920, 0, 1920, 1080",
+      "WorkingArea": "-1920, 0, 1920, 1040"
+    },
+    "LivelyInfoPath": "C:\\SyntheticLivelyFixture\\Library\\left"
+  },
+  {
+    "LivelyScreen": {
+      "DeviceId": "synthetic-main",
+      "DeviceName": "TEST_MAIN",
+      "DisplayName": "Main",
+      "Index": 0,
+      "IsPrimary": true,
+      "Bounds": "0, 0, 2560, 1440",
+      "WorkingArea": "0, 0, 2560, 1400"
+    },
+    "LivelyInfoPath": "C:\\SyntheticLivelyFixture\\Library\\main"
+  }
+]

@@ -15,5 +15,6 @@
     <None Update="Fixtures/all-controls.json" CopyToOutputDirectory="PreserveNewest" />
     <None Update="Fixtures/Protobuf/*.contract.txt" CopyToOutputDirectory="PreserveNewest" />
     <None Update="Fixtures/Settings/*.json;Fixtures/Settings/*.txt" CopyToOutputDirectory="PreserveNewest" />
+    <None Update="Fixtures/Wallpaper/*.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

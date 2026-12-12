@@ -1,0 +1,20 @@
+{
+  "AppVersion": "2.0.0.0",
+  "Title": "Synthetic ไทย 日本語",
+  "Thumbnail": "thumb.png",
+  "Preview": "preview.gif",
+  "Desc": "Synthetic wallpaper for compatibility tests",
+  "Author": "Fixture author",
+  "License": "GPL-3.0",
+  "Contact": "https://example.invalid/",
+  "Type": 1,
+  "FileName": "index.html",
+  "Arguments": null,
+  "IsAbsolutePath": false,
+  "Id": null,
+  "Tags": [
+    "test",
+    "ไทย"
+  ],
+  "Version": 7
+}

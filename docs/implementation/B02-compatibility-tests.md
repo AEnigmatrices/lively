@@ -1,6 +1,6 @@
 # B2 — Compatibility and test infrastructure
 
-Status: IPC, control and Protobuf suite verified (41/41 passed); B2.4 settings tests introduced. B2 remains in progress. B1 historical baseline completed at 9d431213ae444fb0fff4f241bbc95af441543c2a. No application code changes.
+Status: IPC, controls, Protobuf and settings verified (61/61 passed); B2.5 wallpaper metadata/layout tests introduced. B2 remains in progress. B1 historical baseline completed at 9d431213ae444fb0fff4f241bbc95af441543c2a. No application code changes.
 
 ## Initial contract suite
 
@@ -40,4 +40,12 @@ Six new cases; CI minimum increased from 35 to 41. Replaced previous MSTEST0039 
 
 [Run 48972036724](https://github.com/AEnigmatrices/lively/actions/runs/48972036724), job 150624825397, commit 837c41f47dc5f2d5c851aa9687015b430a07f7ad: original restore/build/inventory succeeded; test project built and executed 61 cases, 60 passed, 1 failed, 0 skipped (549 ms). HistoricalSettingsFixturePreservesExplicitValues threw Newtonsoft.Json.JsonSerializationException: System.Drawing.Rectangle requires a JSON string, not an object. Test runner exit 2; CI correctly failed. Diagnostic artifact [16616335967](https://github.com/AEnigmatrices/lively/actions/runs/48972036724/artifacts/16616335967) uploaded; evidence from job logs, archive not independently examined.
 
-Cause: synthetic test fixture was authored with object-shaped Bounds and WorkingArea. Correct fixture to comma-separated X, Y, Width, Height strings and extend existing case to assert production writer string representation and reread geometry. No assertions removed, no tests skipped, minimum stays 61, no application change. Corrected run pending. Treat format as a compatibility detail to preserve; object-form support is not a baseline requirement.
+Cause: synthetic test fixture was authored with object-shaped Bounds and WorkingArea. Correct fixture to comma-separated X, Y, Width, Height strings and extend existing case to assert production writer string representation and reread geometry. No assertions removed, no tests skipped, minimum stays 61, no application change. Corrected run passed; see below. Treat format as a compatibility detail to preserve; object-form support is not a baseline requirement.
+
+### B2.4 corrected execution
+
+[Run 48972514078](https://github.com/AEnigmatrices/lively/actions/runs/48972514078), job 150626347859, commit 418a6ec519682260fdb2ea89215fba7ec764bed1. All workflow steps passed. CI TRX counter validation and retrieved job logs report 61/61 passed, zero failed/skipped, 574 ms. Corrected rectangle read/write/reread verified. [Artifact 16616082166](https://github.com/AEnigmatrices/lively/actions/runs/48972514078/artifacts/16616082166), 1,655,786 bytes, GitHub-reported SHA-256 bf1fca95983bbb8d6b3137b1363d570a4ed965361a7abc9551fa674289f419a6, expires 2026-12-19 12:13:43 UTC. Archive not independently unpacked for this run; evidence is job log and artifact metadata.
+
+## B2.5 — Wallpaper metadata and layouts
+
+20 new cases: 12 wallpaper category numeric IDs and classification contracts, eight metadata/storage/factory/layout cases. Synthetic 15-key LivelyInfo fixture, minimal defaults, portable path and preview/thumbnail behavior, explicit external reference with legacy thumbnail basename, online reference (no network access), missing metadata rejection, legacy LivelyScreen desktop layout and screensaver arrangement roundtrips. All filesystem writes to generated temporary directories; no native thumbnails, launch, archive traversal, or real desktop. Production Models, Common and factory used. CI minimum 81, verification pending. No production changes. Next verify CI and close B2 with evidence, or correct evidenced harness problems first. Security/path containment, transactional persistence, real IPC and native desktop testing remain later milestones.
