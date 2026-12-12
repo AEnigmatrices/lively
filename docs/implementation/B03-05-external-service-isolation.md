@@ -1,6 +1,6 @@
 # B3.5 — External service isolation
 
-Status: updater slice verified; Gallery service and primary UI isolation implemented, CI pending.
+Status: updater and Gallery primary isolation verified; residual UI and credential storage follow-up implemented, CI pending.
 
 ## Upstream updater
 
@@ -28,3 +28,15 @@ Source commit [4a5be27](https://github.com/AEnigmatrices/lively/commit/4a5be27c7
 - WinUI DI uses the parameterless constructor explicitly, removing backend endpoint and OAuth configuration from active composition. MainViewModel no longer initializes Gallery or subscribes to login/logout, main account controls removed. Gallery navigation retained as static unavailable-state page, with no login/subpage navigation. Library Gallery import and share upload reject before filesystem operations; local wallpaper import/export retained. No historical token file migrated, modified or deleted.
 - Seven added contract cases (141 expected) reference actual Gallery project and use throwing HTTP/token dependencies. Verify inert initialization, both OAuth code requests, all account/query/subscription operations, preservation of existing/nonexistent download files, no progress/event callbacks and upload stream unchanged. No actual networking, listener or desktop launch.
 - Remaining: review dormant Gallery viewmodels/dialog registrations and cache/token utilities, direct links outside the service boundary and residual updater UI; actual UI and no-egress acceptance later. Legacy dependencies retained for now, package convergence later. No final localization or permanent Gallery removal decision. No installer or release.
+
+## Gallery CI evidence
+
+[Run 48988018690](https://github.com/AEnigmatrices/lively/actions/runs/48988018690), commit 4a5be27c7ed9c4d7261854ca3bcad4907f036ff2, job 150675887296: full Release x64 build and 141/141 individual TRX Passed, zero failed/skipped; ten executable sets and twenty installer checks. Artifact 16621974345, 1,676,399 bytes, SHA-256 `2a0409e2c6f0b27e156704038d15c6f6938054d999b371a18d4d23de3c5e4bee` independently matched GitHub, run.txt commit matched.
+
+## Residual Gallery UI and credential storage
+
+Source commit [8f06d82](https://github.com/AEnigmatrices/lively/commit/8f06d82ad04e71028022d7f4075fbdece16f42d6), [run 48988775017](https://github.com/AEnigmatrices/lively/actions/runs/48988775017) in progress at first check.
+
+- Four dormant Gallery login/library/subscription/account pages now contain only local disabled-state notices, no viewmodel resolution or child navigation. Remove five dormant Gallery viewmodel registrations and Gallery-specific disk-cache registration. Profile and report dialogs show local unavailable message; restore returns an empty selection without enumerating the input. Remove upload/link buttons from share dialog, preserve local ZIP export.
+- JsonTokenStore is inert even if called directly: Get returns a new empty model, Set/Clear reject without accessing disk. Historical files remain untouched. Remove unused Watson 5.1.3 and CSharp.OperationResult 0.1.6 direct dependencies from Gallery project. Existing Common reference retains Microsoft.Extensions.Http for compatibility signature. No general package upgrades; review actual resolved inventory after CI.
+- Two additional tests (143 expected) verify isolated empty token state and rejection of write/clear. No production token file read or mutation. Historical viewmodels, DTOs and generic cache helpers remain compiled for now; no registration or navigation path for retired pages, disabled client remains the service boundary. Review remaining references at B3.6. User-initiated About/Help links are not automatic backend requests; retain attribution. User-initiated depth model release acquisition is distinct from application updates and remains subject to later verified artifact/download hardening. This is not an app-wide no-network guarantee. No installer, desktop execution or package release.
