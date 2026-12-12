@@ -1,0 +1,37 @@
+{
+  "AppVersion": "2.0.0.0",
+  "Language": "th-TH",
+  "Startup": false,
+  "AudioVolumeGlobal": 23,
+  "VideoPlayer": 5,
+  "GifPlayer": 2,
+  "PicturePlayer": 2,
+  "WebBrowser": 1,
+  "WallpaperArrangement": 2,
+  "AppFullscreenPause": 0,
+  "AppFocusPause": 1,
+  "ProcessMonitorAlgorithm": 3,
+  "WallpaperScaling": 2,
+  "WallpaperDir": "C:\\SyntheticLivelyFixture\\Library",
+  "SelectedDisplay": {
+    "DeviceId": "synthetic-monitor-1",
+    "DeviceName": "TEST_DISPLAY",
+    "DisplayName": "Synthetic display",
+    "Index": 2,
+    "IsPrimary": false,
+    "Bounds": {
+      "X": -1920,
+      "Y": 0,
+      "Width": 1920,
+      "Height": 1080
+    },
+    "WorkingArea": {
+      "X": -1920,
+      "Y": 0,
+      "Width": 1920,
+      "Height": 1040
+    }
+  },
+  "SelectedAudioOutputDisplay": null,
+  "ApplicationThemeBackgroundPath": null
+}

@@ -1,0 +1,3 @@
+# Settings fixtures
+
+Property names extracted from SettingsModel.cs at original baseline bbffe033a85e5b4b6f65e127bd01efef72ffa703 (86 public get/set properties). Existing names must remain readable/serializable; additions allowed. The JSON fixture is synthetic and partial, not an actual user's file or a recovered historical release file. Its paths and monitor data are inert. No production settings directory or UserSettingsService constructor is used. The tests intentionally do not freeze startup defaults, application identity, default data paths, or upstream service URLs. Storage helper rejection tests do not establish crash-safe writes or service-level recovery. Twelve selected persisted enums have explicit numeric checks; further enum coverage may be added.

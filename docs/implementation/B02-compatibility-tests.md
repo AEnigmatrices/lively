@@ -1,6 +1,6 @@
 # B2 — Compatibility and test infrastructure
 
-Status: initial suite introduced and verified (35/35 passed). B2 remains in progress. B1 historical baseline completed at 9d431213ae444fb0fff4f241bbc95af441543c2a. No application code changes.
+Status: IPC, control and Protobuf suite verified (41/41 passed); B2.4 settings tests introduced. B2 remains in progress. B1 historical baseline completed at 9d431213ae444fb0fff4f241bbc95af441543c2a. No application code changes.
 
 ## Initial contract suite
 
@@ -26,4 +26,12 @@ Next B2.3: generated Protobuf descriptors for all five schemas/services, 37 RPCs
 
 Added production Grpc.Common project reference and ProtobufContractTests. Five independently captured normalized fixtures from original source bbffe033a85e5b4b6f65e127bd01efef72ffa703; compare the compiled generated descriptor records with the fixtures rather than comparing mutable source files. Inventory test checks 5 services, 37 methods (31 unary / 6 server-streaming, no client-streaming), 33 messages, 175 fields (74 settings), 26 enums and 122 enum values, 5 deprecated fields and 1 deprecated RPC. Normalization preserves names, numbers, scalar/reference types, cardinality, streaming direction, import/package/syntax and deprecation/proto3-optional flags. Unsupported nested/oneof/reservation/extension additions require review. Fixtures are strict, including compatible additions; not a complete descriptor encoding or runtime transport test.
 
-Six new cases; CI minimum increased from 35 to 41. Replaced previous MSTEST0039 assertion with Assert.ThrowsExactly. No production schema/project/runtime edits. New suite execution pending. Next verify CI and TRX; then B2.4 settings/serialization.
+Six new cases; CI minimum increased from 35 to 41. Replaced previous MSTEST0039 assertion with Assert.ThrowsExactly. No production schema/project/runtime edits. New suite verified below.
+
+## B2.3 verification
+
+[Run 48971287066](https://github.com/AEnigmatrices/lively/actions/runs/48971287066), job 150622475213, commit 102c965888c497e24112f32434848b2dbf51fbbc. All steps passed; 41/41 cases passed, zero failed/skipped, 500 ms reported. [Artifact 16615208821](https://github.com/AEnigmatrices/lively/actions/runs/48971287066/artifacts/16615208821) downloaded, ZIP SHA-256 1a8f631366cae6c6c78c8dc6d0714d27b1b19dde8d01ab0a50039135137137e9 matches metadata; TRX SHA-256 497fbc898f8ee22b63c90515771591adec0f54de4f1dc58ed9a0f3e6f633d8b6, all 41 individual outcomes Passed. Expires 2026-12-19 12:00:23 UTC. No MSTEST0039 observed. No source fixes.
+
+## B2.4 — Settings and serialization
+
+20 new cases: 12 selected persisted enum number contracts and eight settings/storage/app-rule cases. 86 baseline property names from original SettingsModel, partial synthetic historical-style settings fixture with nested monitor geometry and explicit nulls, omitted defaults, file roundtrip and numeric JSON, null/malformed/missing file rejection, app-rule order and values. Actual Models and JsonStorage assemblies; unique temporary directories, no production data paths or UserSettingsService construction. Do not freeze startup/identity paths or external URL defaults. This is not crash-safe persistence, service recovery, settings RPC mapping, or full historical-version compatibility verification. CI minimum 61, execution pending. Next verify TRX, then B2.5 metadata/layout contracts.
