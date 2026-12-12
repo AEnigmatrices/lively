@@ -25,7 +25,6 @@ namespace Lively.UI.WinUI
         private readonly IDesktopCoreClient desktopCore;
         private readonly IUserSettingsClient userSettings;
         private readonly LibraryViewModel libraryVm;
-        private readonly AppUpdateViewModel appUpdateVm;
         private readonly IDialogService dialogService;
         private readonly ICommandsClient commands;
         private readonly IMainNavigator navigator;
@@ -37,7 +36,6 @@ namespace Lively.UI.WinUI
             ICommandsClient commands,
             IUserSettingsClient userSettings,
             LibraryViewModel libraryVm,
-            AppUpdateViewModel appUpdateVm,
             IResourceService i18n,
             IMainNavigator navigator)
         {
@@ -46,7 +44,6 @@ namespace Lively.UI.WinUI
             this.userSettings = userSettings;
             this.dialogService = dialogService;
             this.commands = commands;
-            this.appUpdateVm = appUpdateVm;
             this.navigator = navigator;
             this.i18n = i18n;
 
@@ -112,7 +109,7 @@ namespace Lively.UI.WinUI
 
                 this.Close();
             }
-            else if (libraryVm.IsWorking || appUpdateVm.IsUpdateDownloading)
+            else if (libraryVm.IsWorking)
             {
                 args.Handled = true;
 
@@ -124,7 +121,6 @@ namespace Lively.UI.WinUI
                                                             false);
                 if (result == DialogResult.primary)
                 {
-                    appUpdateVm.CancelCommand.Execute(null);
                     libraryVm.CancelAllDownloads();
                     libraryVm.IsBusy = true;
 
