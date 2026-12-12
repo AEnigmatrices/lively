@@ -32,7 +32,6 @@ namespace Lively.UI.Shared.ViewModels
         private readonly IDispatcherService dispatcher;
         private readonly IAppThemeFactory themeFactory;
         private readonly IAppUpdaterClient appUpdater;
-        private readonly GalleryClient galleryClient;
         private readonly IDialogService dialogService;
         private readonly LibraryViewModel libraryVm;
         private readonly IFileService fileService;
@@ -49,7 +48,6 @@ namespace Lively.UI.Shared.ViewModels
                              IDisplayManagerClient displayManager,
                              ICommandsClient commandsClient,
                              IAppThemeFactory themeFactory,
-                             GalleryClient galleryClient,
                              IDownloadService downloader,
                              IDialogService dialogService,
                              IAppUpdaterClient appUpdater,
@@ -62,7 +60,6 @@ namespace Lively.UI.Shared.ViewModels
             this.userSettings = userSettings;
             this.desktopCore = desktopCore;
             this.displayManager = displayManager;
-            this.galleryClient = galleryClient;
             this.dialogService = dialogService;
             this.themeFactory = themeFactory;
             this.dispatcher = dispatcher;
@@ -77,8 +74,6 @@ namespace Lively.UI.Shared.ViewModels
             desktopCore.WallpaperError += DesktopCore_WallpaperError;
             navigator.ContentPageChanged += Navigator_ContentPageChanged;
             appUpdater.UpdateChecked += AppUpdater_UpdateChecked;
-            galleryClient.LoggedOut += GalleryClient_LoggedOut;
-            galleryClient.LoggedIn += GalleryClient_LoggedIn;
             i18n.CultureChanged += I18n_CultureChanged;
 
             // For SelectedItem: OpenHomeCommand() in NavigationView.Loaded since INavigator.Frame needs to be initialized.
@@ -90,7 +85,6 @@ namespace Lively.UI.Shared.ViewModels
 
             i18n.SetCulture(userSettings.Settings.Language);
             _ = SetAppTheme(userSettings.Settings.ApplicationThemeBackground);
-            _ = GalleryInit();
 
             if (!desktopCore.IsCoreInitialized)
                 ShowError(new WorkerWException(i18n.GetString("LivelyExceptionWorkerWSetupFail")));
@@ -511,63 +505,6 @@ namespace Lively.UI.Shared.ViewModels
                     }
                     break;
             }
-        }
-
-        private async Task GalleryInit()
-        {
-            try
-            {
-                await galleryClient.InitializeAsync();
-            }
-            catch (UnauthorizedAccessException ex1)
-            {
-                Logger.Info($"Skipping login: {ex1?.Message}");
-            }
-            catch (Exception ex2)
-            {
-                Logger.Error($"Failed to login: {ex2}");
-            }
-        }
-
-        private void GalleryClient_LoggedOut(object sender, object e)
-        {
-            dispatcher.TryEnqueue(() =>
-            {
-                IsLoggedIn = false;
-                // Close authorized flyout.
-            });
-        }
-
-        private void GalleryClient_LoggedIn(object sender, object e)
-        {
-            dispatcher.TryEnqueue(() =>
-            {
-                IsLoggedIn = true;
-                navigator.NavigateTo(ContentPageType.library);
-                DisplayUserName = galleryClient.CurrentUser.DisplayName;
-                if (LinkUtil.TrySanitizeUrl(galleryClient.CurrentUser.AvatarUrl, out Uri uri))
-                    DisplayAvatar = uri;
-            });
-        }
-
-        [RelayCommand]
-        private void GalleryAuth()
-        {
-            navigator.NavigateTo(ContentPageType.gallery);
-            // Close unauthorized flyout.
-        }
-
-        [RelayCommand]
-        private async Task GalleryLogout()
-        {
-            await galleryClient.LogoutAsync();
-        }
-
-        [RelayCommand]
-        private async Task GalleryEditProfile()
-        {
-            // Close authorized flyout.
-            await dialogService.ShowGalleryEditProfileDialogAsync();
         }
 
         private MainNavigationItem[] GetPages()

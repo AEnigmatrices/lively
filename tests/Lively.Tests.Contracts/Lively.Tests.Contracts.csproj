@@ -11,6 +11,7 @@
     <ProjectReference Include="../../src/Lively/Lively.Models/Lively.Models.csproj" />
     <ProjectReference Include="../../src/Lively/Lively.Common/Lively.Common.csproj" />
     <ProjectReference Include="../../src/Lively/Lively.Grpc.Common/Lively.Grpc.Common.csproj" />
+    <ProjectReference Include="../../src/Lively/Lively.Gallery.Client/Lively.Gallery.Client.csproj" />
     <None Include="../../src/Lively/Lively/Assets/Plugins/Mpv/LivelyProperties.json" Link="Fixtures/mpv-properties.json" CopyToOutputDirectory="PreserveNewest" />
     <Compile Include="../../src/Lively/Lively.Utility.Screensaver/ForkLaunchPath.cs" Link="ForkLaunchPath.cs" />
     <Compile Include="../../src/Lively/Lively.Common.Services/GithubUpdaterService.cs" Link="GithubUpdaterService.cs" />

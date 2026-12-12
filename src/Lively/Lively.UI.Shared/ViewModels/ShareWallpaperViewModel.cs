@@ -32,12 +32,6 @@ namespace Lively.UI.Shared.ViewModels
             this.libraryVm = libraryVm;
             this.fileService = fileService;
 
-            if (galleryClient.IsLoggedIn)
-                canUploadFile = true;
-
-#if DEBUG != true
-            canUploadFile = false;
-#endif
         }
 
         [ObservableProperty]
@@ -84,30 +78,8 @@ namespace Lively.UI.Shared.ViewModels
             }
         }
 
-        private async Task UploadFile()
-        {
-            var tempFile = Path.Combine(Constants.CommonPaths.TempDir, Path.GetRandomFileName() + ".zip");
-            try
-            {
-                canUploadFile = false;
-                GalleryFileUploadCommand.NotifyCanExecuteChanged();
-
-                await libraryVm.WallpaperExport(Model, tempFile);
-                using var fs = new FileStream(tempFile, FileMode.Open);
-                await galleryClient.UploadWallpaperAsync(fs);
-            }
-            finally
-            {
-                canUploadFile = true;
-                GalleryFileUploadCommand.NotifyCanExecuteChanged();
-
-                try
-                {
-                    File.Delete(tempFile);
-                }
-                catch { }
-            }
-        }
+        private Task UploadFile() =>
+            Task.FromException(new NotSupportedException("Gallery is disabled in this fork."));
 
         private async Task CopyLink()
         {

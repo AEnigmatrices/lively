@@ -441,82 +441,8 @@ namespace Lively.UI.Shared.ViewModels
             }
         }
 
-        public async Task AddWallpaperGallery(GalleryModel obj)
-        {
-            var libItem = wallpaperLibraryFactory.CreateFromMetadata(obj.LivelyInfo);
-            libItem.ImagePath = obj.Image;
-            var downloadFile = Path.Combine(Constants.CommonPaths.TempDir, Path.ChangeExtension(libItem.LivelyInfo.Id, ".zip"));
-            var cts = new CancellationTokenSource();
-            var downloadItem = (libItem.LivelyInfo.Id, cts);
-            downloading.Add(downloadItem);
-
-            try
-            {
-                await galleryClient.SubscribeToWallpaperAsync(libItem.LivelyInfo.Id);
-            }
-            catch (Exception e)
-            {
-                Logger.Error($"Failed to subscribe wallpaper: {e}");
-            }
-
-            try
-            {
-                libItem.IsDownloading = true;
-                Logger.Info($"Download Wallpaper -> Title: {libItem.Title} Id: {libItem.LivelyInfo.Id}");
-                LibraryItems.Insert(0, libItem);
-                await galleryClient.DownloadWallpaperAsync(libItem.LivelyInfo.Id, downloadFile, cts.Token, (progress, downloaded, totalSize) =>
-                {
-                    downloaded /= 1024 * 1024;
-                    totalSize /= 1024 * 1024;
-
-                    libItem.DownloadingProgress = progress;
-                    libItem.DownloadingProgressText = $"{downloaded:0.##}/{totalSize:0.##} MB";
-                    WallpaperDownloadProgress?.Invoke(this, (libItem.LivelyInfo.Id, progress, downloaded, totalSize));
-                });
-                var isSelected = SelectedItem == libItem;
-                LibraryItems.Remove(libItem);
-                var installed = await AddWallpaperFileGallery(downloadFile, libItem.LivelyInfo.Id);
-                if (isSelected)
-                {
-                    //Apply wallpaper
-                    SelectedItem = (LibraryModel)installed;
-                }
-
-                libItem.IsSubscribed = true;
-                WallpaperDownloadCompleted?.Invoke(this, libItem.LivelyInfo.Id);
-            }
-            catch (OperationCanceledException)
-            {
-                Logger.Info($"User cancelled gallery wallpaper download: {libItem.Title}");
-                WallpaperDownloadFailed?.Invoke(this, libItem.LivelyInfo.Id);
-            }
-            catch (Exception e)
-            {
-                Logger.Error($"Failed to add gallery wallpaper: {e}");
-                WallpaperDownloadFailed?.Invoke(this, libItem.LivelyInfo.Id);
-            }
-            finally
-            {
-                libItem.IsDownloading = false;
-                libItem.DownloadingProgress = 0;
-                libItem.DownloadingProgressText = "-/- MB";
-                downloading.Remove(downloadItem);
-
-                //Remove visual only item from user library
-                if (LibraryItems.Contains(libItem))
-                    LibraryItems.Remove(libItem);
-
-                //Delete temp file(s)
-                if (File.Exists(downloadFile))
-                {
-                    try
-                    {
-                        File.Delete(downloadFile);
-                    }
-                    catch { /* Core will empty temp directory next time app is started */ }
-                }
-            }
-        }
+        public Task AddWallpaperGallery(GalleryModel obj) =>
+            Task.FromException(new NotSupportedException("Gallery is disabled in this fork."));
 
         private async Task<LibraryModel> AddWallpaperFileGallery(string filePath, string id)
         {
