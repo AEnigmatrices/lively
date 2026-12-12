@@ -3,6 +3,7 @@ using Lively.Common.Helpers.Pinvoke;
 using Lively.Common.Services;
 using Lively.Core.Display;
 using Lively.Core.Watchdog;
+using Lively.Models;
 using System.Threading;
 using System;
 using System.Diagnostics;
@@ -38,16 +39,8 @@ namespace Lively.Services
                 Logger.Warn("Process is running elevated, UI may not function properly.");
             }
 
-            if (PackageUtil.IsRunningAsPackaged)
-            {
-                fileName = Path.Combine(Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, @"..\")), "Lively.UI.WinUI.exe");
-                workingDirectory = Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, @"..\"));
-            }
-            else
-            {
-                fileName = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "plugins", "UI", "Lively.UI.WinUI.exe");
-                workingDirectory = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "plugins", "UI");
-            }
+            workingDirectory = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "plugins", "UI");
+            fileName = Path.Combine(workingDirectory, ForkIdentity.UiExecutableName);
         }
 
         public void ShowUI()
@@ -153,6 +146,9 @@ namespace Lively.Services
         // registered before waiting for its window or enabling its exit event.
         private Process StartOwnedUi(string arguments, bool main)
         {
+            if (PackageUtil.IsRunningAsPackaged)
+                throw new InvalidOperationException("The fork supports unpackaged UI launch only.");
+
             var child = new Process
             {
                 StartInfo = new ProcessStartInfo

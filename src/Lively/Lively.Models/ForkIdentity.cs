@@ -18,6 +18,13 @@ namespace Lively.Models
         public const string CoreExecutableName = Prefix + ".Core.exe";
         public const string ScreensaverExecutableName = Prefix + ".Screensaver.exe";
         public const string WatchdogExecutableName = Prefix + ".Watchdog.exe";
+        public const string UiExecutableName = Prefix + ".UI.exe";
+        public const string CliExecutableName = Prefix + ".Cli.exe";
+        public const string ConsoleDemoExecutableName = Prefix + ".ConsoleDemo.exe";
+        public const string CefExecutableName = Prefix + ".Player.CefSharp.exe";
+        public const string WebView2ExecutableName = Prefix + ".Player.WebView2.exe";
+        public const string WmfExecutableName = Prefix + ".Player.Wmf.exe";
+        public const string LibVlcExecutableName = Prefix + ".Player.Vlc.exe";
         public const string InstallerRegistryPath =
             @"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\" + InstallerAppId + "_is1";
         public const string CoreMutex = @"Local\" + Prefix + ".Core";

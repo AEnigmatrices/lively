@@ -7,6 +7,7 @@ using Lively.Gallery.Client;
 using Lively.Grpc.Client;
 using Lively.ML.DepthEstimate;
 using Lively.Models.Enums;
+using Lively.Models;
 using Lively.UI.Shared.Factories;
 using Lively.UI.Shared.ViewModels;
 using Lively.UI.WinUI.Services;
@@ -57,7 +58,7 @@ namespace Lively.UI.WinUI
         {
             if (!AppLifeCycleUtil.IsAppMutexRunning(SingleInstance.UniqueAppName))
             {
-                _ = NativeMethods.MessageBox(IntPtr.Zero, "Wallpaper core is not running, run Lively.exe first before opening UI.", "Lively Wallpaper", 16);
+                _ = NativeMethods.MessageBox(IntPtr.Zero, $"Wallpaper core is not running, run {ForkIdentity.CoreExecutableName} first before opening UI.", "Lively Wallpaper", 16);
                 //Sad dev noises.. this.Exit() does not work without Window: https://github.com/microsoft/microsoft-ui-xaml/issues/5931
                 Process.GetCurrentProcess().Kill();
             }
