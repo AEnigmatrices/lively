@@ -71,7 +71,7 @@ namespace Lively
             catch (Exception ex)
             {
                 Logger.Error($"Wallpaper directory setup failed: {ex.Message}, falling back to default.");
-                userSettings.Settings.WallpaperDir = Path.Combine(Constants.CommonPaths.AppDataDir, "Library");
+                userSettings.Settings.WallpaperDir = ForkIdentity.DefaultLibraryDirectory;
                 CreateWallpaperDir(userSettings.Settings.WallpaperDir);
                 userSettings.Save<SettingsModel>();
             }

@@ -1,4 +1,5 @@
-﻿using System;
+﻿using Lively.Common;
+using System;
 using System.IO;
 using System.Windows.Forms;
 
@@ -15,8 +16,7 @@ namespace Lively.Player.CefSharp
             try
             {
                 //Deleting old CEF logfile if any.
-                File.Delete(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                    "Lively Wallpaper", "Cef", "logfile.txt"));
+                File.Delete(Path.Combine(Constants.CommonPaths.TempCefDir, "logfile.txt"));
             }
             catch { }
 

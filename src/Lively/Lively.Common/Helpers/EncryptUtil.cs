@@ -1,4 +1,5 @@
 ﻿using Lively.Common.Helpers.Storage;
+using Lively.Models;
 using Newtonsoft.Json;
 using System.Security.Cryptography;
 using System.Text;
@@ -9,7 +10,7 @@ namespace Lively.Common.Helpers
     public static class EncryptUtil
     {
         // Create byte array for additional entropy when using Protect method.
-        private static readonly byte[] additionalEntropy = Encoding.UTF8.GetBytes(Constants.SingleInstance.UniqueAppName);
+        private static readonly byte[] additionalEntropy = Encoding.UTF8.GetBytes(ForkIdentity.TokenStoreEntropy);
 
         public static byte[] Protect(byte[] data) => ProtectedData.Protect(data, additionalEntropy, DataProtectionScope.CurrentUser);
 

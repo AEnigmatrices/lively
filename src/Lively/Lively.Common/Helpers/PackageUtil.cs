@@ -44,7 +44,7 @@ public static class PackageUtil
 
         var localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
         var packageFamilyName = GetPackageFamilyName();
-        return Path.Combine(localAppData, "Packages", packageFamilyName, "LocalCache", "Local", Constants.ApplicationType.Name);
+        return Path.Combine(localAppData, "Packages", packageFamilyName, "LocalCache", "Local", Lively.Models.ForkIdentity.Prefix);
     }
 
     /// <summary>

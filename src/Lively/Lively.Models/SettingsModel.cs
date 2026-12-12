@@ -155,7 +155,7 @@ namespace Lively.Models
             ScreensaverAudioIdleCheck = true;
             AppVersion = System.Reflection.Assembly.GetEntryAssembly().GetName().Version.ToString();
             AppPreviousVersion = string.Empty;
-            Startup = true;
+            Startup = ForkIdentity.StartupDefault;
             IsFirstRun = true;
             ControlPanelOpened = false;
             AppFocusPause = AppRules.ignore;
@@ -192,7 +192,7 @@ namespace Lively.Models
             TileSize = 1;
             DisplayIdentification = DisplayIdentificationMode.deviceId;
             UIMode = LivelyGUIState.normal;
-            WallpaperDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Lively Wallpaper", "Library");
+            WallpaperDir = ForkIdentity.DefaultLibraryDirectory;
             WallpaperDirMoveExistingWallpaperNewDir = true;
             SysTrayIcon = true;
             WebDebugPort = string.Empty;

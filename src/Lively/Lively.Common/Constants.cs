@@ -1,4 +1,5 @@
 ﻿using Lively.Common.Helpers;
+using Lively.Models;
 using Lively.Models.Enums;
 using System;
 using System.IO;
@@ -9,7 +10,7 @@ namespace Lively.Common
     {
         public static class CommonPaths
         {
-            public static string AppDataDir { get; } = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), ApplicationType.Name);
+            public static string AppDataDir { get; } = ForkIdentity.DataRoot;
             public static string LogDir { get; } = Path.Combine(AppDataDir, "logs");
             public static string LogDirUI { get; } = Path.Combine(AppDataDir, "UI"); //temp use..
             public static string TempDir { get; } = Path.Combine(AppDataDir, "temp");
@@ -23,8 +24,9 @@ namespace Lively.Common
             public static string MusicAppExclusionRulesPath { get; } = Path.Combine(AppDataDir, "MusicAppExclusionRules.json");
             public static string WeatherSettingsPath { get; } = Path.Combine(AppDataDir, "WeatherSettings.json");
             public static string ThemeDir { get; } = Path.Combine(AppDataDir, "Themes");
-            public static string ThemeCacheDir { get; } = Path.Combine(Path.GetTempPath(), "Lively Wallpaper", "themes");
-            public static string CefRootCacheDir { get; } = Path.Combine(Path.GetTempPath(), "Lively Wallpaper", "CEF");
+            public static string ThemeCacheDir { get; } = Path.Combine(ForkIdentity.TemporaryRoot, "themes");
+            public static string CefRootCacheDir { get; } = Path.Combine(ForkIdentity.TemporaryRoot, "CEF");
+            public static string GalleryCacheDir { get; } = Path.Combine(ForkIdentity.TemporaryRoot, "gallery");
             public static string TokensPath { get; } = Path.Combine(AppDataDir, "Tokens.dat");
             public static string ScreenshotDir { get; } = Path.Combine(AppDataDir, "Screenshots");
         }
