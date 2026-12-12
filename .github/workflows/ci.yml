@@ -1,0 +1,55 @@
+name: Windows baseline
+
+on:
+  push:
+    branches: [core-separation]
+    paths:
+      - 'src/**'
+      - 'eng/**'
+      - 'global.json'
+      - '.github/workflows/ci.yml'
+      - 'Directory.Build.*'
+      - 'Directory.Packages.props'
+      - 'NuGet.Config'
+      - 'tests/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  baseline:
+    name: Original solution - Release x64
+    runs-on: windows-2025
+    timeout-minutes: 40
+    env:
+      DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+      DOTNET_NOLOGO: '1'
+      BASELINE_LOG_DIR: ${{ runner.temp }}/lively-baseline
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Initialize diagnostics
+        run: |
+          New-Item -ItemType Directory -Force -Path $env:BASELINE_LOG_DIR | Out-Null
+          @("Commit: $env:GITHUB_SHA", "Runner: $env:RUNNER_OS / $env:RUNNER_ARCH", "Image: $env:ImageOS / $env:ImageVersion") |
+            Set-Content -LiteralPath (Join-Path $env:BASELINE_LOG_DIR 'run.txt')
+      - name: Install pinned baseline SDK
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+      - name: Inventory, restore and compile
+        run: ./eng/scripts/Build-Baseline.ps1 -LogDirectory $env:BASELINE_LOG_DIR
+      - name: Upload diagnostics only
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: baseline-diagnostics-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ env.BASELINE_LOG_DIR }}
+          retention-days: 7
+          if-no-files-found: warn
