@@ -1,0 +1,34 @@
+[CmdletBinding()]
+param([Parameter(Mandatory)][string]$LogDirectory)
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+$PSNativeCommandUseErrorActionPreference = $false
+$root = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
+$project = Join-Path $root 'tests/Lively.Tests.Contracts/Lively.Tests.Contracts.csproj'
+$results = Join-Path $LogDirectory 'contract-results'
+New-Item -ItemType Directory -Force -Path $results | Out-Null
+
+function Invoke-TestCommand([string[]]$Arguments, [string]$LogName) {
+    & dotnet @Arguments 2>&1 | Tee-Object -FilePath (Join-Path $LogDirectory $LogName) | Out-Host
+    if ($LASTEXITCODE -ne 0) { throw "dotnet $($Arguments[0]) failed: $LASTEXITCODE" }
+}
+
+Push-Location $root
+try {
+    Invoke-TestCommand -Arguments @('restore', $project) -LogName 'contract-restore.txt'
+    Invoke-TestCommand -Arguments @('build', $project, '--no-restore', '--configuration', 'Release') -LogName 'contract-build.txt'
+    Invoke-TestCommand -Arguments @('run', '--project', $project, '--no-build', '--no-restore', '--configuration', 'Release', '--', '--minimum-expected-tests', '35', '--report-trx', '--results-directory', $results) -LogName 'contract-test.txt'
+    $reports = @(Get-ChildItem -LiteralPath $results -Filter '*.trx' -File)
+    if ($reports.Count -ne 1) { throw "Expected one TRX report; found $($reports.Count)." }
+    [xml]$trx = Get-Content -Raw -LiteralPath $reports[0].FullName
+    $counters = $trx.SelectSingleNode("//*[local-name()='ResultSummary']/*[local-name()='Counters']")
+    if ($null -eq $counters) { throw 'TRX counters missing.' }
+    $total = [int]$counters.GetAttribute('total')
+    $passed = [int]$counters.GetAttribute('passed')
+    $failed = [int]$counters.GetAttribute('failed')
+    Write-Host "Contract test evidence: total=$total passed=$passed failed=$failed"
+    if ($total -lt 35 -or $passed -ne $total -or $failed -ne 0) {
+        throw 'Contract suite did not execute and pass all expected tests.'
+    }
+}
+finally { Pop-Location }

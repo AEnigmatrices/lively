@@ -1,0 +1,16 @@
+<Project Sdk="MSTest.Sdk/3.10.4">
+  <PropertyGroup>
+    <TargetFramework>net9.0</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <UseVSTest>false</UseVSTest>
+    <EnableMicrosoftTestingExtensionsTrxReport>true</EnableMicrosoftTestingExtensionsTrxReport>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/Lively/Lively.Models/Lively.Models.csproj" />
+    <ProjectReference Include="../../src/Lively/Lively.Common/Lively.Common.csproj" />
+    <None Include="../../src/Lively/Lively/Assets/Plugins/Mpv/LivelyProperties.json" Link="Fixtures/mpv-properties.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Update="Fixtures/all-controls.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

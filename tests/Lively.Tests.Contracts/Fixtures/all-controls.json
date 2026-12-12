@@ -1,0 +1,60 @@
+{
+  "slider": {
+    "type": "slider",
+    "text": "Slider",
+    "min": 0,
+    "max": 100,
+    "value": 42,
+    "tick": 10
+  },
+  "textbox": {
+    "type": "textbox",
+    "text": "Text",
+    "value": "ไทย"
+  },
+  "dropdown": {
+    "type": "dropdown",
+    "text": "Dropdown",
+    "items": [
+      "One",
+      "Two"
+    ],
+    "value": 1
+  },
+  "folder": {
+    "type": "folderDropdown",
+    "text": "Folder",
+    "folder": "images",
+    "filter": "*.png",
+    "value": null
+  },
+  "scaler": {
+    "type": "scalerDropdown",
+    "text": "Scaler",
+    "items": [
+      "None",
+      "Fill"
+    ],
+    "value": 1
+  },
+  "button": {
+    "type": "button",
+    "text": "Button",
+    "value": "Apply"
+  },
+  "color": {
+    "type": "color",
+    "text": "Color",
+    "value": "#112233"
+  },
+  "checkbox": {
+    "type": "checkbox",
+    "text": "Checkbox",
+    "value": true
+  },
+  "label": {
+    "type": "label",
+    "text": "Label",
+    "value": "Information"
+  }
+}

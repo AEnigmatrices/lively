@@ -46,6 +46,8 @@ jobs:
           global-json-file: global.json
       - name: Inventory, restore and compile
         run: ./eng/scripts/Build-Baseline.ps1 -LogDirectory $env:BASELINE_LOG_DIR
+      - name: Execute compatibility contracts
+        run: ./eng/scripts/Test-Contracts.ps1 -LogDirectory $env:BASELINE_LOG_DIR
       - name: Upload diagnostics only
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
