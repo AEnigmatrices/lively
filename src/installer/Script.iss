@@ -1,4 +1,6 @@
-﻿; Inno Setup
+﻿#error Historical x86 installer is unsupported and must not be compiled
+
+; Inno Setup
 ; https://jrsoftware.org/isinfo.php
 
 #define MyAppName "Lively Wallpaper"

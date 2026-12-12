@@ -16,6 +16,7 @@ function Invoke-TestCommand([string[]]$Arguments, [string]$LogName) {
 Push-Location $root
 try {
     & (Join-Path $PSScriptRoot 'Test-ExecutableIdentity.ps1') -LogDirectory $LogDirectory
+    & (Join-Path $PSScriptRoot 'Test-InstallerIsolation.ps1') -LogDirectory $LogDirectory
     Invoke-TestCommand -Arguments @('restore', $project) -LogName 'contract-restore.txt'
     Invoke-TestCommand -Arguments @('build', $project, '--no-restore', '--configuration', 'Release') -LogName 'contract-build.txt'
     Invoke-TestCommand -Arguments @('run', '--project', $project, '--no-build', '--no-restore', '--configuration', 'Release', '--', '--minimum-expected-tests', '121', '--report-trx', '--results-directory', $results) -LogName 'contract-test.txt'

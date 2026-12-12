@@ -1,6 +1,6 @@
 # B3 — Independent identity and installation isolation
 
-Status: B3.1 complete; B3.2 source/contract checkpoint complete (95/95 verified); B3.3 in progress. [Verified inventory evidence](B03-identity-inventory-evidence.md) records CI artifact, counts, classifications and additional direct path consumers. No application changes. B2 baseline 73ae7674dbea6002aaf768ac09f0960ecd25961d, 81/81 tests passed. See [A10](../audit/A10-application-identity.md), [A14](../audit/A14-external-services.md), [ADR-011](../decisions/ADR-011.md), [ADR-012](../decisions/ADR-012.md) and [security requirements](../security/README.md). No installable output until applicable release gates.
+Status: B3.1 complete; B3.2 source/contract checkpoint complete (95/95 verified); B3.3 source/contract checkpoint complete (121/121 and 10/10 output identities verified); B3.4 in progress. [Verified inventory evidence](B03-identity-inventory-evidence.md) records CI artifact, counts, classifications and additional direct path consumers. No application changes. B2 baseline 73ae7674dbea6002aaf768ac09f0960ecd25961d, 81/81 tests passed. See [A10](../audit/A10-application-identity.md), [A14](../audit/A14-external-services.md), [ADR-011](../decisions/ADR-011.md), [ADR-012](../decisions/ADR-012.md) and [security requirements](../security/README.md). No installable output until applicable release gates.
 
 | Step | Work package | Evidence required |
 | --- | --- | --- |

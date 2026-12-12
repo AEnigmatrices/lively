@@ -16,6 +16,12 @@
     <CETCompat>false</CETCompat>
   </PropertyGroup>
 
+  <!-- The upstream manifest remains for historical reference only. -->
+  <Target Name="RejectForkStorePackaging" BeforeTargets="PrepareForBuild;Publish;GenerateAppxPackage"
+          Condition="'$(IsMsixRelease)' == 'true' Or '$(WindowsPackageType)' != 'None'">
+    <Error Text="Store/MSIX packaging is unsupported by this fork." />
+  </Target>
+
   <PropertyGroup Condition="'$(IsMsixRelease)' != 'true'">
     <WindowsPackageType>None</WindowsPackageType>
     <WindowsAppSDKSelfContained>true</WindowsAppSDKSelfContained>
