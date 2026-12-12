@@ -40,6 +40,8 @@ jobs:
           New-Item -ItemType Directory -Force -Path $logDirectory | Out-Null
           @("Commit: $env:GITHUB_SHA", "Runner: $env:RUNNER_OS / $env:RUNNER_ARCH", "Image: $env:ImageOS / $env:ImageVersion") |
             Set-Content -LiteralPath (Join-Path $logDirectory 'run.txt')
+      - name: Collect tracked identity references
+        run: ./eng/scripts/Collect-IdentityReferences.ps1 -LogDirectory $env:BASELINE_LOG_DIR
       - name: Install pinned baseline SDK
         uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
