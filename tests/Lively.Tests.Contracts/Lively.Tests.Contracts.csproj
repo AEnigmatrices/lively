@@ -15,6 +15,9 @@
     <Compile Include="../../src/Lively/Lively.Utility.Screensaver/ForkLaunchPath.cs" Link="ForkLaunchPath.cs" />
     <Compile Include="../../src/Lively/Lively.Utility.Watchdog/OwnedProcessHandles.cs" Link="OwnedProcessHandles.cs" />
     <Compile Include="../../src/Lively/Lively/Core/Watchdog/WatchdogHandleTransfer.cs" Link="WatchdogHandleTransfer.cs" />
+    <Compile Include="../../src/Lively/Lively/Core/Watchdog/WatchdogRegistration.cs" Link="WatchdogRegistration.cs" />
+    <Compile Include="../../src/Lively/Lively/Core/Watchdog/WatchdogExchange.cs" Link="WatchdogExchange.cs" />
+    <Compile Include="../../src/Lively/Lively.Utility.Watchdog/WatchdogCommands.cs" Link="WatchdogCommands.cs" />
     <Compile Include="../../src/Lively/Lively/Core/Watchdog/IWatchdogService.cs" Link="IWatchdogService.cs" />
     <Compile Include="../../src/Lively/Lively/Core/Watchdog/WallpaperProcessLifetime.cs" Link="WallpaperProcessLifetime.cs" />
     <Compile Include="../../src/Lively/Lively/Services/UiProcessOwnership.cs" Link="UiProcessOwnership.cs" />

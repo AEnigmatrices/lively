@@ -13,16 +13,17 @@ namespace Lively.Utility.Watchdog
         private readonly Dictionary<Guid, SafeProcessHandle> handles = new Dictionary<Guid, SafeProcessHandle>();
         private bool closed;
 
-        internal void Add(Guid registration, SafeProcessHandle handle)
+        internal bool Add(Guid registration, SafeProcessHandle handle)
         {
             lock (gate)
             {
-                if (closed || handles.ContainsKey(registration))
+                if (closed || handles.ContainsKey(registration) || WaitForSingleObject(handle, 0) != 258)
                 {
                     handle.Dispose();
-                    return;
+                    return false;
                 }
                 handles.Add(registration, handle);
+                return true;
             }
         }
 

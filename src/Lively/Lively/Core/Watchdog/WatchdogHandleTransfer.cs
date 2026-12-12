@@ -12,9 +12,12 @@ namespace Lively.Core.Watchdog
         private const uint ProcessTerminate = 0x0001;
 
         // Duplicate existing process handles; returned handle belongs to destination.
-        internal static IntPtr DuplicateFor(Process source, Process destination, bool allowTermination)
+        internal static IntPtr DuplicateFor(Process source, Process destination, bool allowTermination) =>
+            DuplicateFor(source.SafeHandle, destination, allowTermination);
+
+        internal static IntPtr DuplicateFor(SafeProcessHandle source, Process destination, bool allowTermination)
         {
-            if (!DuplicateHandle(GetCurrentProcess(), source.SafeHandle, destination.SafeHandle,
+            if (!DuplicateHandle(GetCurrentProcess(), source, destination.SafeHandle,
                 out var handle, Synchronize | (allowTermination ? ProcessTerminate : 0), false, 0))
                 throw new Win32Exception(Marshal.GetLastWin32Error());
 
