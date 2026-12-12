@@ -1,6 +1,6 @@
 # B3.3 — Process and utility identity
 
-Status: first slice implemented, Windows CI pending. Previous B3.2 checkpoint d5064ee, run 48978448056, 95/95 verified.
+Status: screensaver slice CI verified; watchdog slice implemented, CI pending. Previous B3.2 checkpoint d5064ee, run 48978448056, 95/95 verified.
 
 ## Screensaver standalone launcher
 
@@ -13,4 +13,17 @@ Status: first slice implemented, Windows CI pending. Previous B3.2 checkpoint d5
 
 ## Next
 
-Watchdog currently retains numeric PIDs and globally kills UI by name; correct ownership and remove global scan, check UI cleanup and align executable names/launchers before closing B3.3. Verify all changes with Windows CI. Installer and upstream services remain release blockers.
+Watchdog slice below. Next register owned UI processes and address readiness/restart gaps; align other executable names/launchers before closing B3.3. Installer and upstream services remain release blockers.
+
+## Screensaver CI evidence
+
+[Run 48979168485](https://github.com/AEnigmatrices/lively/actions/runs/48979168485), commit 7d2f3f65f1bc226a07a24276c83014f014d38690, job 150647575177. Full build, 102/102 TRX outcomes Passed, zero failed/not executed. Artifact 16618418560, 1,717,585 bytes, SHA-256 `889222b7112503a70ca0e526e74a1a20e952bfda8f989db28bb7e49d48ae53f1` matches GitHub; run.txt commit matched.
+
+## Watchdog owned-handle slice
+
+Source commit [1ca6150](https://github.com/AEnigmatrices/lively/commit/1ca6150593a01a2a5e6547cfaa688a2d5afd6fd8), [run 48980956883](https://github.com/AEnigmatrices/lively/actions/runs/48980956883) queued at first check.
+
+- Watchdog output and Core launch path agree on AEnigmatrices.Lively.Watchdog.exe. No framework or package changes. Core duplicates its actual process handle for parent wait (SYNCHRONIZE) and actual launched wallpaper process handles for cleanup (SYNCHRONIZE | PROCESS_TERMINATE). No PID reopen, global name scan, or desktop settings mutation. Opaque registration GUIDs are used for removal; synchronized handle collection closes on remove/clear/dispose. Private redirected stdin protocol changed in lockstep; no external wallpaper IPC format change.
+- Core uses actual Process objects exposed by seven process-backed wallpaper implementations rather than numeric PID registration. Watchdog waits for transferred parent handle, drains stdin for bounded 500 ms after exit, then terminates only still-running registered handles. EOF/malformed fields do not imply ownership. Startup failures can retry; running state checks actual process state.
+- Deliberate intermediate limitation: global UI killing is removed; UI crash cleanup not yet replaced. Next register exact Core-launched UI handles, separate wallpaper clear/removal from UI registrations. Wallpaper registration still occurs after readiness; a crash before that can leave a child. Watchdog crash/restart loses registrations; re-registration, graceful shutdown, acknowledgement and robust input/cleanup failure handling belong to subsequent B3.3/B8. Transferred but undelivered handles can remain until watchdog exits. Private protocol is not an authentication mechanism. Do not run/distribute intermediate binaries.
+- Four new tests (106 expected), including real Windows handle duplication to test process and termination of a test-owned child only, preservation of another child, removal and clear releasing handles without termination. Test children launched explicitly with redirected input; never enumerate or terminate unrelated processes. No whole-Core/Watchdog integration launch or cross-session behavior claimed. Findings F104/F117–F121 partially addressed, remain open for runtime evidence.
