@@ -14,6 +14,7 @@ Reviewed source at [a82e314](https://github.com/AEnigmatrices/lively/tree/a82e31
 | Startup value (HKCU Run) | Lively | AEnigmatrices.Lively |
 | Core mutex | LIVELY:DESKTOPWALLPAPERSYSTEM | Local\AEnigmatrices.Lively.Core |
 | gRPC endpoint | Grpc_LIVELY:DESKTOPWALLPAPERSYSTEM + username | AEnigmatrices.Lively.Grpc.<SID>.<session ID> |
+| Shared-data Core guard | none | Global\\AEnigmatrices.Lively.DataWriter.<SID> |
 | Installer AppId | {E3E43E1B-DEC8-44BF-84A6-243DBA3F2CB1} | {85D402CC-822C-5AE3-8720-743496EC35FD} |
 | DPAPI entropy | UTF-8 original mutex name | UTF-8 AEnigmatrices.Lively.TokenStore.v1 |
 | Startup | default true, installer sets Run | default false, explicit opt-in only |
@@ -76,3 +77,7 @@ Targeted file reads and project inventory, not exhaustive all-file text scan. Co
 ## Repeatable source inventory (B3.1 follow-up)
 
 Verified independently that UUIDv5 in the URL namespace for the exact name above produces 85d402cc-822c-5ae3-8720-743496ec35fd (Python standard-library uuid.uuid5). Added [Collect-IdentityReferences.ps1](../../eng/scripts/Collect-IdentityReferences.ps1) to the Windows workflow before SDK setup. Read-only git grep over all tracked src/assets/resources/schemas; nine categories covering upstream/fork identity, paths, IPC, executable/resources, process ownership, registry/installer, services and deletion/migration. Records matched tokens with repository-relative path and line, not complete lines or environment values. Positive controls catch a silent empty scan. Reports JSON and TSV in existing diagnostic archive. Count of nonempty searchable text excludes binary/empty files; no claim of coverage inside binary or generated resources, dynamic expressions, unrecognized identifiers or semantic call graphs. Comments/attribution are deliberately retained for manual classification; do not blindly replace every match. Scan execution and reference review completed: [verified inventory evidence](../implementation/B03-identity-inventory-evidence.md). Additional operational paths confirmed in CEF Program.cs/Form1.cs and WinUI Gallery cache initialization. No production changes.
+
+## B3.2 IPC implementation decision
+
+The proposed session-local mutex and SID/session pipe names now have centralized definitions; the per-user global mutex is a second lifetime guard for Core. No thread ownership or early release at QUERYENDSESSION: handles survive until process teardown. If a name exists or access is denied, the second Core refuses startup. Same-session duplicates only contact their own fork endpoint; no legacy pipe fallback. Server requests CurrentUserOnly on the modern target; shared netstandard2.0 clients use identification-level impersonation, not CurrentUserOnly (not exposed by that target). Actual ACL enforcement, server authentication for shared clients, deliberately targeted same-user cross-session requests, and multi-session/desktop behavior remain verification items. Synthetic named-object tests exercise exclusion without launching Core. Standalone screensaver remains B3.3 and must not be run in intermediate builds.

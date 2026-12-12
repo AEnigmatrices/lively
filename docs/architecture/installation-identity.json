@@ -11,6 +11,8 @@
   "startupRegistryValue": "AEnigmatrices.Lively",
   "coreMutex": "Local\\AEnigmatrices.Lively.Core",
   "grpcPipePrefix": "AEnigmatrices.Lively.Grpc",
+  "dataWriterMutexPrefix": "Global\\AEnigmatrices.Lively.DataWriter",
+  "dataWriterMutexSuffix": "<user SID>",
   "grpcPipeSuffix": "<user SID>.<Windows session ID>",
   "dpapiEntropy": "AEnigmatrices.Lively.TokenStore.v1",
   "startupDefault": false,

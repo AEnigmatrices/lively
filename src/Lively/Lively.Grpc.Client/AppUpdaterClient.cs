@@ -30,7 +30,7 @@ namespace Lively.Grpc.Client
 
         public AppUpdaterClient()
         {
-            client = new UpdateService.UpdateServiceClient(new NamedPipeChannel(".", Constants.SingleInstance.GrpcPipeServerName));
+            client = new UpdateService.UpdateServiceClient(ForkPipeChannel.Create());
 
             Task.Run(async () =>
             {

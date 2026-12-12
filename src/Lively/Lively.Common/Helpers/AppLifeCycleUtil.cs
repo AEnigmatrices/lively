@@ -32,10 +32,9 @@ namespace Lively.Common.Helpers
 
         public static LivelyAppVer GetRunningLivelyAppVer()
         {
-            if (IsAppMutexRunning(SingleInstance.UniqueAppName))
-            {
-                return IsNamedPipeExists(SingleInstance.GrpcPipeServerName) ? LivelyAppVer.v2 : LivelyAppVer.v1;
-            }
+            if (IsAppMutexRunning(SingleInstance.UniqueAppName) &&
+                IsNamedPipeExists(SingleInstance.GrpcPipeServerName))
+                return LivelyAppVer.v2;
             return LivelyAppVer.nil;
         }
 

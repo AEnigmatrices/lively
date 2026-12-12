@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Globalization;
 
 namespace Lively.Models
 {
@@ -13,10 +14,46 @@ namespace Lively.Models
         public const string StartupRegistryValue = Prefix;
         public const string TokenStoreEntropy = Prefix + ".TokenStore.v1";
         public const bool StartupDefault = false;
+        public const string CoreMutex = @"Local\" + Prefix + ".Core";
+        public const string GrpcPipePrefix = Prefix + ".Grpc";
+        public const string DataWriterMutexPrefix = @"Global\" + Prefix + ".DataWriter";
 
         public static string DataRoot => BuildRoot(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData));
         public static string TemporaryRoot => BuildRoot(Path.GetTempPath());
         public static string DefaultLibraryDirectory => Path.Combine(DataRoot, "Library");
+
+        public static string GetGrpcPipeName(string userSid, int sessionId)
+        {
+            ValidateSid(userSid);
+            if (sessionId < 0)
+                throw new ArgumentOutOfRangeException(nameof(sessionId));
+            return GrpcPipePrefix + "." + userSid + "." + sessionId.ToString(CultureInfo.InvariantCulture);
+        }
+
+        public static string GetDataWriterMutexName(string userSid)
+        {
+            ValidateSid(userSid);
+            return DataWriterMutexPrefix + "." + userSid;
+        }
+
+        private static void ValidateSid(string userSid)
+        {
+            // Names must be derived from a canonical Windows SID, not a username
+            // or an arbitrary delimiter-bearing string.
+            if (string.IsNullOrEmpty(userSid) || !userSid.StartsWith("S-", StringComparison.Ordinal))
+                throw new ArgumentException("A Windows SID is required.", nameof(userSid));
+            var parts = userSid.Split('-');
+            if (parts.Length < 4)
+                throw new ArgumentException("A Windows SID is required.", nameof(userSid));
+            for (var i = 1; i < parts.Length; i++)
+            {
+                if (parts[i].Length == 0)
+                    throw new ArgumentException("A Windows SID is required.", nameof(userSid));
+                foreach (var c in parts[i])
+                    if (c < '0' || c > '9')
+                        throw new ArgumentException("A Windows SID is required.", nameof(userSid));
+            }
+        }
 
         private static string BuildRoot(string parent)
         {

@@ -36,7 +36,7 @@ namespace Lively.Grpc.Client
 
         public WinDesktopCoreClient()
         {
-            client = new DesktopService.DesktopServiceClient(new NamedPipeChannel(".", Constants.SingleInstance.GrpcPipeServerName));
+            client = new DesktopService.DesktopServiceClient(ForkPipeChannel.Create());
 
             Task.Run(async () =>
             {

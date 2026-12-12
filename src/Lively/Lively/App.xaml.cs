@@ -26,7 +26,7 @@ using Microsoft.Extensions.DependencyInjection;
 using System;
 using System.Diagnostics;
 using System.Linq;
-using System.Threading;
+using System.Security.Principal;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Threading;
@@ -42,7 +42,8 @@ namespace Lively
         private static readonly NLog.Logger Logger = NLog.LogManager.GetCurrentClassLogger();
         private readonly NamedPipeServer grpcServer;
         private int updateNotifyAmt = 1;
-        private static Mutex mutex;
+        // Intentionally retained until OS process teardown, including shutdown of background writers.
+        private static CoreInstanceLease instanceLease;
 
         private readonly IServiceProvider _serviceProvider;
         /// <summary>
@@ -64,34 +65,47 @@ namespace Lively
             var commandArgs = Environment.GetCommandLineArgs().Skip(1).ToArray();
             try
             {
-                if (!AcquireMutex())
+                instanceLease = CoreInstanceLease.TryAcquire(
+                    Constants.SingleInstance.UniqueAppName,
+                    Constants.SingleInstance.DataWriterMutexName,
+                    out var sameSession);
+
+                if (instanceLease == null)
                 {
-                    try
+                    if (sameSession)
                     {
-                        // If another instance is running, communicate with it and then exit.
-                        var client = new CommandsService.CommandsServiceClient(new NamedPipeChannel(".", Constants.SingleInstance.GrpcPipeServerName));
+                        // Only the fork endpoint for this Windows user and session.
+                        // A bounded synchronous call avoids discarding an unfinished RPC on exit.
+                        var channel = new NamedPipeChannel(".", Constants.SingleInstance.GrpcPipeServerName,
+                            new NamedPipeChannelOptions
+                            {
+                                CurrentUserOnly = true,
+                                ImpersonationLevel = TokenImpersonationLevel.Identification,
+                                ConnectionTimeout = 5000
+                            });
+                        var client = new CommandsService.CommandsServiceClient(channel);
                         var request = new AutomationCommandRequest();
-                        // If no argument assume user opened via icon and show interface.
                         request.Args.AddRange(commandArgs.Length != 0 ? commandArgs : ["--showApp", "true"]);
-                        _ = client.AutomationCommandAsync(request);
+                        _ = client.AutomationCommand(request, deadline: DateTime.UtcNow.AddSeconds(5));
                     }
-                    catch (Exception e)
+                    else
                     {
-                        _ = MessageBox.Show($"Failed to communicate with Core:\n{e.Message}", "Lively Wallpaper");
+                        _ = MessageBox.Show("The fork is already running in another session for this Windows user.",
+                            "Lively Wallpaper (personal fork)");
                     }
+
                     QuitApp();
                     return;
                 }
             }
-            catch (AbandonedMutexException e)
+            catch (Exception e)
             {
-                // If a thread terminates while owning a mutex, the mutex is said to be abandoned.
-                // The state of the mutex is set to signaled, and the next waiting thread gets ownership.
-                // Ref: https://learn.microsoft.com/en-us/dotnet/api/system.threading.mutex?view=net-8.0
-                Debug.WriteLine(e.Message);
+                // Failure to acquire or contact the fork never falls back to official Lively.
+                _ = MessageBox.Show($"Failed to establish fork instance ownership or communication:\n{e.Message}",
+                    "Lively Wallpaper (personal fork)");
+                QuitApp();
+                return;
             }
-            // Call release on same thread.
-            this.Exit += (_, _) => ReleaseMutex();
             // Parse commands (if any) before configuring services
             if (commandArgs.Length != 0)
             {
@@ -142,7 +156,7 @@ namespace Lively
                     // ENDSESSION_CLOSEAPP
                     if (args.LParam != IntPtr.Zero && args.LParam == (IntPtr)0x00000001)
                     {
-                        ReleaseMutex();
+                        // Keep both instance guards until process termination, even if shutdown is canceled.
                         //The app is being queried if it can close for an update.
                         _ = NativeMethods.RegisterApplicationRestart(
                             null,
@@ -272,7 +286,8 @@ namespace Lively
 
         private NamedPipeServer ConfigureGrpcServer()
         {
-            var server = new NamedPipeServer(Constants.SingleInstance.GrpcPipeServerName);
+            var server = new NamedPipeServer(Constants.SingleInstance.GrpcPipeServerName,
+                new NamedPipeServerOptions { CurrentUserOnly = true });
             DesktopService.BindService(server.ServiceBinder, Services.GetRequiredService<WinDesktopCoreServer>());
             Grpc.Common.Proto.Settings.SettingsService.BindService(server.ServiceBinder, Services.GetRequiredService<UserSettingsServer>());
             DisplayService.BindService(server.ServiceBinder, Services.GetRequiredService<DisplayManagerServer>());
@@ -351,24 +366,6 @@ namespace Lively
         }
 
         private void LogUnhandledException(Exception exception, string source) => Logger.Error(exception);
-
-        public static bool AcquireMutex()
-        {
-            mutex = new Mutex(true, Constants.SingleInstance.UniqueAppName, out bool mutexCreated);
-            if (!mutexCreated)
-            {
-                mutex = null;
-                return false;
-            }
-            return true;
-        }
-
-        public static void ReleaseMutex()
-        {
-            mutex?.ReleaseMutex();
-            mutex?.Close();
-            mutex = null;
-        }
 
         public static void QuitApp()
         {

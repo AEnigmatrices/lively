@@ -72,9 +72,9 @@ namespace Lively.Common
 
         public static class SingleInstance
         {
-            public static string UniqueAppName { get; } = "LIVELY:DESKTOPWALLPAPERSYSTEM";
-            public static string PipeServerName { get; } = UniqueAppName + Environment.UserName; //backward compatibility < v1.9
-            public static string GrpcPipeServerName { get; } = "Grpc_" + PipeServerName;
+            public static string UniqueAppName => ForkIdentity.CoreMutex;
+            public static string GrpcPipeServerName => WindowsSessionIdentity.GrpcPipeName;
+            public static string DataWriterMutexName => WindowsSessionIdentity.DataWriterMutexName;
         }
         
         public static class ApplicationType

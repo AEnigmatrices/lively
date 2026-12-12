@@ -19,7 +19,7 @@ namespace Lively.Grpc.Client
 
         public UserSettingsClient()
         {
-            client = new SettingsService.SettingsServiceClient(new NamedPipeChannel(".", Constants.SingleInstance.GrpcPipeServerName));
+            client = new SettingsService.SettingsServiceClient(ForkPipeChannel.Create());
 
             Task.Run(async () =>
             {

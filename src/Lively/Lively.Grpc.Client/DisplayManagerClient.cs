@@ -31,7 +31,7 @@ namespace Lively.Grpc.Client
 
         public DisplayManagerClient()
         {
-            client = new DisplayService.DisplayServiceClient(new NamedPipeChannel(".", Constants.SingleInstance.GrpcPipeServerName));
+            client = new DisplayService.DisplayServiceClient(ForkPipeChannel.Create());
 
             Task.Run(async () =>
             {

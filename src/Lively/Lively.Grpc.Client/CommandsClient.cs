@@ -16,7 +16,7 @@ namespace Lively.Grpc.Client
 
         public CommandsClient()
         {
-            client = new CommandsService.CommandsServiceClient(new NamedPipeChannel(".", Constants.SingleInstance.GrpcPipeServerName));
+            client = new CommandsService.CommandsServiceClient(ForkPipeChannel.Create());
             
             //workaround: initialize to prevent startup delay..
             //AutomationCommand(new string[] { });
