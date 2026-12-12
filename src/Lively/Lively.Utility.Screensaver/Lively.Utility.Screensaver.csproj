@@ -8,7 +8,7 @@
     <ProjectGuid>{DE3A7521-77D2-462A-A25D-BF020EA5A77B}</ProjectGuid>
     <OutputType>WinExe</OutputType>
     <RootNamespace>Lively.Utility.Screensaver</RootNamespace>
-    <AssemblyName>Lively.Utility.Screensaver</AssemblyName>
+    <AssemblyName>AEnigmatrices.Lively.Screensaver</AssemblyName>
     <TargetFrameworkVersion>v4.7.2</TargetFrameworkVersion>
     <FileAlignment>512</FileAlignment>
     <AutoGenerateBindingRedirects>true</AutoGenerateBindingRedirects>
@@ -67,8 +67,10 @@
     <Reference Include="System.Xml" />
   </ItemGroup>
   <ItemGroup>
-    <Compile Include="Com\ApplicationActivationManager.cs" />
-    <Compile Include="Com\IApplicationActivationManager.cs" />
+    <Compile Include="..\Lively.Models\ForkIdentity.cs">
+      <Link>ForkIdentity.cs</Link>
+    </Compile>
+    <Compile Include="ForkLaunchPath.cs" />
     <Compile Include="Program.cs" />
     <Compile Include="Properties\AssemblyInfo.cs" />
   </ItemGroup>

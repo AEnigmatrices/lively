@@ -12,6 +12,7 @@
     <ProjectReference Include="../../src/Lively/Lively.Common/Lively.Common.csproj" />
     <ProjectReference Include="../../src/Lively/Lively.Grpc.Common/Lively.Grpc.Common.csproj" />
     <None Include="../../src/Lively/Lively/Assets/Plugins/Mpv/LivelyProperties.json" Link="Fixtures/mpv-properties.json" CopyToOutputDirectory="PreserveNewest" />
+    <Compile Include="../../src/Lively/Lively.Utility.Screensaver/ForkLaunchPath.cs" Link="ForkLaunchPath.cs" />
     <None Include="../../docs/architecture/installation-identity.json" Link="Fixtures/Identity/installation-identity.json" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../../src/Lively/Lively/Nlog.config" Link="Fixtures/Identity/core-nlog.config" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../../src/Lively/Lively.UI.WinUI/Nlog.config" Link="Fixtures/Identity/ui-nlog.config" CopyToOutputDirectory="PreserveNewest" />

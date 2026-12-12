@@ -1,6 +1,6 @@
 # B3 — Independent identity and installation isolation
 
-Status: B3.1 complete; B3.2 in progress (storage/startup CI verified, IPC slice awaiting CI). [Verified inventory evidence](B03-identity-inventory-evidence.md) records CI artifact, counts, classifications and additional direct path consumers. No application changes. B2 baseline 73ae7674dbea6002aaf768ac09f0960ecd25961d, 81/81 tests passed. See [A10](../audit/A10-application-identity.md), [A14](../audit/A14-external-services.md), [ADR-011](../decisions/ADR-011.md), [ADR-012](../decisions/ADR-012.md) and [security requirements](../security/README.md). No installable output until applicable release gates.
+Status: B3.1 complete; B3.2 source/contract checkpoint complete (95/95 verified); B3.3 in progress. [Verified inventory evidence](B03-identity-inventory-evidence.md) records CI artifact, counts, classifications and additional direct path consumers. No application changes. B2 baseline 73ae7674dbea6002aaf768ac09f0960ecd25961d, 81/81 tests passed. See [A10](../audit/A10-application-identity.md), [A14](../audit/A14-external-services.md), [ADR-011](../decisions/ADR-011.md), [ADR-012](../decisions/ADR-012.md) and [security requirements](../security/README.md). No installable output until applicable release gates.
 
 | Step | Work package | Evidence required |
 | --- | --- | --- |
@@ -18,3 +18,5 @@ See [identity specification](../architecture/installation-identity.md) and [iden
 B3.1 follow-up: verified deterministic installer GUID using Python standard library; added read-only [identity collector](../../eng/scripts/Collect-IdentityReferences.ps1) to Windows CI. Nine search categories and six known path positive controls; artifact contains matched tokens only. Result reviewed; see evidence above. No new source identity implementation or release.
 
 B3.2: [runtime paths](B03-02-runtime-paths.md) and [IPC](B03-02-ipc.md). Earlier B3.1 statements describe that historical checkpoint only. No installer or release approved.
+
+B3.3: [process and utility identity record](B03-03-process-identity.md). Standalone screensaver first, then watchdog/runner ownership and executable mapping. No runtime acceptance implied.

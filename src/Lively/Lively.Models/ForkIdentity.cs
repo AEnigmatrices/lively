@@ -14,6 +14,11 @@ namespace Lively.Models
         public const string StartupRegistryValue = Prefix;
         public const string TokenStoreEntropy = Prefix + ".TokenStore.v1";
         public const bool StartupDefault = false;
+        public const string InstallerAppId = "{85D402CC-822C-5AE3-8720-743496EC35FD}";
+        public const string CoreExecutableName = Prefix + ".Core.exe";
+        public const string ScreensaverExecutableName = Prefix + ".Screensaver.exe";
+        public const string InstallerRegistryPath =
+            @"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\" + InstallerAppId + "_is1";
         public const string CoreMutex = @"Local\" + Prefix + ".Core";
         public const string GrpcPipePrefix = Prefix + ".Grpc";
         public const string DataWriterMutexPrefix = @"Global\" + Prefix + ".DataWriter";
