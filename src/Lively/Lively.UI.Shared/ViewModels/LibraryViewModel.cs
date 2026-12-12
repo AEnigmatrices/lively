@@ -444,72 +444,28 @@ namespace Lively.UI.Shared.ViewModels
         public Task AddWallpaperGallery(GalleryModel obj) =>
             Task.FromException(new NotSupportedException("Gallery is disabled in this fork."));
 
-        private async Task<LibraryModel> AddWallpaperFileGallery(string filePath, string id)
+        public Task<LibraryModel> AddWallpaperFile(string filePath, bool autoSetWallpaper) =>
+            AddWallpaperFile(filePath, autoSetWallpaper, CancellationToken.None);
+
+        private async Task<LibraryModel> AddWallpaperFile(string filePath, bool autoSetWallpaper, CancellationToken cancellation)
         {
-            if (FileTypes.IsWallpaperPackage(filePath))
+            if (FileTypes.IsWallpaperPackageExtension(filePath))
             {
-                await semaphoreSlimInstallLock.WaitAsync();
-                string installDir = null;
+                await semaphoreSlimInstallLock.WaitAsync(cancellation);
                 try
                 {
-                    installDir = Path.Combine(userSettings.Settings.WallpaperDir, Constants.CommonPartialPaths.WallpaperInstallDir, Path.GetRandomFileName());
-                    await Task.Run(() => ZipExtract.ZipExtractFile(filePath, installDir, false));
-                    var info = JsonStorage<LivelyInfoModel>.LoadData(Path.Combine(installDir, "LivelyInfo.json"));
-                    info.Id = id;
-                    JsonStorage<LivelyInfoModel>.StoreData(Path.Combine(installDir, "LivelyInfo.json"), info);
-                    return AddWallpaper(installDir);
-                }
-                catch (Exception)
-                {
-                    try
-                    {
-                        Directory.Delete(installDir, true);
-                    }
-                    catch { }
-                    throw;
+                    // Until custom library relocation is verified, do not write
+                    // archive content into an arbitrary configured destination.
+                    var root = WallpaperArchiveInstaller.RequireDefaultLibrary(userSettings.Settings.WallpaperDir);
+                    var installDir = await Task.Run(() => WallpaperArchiveInstaller.InstallIntoLibrary(filePath, root, cancellation), cancellation);
+                    // We do not autoSetWallpaper for .zip.
+                    // Publication has committed; do not recursively delete it on
+                    // UI registration failure. A later scan can recover it.
+                    return AddWallpaper(installDir) ?? throw new InvalidOperationException("Wallpaper installed but library registration failed.");
                 }
                 finally
                 {
                     semaphoreSlimInstallLock.Release();
-                }
-            }
-            else
-            {
-                throw new InvalidOperationException("Not Lively .zip");
-            }
-        }
-
-        public async Task<LibraryModel> AddWallpaperFile(string filePath, bool autoSetWallpaper)
-        {
-            if (FileTypes.IsWallpaperPackageExtension(filePath))
-            {
-                if (FileTypes.IsWallpaperPackage(filePath))
-                {
-                    await semaphoreSlimInstallLock.WaitAsync();
-                    string installDir = null;
-                    try
-                    {
-                        installDir = Path.Combine(userSettings.Settings.WallpaperDir, Constants.CommonPartialPaths.WallpaperInstallDir, Path.GetRandomFileName());
-                        await Task.Run(() => ZipExtract.ZipExtractFile(filePath, installDir, false));
-                        // We do not autoSetWallpaper for .zip
-                        return AddWallpaper(installDir);
-                    }
-                    catch (Exception)
-                    {
-                        try
-                        {
-                            Directory.Delete(installDir, true);
-                        }
-                        catch { /* Nothing to do */ }
-                    }
-                    finally
-                    {
-                        semaphoreSlimInstallLock.Release();
-                    }
-                }
-                else
-                {
-                    throw new InvalidOperationException(i18n.GetString("LivelyExceptionNotLivelyZip"));
                 }
             }
             else if (FileTypes.GetFileType(filePath) is not (WallpaperType)(-1) and var fileType)
@@ -565,7 +521,7 @@ namespace Lively.UI.Shared.ViewModels
                     var file = files[i];
                     if (FileTypes.IsWallpaperPackageExtension(file))
                     {
-                        await AddWallpaperFile(file, false);
+                        await AddWallpaperFile(file, false, cancellationToken);
                     }
                     else
                     {
@@ -588,6 +544,10 @@ namespace Lively.UI.Shared.ViewModels
                         if (metadata != null)
                             AddWallpaperFolder(wallpaperDirectory);
                     }
+                }
+                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+                {
+                    break;
                 }
                 catch (Exception e)
                 {

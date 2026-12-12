@@ -1,6 +1,6 @@
 # B4 — Security hardening
 
-Status: B3 source/contract completed; B4.1 verified, B4.2 initial compilation failed; correction pending CI.
+Status: B3 source/contract completed; B4.1/B4.2 verified, B4.3 first staged import slice implemented, CI pending.
 
 ## Work packages (proposed engineering sequence)
 
@@ -37,3 +37,13 @@ Sixteen new contract cases (159 expected) exercise ordinary nested extraction, r
 ## B4.2 initial compilation failure and correction
 
 [Run 48991505255](https://github.com/AEnigmatrices/lively/actions/runs/48991505255), commit fb5d24c34394f2a0f0158b2aebc2df270a230e70, job 150686898653: identity inventory and SDK setup passed; production compilation failed with CS0122 in ArchiveDirectoryBudget.cs (90,25), 'ZipFile.Dispose(bool)' is inaccessible due to its protection level. Compatibility contract execution skipped. SharpZipLib 1.4.2 exposes parameterless disposal through IDisposable explicitly; correction calls ((IDisposable)archive).Dispose() before rejecting the mismatched entry count. All parsing, extraction, integrity and cancellation checks remain unchanged, with 170 expected cases. Last verified checkpoint remains 159/159; replacement CI pending.
+
+## B4.2 replacement CI evidence
+
+[Run 49012546039](https://github.com/AEnigmatrices/lively/actions/runs/49012546039), commit 8fffabd6bd3014ff340c0db4abdbfee96b9cd678, job 150755027165, artifact 16633367051, 1,711,597 bytes, SHA-256 `bd061566cbb55491b1126def31851cf89ebeb69db810d9d9c8beac44940c64a1` independently matched. run.txt matched; 170/170 individual TRX Passed, all eleven new budget cases passed, 19/19 B3 checks true. B4.2 source/contract checkpoint complete.
+
+## B4.3 — Staged ZIP import and metadata (first slice)
+
+- Local ZIP import now calls WallpaperArchiveInstaller instead of extracting directly into scanned library directories. Production configured root must match the isolated default library path; custom root ZIP installs reject until relocation and containment policy are verified. Helper accepts a trusted caller-provided root for synthetic tests. Same-library stage SaveData/archive-staging is outside both scanned wallpaper paths. Allocate a fresh GUID leaf exclusively via Windows CreateDirectoryW; no recursive deletion of a guessed or pre-existing destination. Validate ZIP with root metadata required, then validate portable metadata (1 MiB maximum, JSON, defined wallpaper type, no IsAbsolutePath; main local file and specified preview/thumbnail must be contained regular existing files; online types HTTP(S) only without URI credentials). Do not change schema or automatically activate ZIP wallpapers. This is path validation, not trust of executable or browser content.
+- Commit by Directory.Move to new wallpapers GUID directory, no merge or overwrite. On precommit failure, delete only the allocated stage using non-reparse traversal; cleanup failures propagate alongside original exception. No cleanup after commit if UI registration fails; report failure, retain committed package for later scan. No claim of resistance to concurrent filesystem swaps or durable transaction across crashes. Orphan stage recovery and file-in-use behavior remain open. Remove unreachable private Gallery archive helper. Bulk ZIP import passes cancellation to semaphore and extraction, breaks on cancellation; ordinary single import uses None. Existing media and explicit link import unchanged.
+- 13 new synthetic cases (183 expected): successful commit, invalid main references, absolute flag, optional asset refs, accepted HTTPS and rejected nonweb scheme, cancellation, existing library preservation, custom-root rejection. No app launch, real user data or actual networking. Remaining: existing library scan and Core playback metadata paths, installed bundle content and update policy, legacy migration/deletion, explicit native/web trust, staged model installation/download, crash recovery and concurrency. Provisional restriction on custom ZIP destinations and missing optional asset files may affect older packages; compatibility review later. No installable outputs.
