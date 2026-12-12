@@ -1,6 +1,6 @@
 # Architectural decisions
 
-Accepted entries reflect explicit owner constraints; working scope and proposed entries remain subject to verification or owner direction. Supersede rather than silently rewrite.
+Accepted entries reflect explicit owner constraints; adopted entries are evidence-based engineering choices. Working scope and proposed entries remain subject to verification or owner direction. Supersede rather than silently rewrite.
 
 | ADR | Topic | Status |
 | --- | --- | --- |
@@ -16,5 +16,5 @@ Accepted entries reflect explicit owner constraints; working scope and proposed 
 | [ADR-010](ADR-010.md) | Branch policy | Accepted |
 | [ADR-011](ADR-011.md) | Identity isolation | Release requirement |
 | [ADR-012](ADR-012.md) | Local-first services | Proposed |
-| [ADR-013](ADR-013.md) | Testing framework | Proposed |
+| [ADR-013](ADR-013.md) | Testing framework | Adopted for historical baseline |
 | [ADR-014](ADR-014.md) | Selective Native AOT | Proposed experiment |

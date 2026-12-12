@@ -14,7 +14,7 @@ An independent engineering fork of [Lively Wallpaper](https://github.com/lively-
 
 ## Development
 
-The working branch is `core-separation`. Stage A static investigation is complete; Stage B starts with the engineering foundation. The original Release x64 solution has successfully restored and compiled in [CI](https://github.com/AEnigmatrices/lively/actions/runs/48960467260), with all 17 projects represented in the build log. Security warnings and release gates remain open. No performance or compatibility claims about the fork have been verified.
+The working branch is `core-separation`. Stage A static investigation is complete; Stage B starts with the engineering foundation. The original Release x64 solution has successfully restored and compiled in [CI](https://github.com/AEnigmatrices/lively/actions/runs/48960467260), with all 17 projects represented in the build log. The initial [compatibility suite](https://github.com/AEnigmatrices/lively/actions/runs/48973197831) also passes all 81 tests. Security warnings and release gates remain open. No performance or compatibility claims about the fork have been verified.
 
 See [documentation](docs/README.md), [status](docs/STATUS.md), [roadmap](docs/ROADMAP.md), [agent instructions](AGENTS.md) and [handover](docs/HANDOVER.md).
 

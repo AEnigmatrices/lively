@@ -1,6 +1,6 @@
 # B2 — Compatibility and test infrastructure
 
-Status: IPC, controls, Protobuf and settings verified (61/61 passed); B2.5 wallpaper metadata/layout tests introduced. B2 remains in progress. B1 historical baseline completed at 9d431213ae444fb0fff4f241bbc95af441543c2a. No application code changes.
+Status: Complete. Initial compatibility suite verified (81/81 passed). B1 historical baseline completed at 9d431213ae444fb0fff4f241bbc95af441543c2a. No application code changes.
 
 ## Initial contract suite
 
@@ -48,4 +48,14 @@ Cause: synthetic test fixture was authored with object-shaped Bounds and Working
 
 ## B2.5 — Wallpaper metadata and layouts
 
-20 new cases: 12 wallpaper category numeric IDs and classification contracts, eight metadata/storage/factory/layout cases. Synthetic 15-key LivelyInfo fixture, minimal defaults, portable path and preview/thumbnail behavior, explicit external reference with legacy thumbnail basename, online reference (no network access), missing metadata rejection, legacy LivelyScreen desktop layout and screensaver arrangement roundtrips. All filesystem writes to generated temporary directories; no native thumbnails, launch, archive traversal, or real desktop. Production Models, Common and factory used. CI minimum 81, verification pending. No production changes. Next verify CI and close B2 with evidence, or correct evidenced harness problems first. Security/path containment, transactional persistence, real IPC and native desktop testing remain later milestones.
+20 new cases: 12 wallpaper category numeric IDs and classification contracts, eight metadata/storage/factory/layout cases. Synthetic 15-key LivelyInfo fixture, minimal defaults, portable path and preview/thumbnail behavior, explicit external reference with legacy thumbnail basename, online reference (no network access), missing metadata rejection, legacy LivelyScreen desktop layout and screensaver arrangement roundtrips. All filesystem writes to generated temporary directories; no native thumbnails, launch, archive traversal, or real desktop. Production Models, Common and factory used. CI minimum 81, verified below. No production changes. Security/path containment, transactional persistence, real IPC and native desktop testing remain later milestones.
+
+## B2.6 — Final checkpoint (2026-12-12)
+
+- [Run 48973197831](https://github.com/AEnigmatrices/lively/actions/runs/48973197831), job 150628525567, commit 73ae7674dbea6002aaf768ac09f0960ecd25961d: all workflow steps succeeded. 17 production projects compiled; inventory 180 distinct production package/version pairs.
+- 81 discovered/executed/passed; 0 failed, skipped, not executed, timeouts or aborted. Runner reported 635 ms. Downloaded [artifact 16616820056](https://github.com/AEnigmatrices/lively/actions/runs/48973197831/artifacts/16616820056), 1,646,716 bytes. Independently computed ZIP SHA-256 eaef64e1be78ab658d79552732277f8a5c9cbec3fd314616899fcd12c3f77f81 matches metadata. Extracted TRX SHA-256 85a02be40319cf6ebf6011f7a16bcf636bf37970470f7d80dc9c0e27455d5902; checked every one of 81 UnitTestResult elements Passed, consistent with counters. Artifact expires 2026-12-19 12:20:59 UTC.
+- Coverage: JSON IPC 23; wallpaper customization 12; Protobuf 6; settings/storage 20; metadata/layout 20. Five schema fixtures / 414 records; 86 baseline settings properties; 12 selected settings enum types (44 named values), 12 wallpaper categories and 15 metadata properties. No app tests suppressed or skipped.
+- Compared all 786 tracked blobs in src/, assets/, resources/, schemas/ against original baseline bbffe033a85e5b4b6f65e127bd01efef72ffa703: identical. No original application modifications during B1/B2.
+- One initial B2.4 test failure was corrected by matching actual Rectangle serialization and strengthening roundtrip assertions. F265 remains a source observation, not fixed. Existing dependency/compiler warnings remain; no broad release approval. G3 initial characterization subset passed; runtime IPC, ownership, archive security, service recovery, native UI/rendering, installation and performance tests are outstanding.
+
+B2 complete (6/6 steps). Adopt MSTest.Sdk 3.10.4 / Microsoft.Testing.Platform for historical test infrastructure on evidence; revisit versions during runtime migration. Next B3 identity isolation; see [plan](B03-identity-isolation.md).

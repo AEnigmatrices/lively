@@ -1,0 +1,16 @@
+# B3 — Independent identity and installation isolation
+
+Status: planned, not implemented. B2 baseline 73ae7674dbea6002aaf768ac09f0960ecd25961d, 81/81 tests passed. See [A10](../audit/A10-application-identity.md), [A14](../audit/A14-external-services.md), [ADR-011](../decisions/ADR-011.md), [ADR-012](../decisions/ADR-012.md) and [security requirements](../security/README.md). No installable output until applicable release gates.
+
+| Step | Work package | Evidence required |
+| --- | --- | --- |
+| B3.1 | Identity inventory and stable internal identifier specification | Current source locations and consumers, separate upstream/fork matrix, proposed identifier decisions; final public branding not required |
+| B3.2 | Centralized identity and runtime paths | Core/UI/CLI mutex and pipe consistency, independent data/cache/log/temp paths, startup default off, no upstream data access |
+| B3.3 | Process and utility identity | Watchdog and UI cleanup scoped to owned processes; screensaver targets fork only; explicit assembly and runtime filename mappings |
+| B3.4 | Installer and registry isolation | New stable AppId, unique installation/startup/uninstall paths; upstream deletion/uninstall/process targets absent from active fork path; no Store packaging |
+| B3.5 | External service isolation | No upstream updater check/download/install execution; Gallery initialization/auth/network calls disabled at service boundary; safe UI state |
+| B3.6 | Isolation tests and checkpoint | Existing 81 cases and new relevant tests pass; static installer checks and process/path/IPC behavior where feasible; interactive installation deferred to B11 |
+
+Sequence may be adjusted for coherent commits. B3.1 rechecks actual source and proposes identifiers before changing them. Avoid gratuitous namespace renaming; runtime identity must not depend on final branding. Do not assign or reuse upstream installer GUID, mutex, startup entries or directories. Do not use name-only global termination. Side-by-side install is a goal; simultaneous desktop ownership is unsupported. No automatic upstream migration, no live user data or OAuth credentials. Preserve existing numeric contracts and content semantics. Later B4 hardens archives/dependencies, B8 expands process lifecycle, B9 storage and import, B11 interactive acceptance. Static checks are not proof of install/uninstall safety.
+
+No exact final brand, internal GUID or release version is assigned by this plan. Record choices explicitly before implementation.
