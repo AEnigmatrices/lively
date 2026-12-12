@@ -100,6 +100,23 @@ public sealed class SettingsContractTests
         Assert.AreEqual(new Rectangle(-1920, 0, 1920, 1040), settings.SelectedDisplay.WorkingArea);
         Assert.IsNull(settings.SelectedAudioOutputDisplay);
         Assert.IsNull(settings.ApplicationThemeBackgroundPath);
+
+        // Exercise the production writer as well as the historical-style reader.
+        InTemporaryDirectory(directory =>
+        {
+            var path = Path.Combine(directory, "settings.json");
+            JsonStorage<SettingsModel>.StoreData(path, settings);
+            var json = JObject.Parse(File.ReadAllText(path));
+            var display = (JObject)json["SelectedDisplay"]!;
+            Assert.AreEqual(JTokenType.String, display["Bounds"]!.Type);
+            Assert.AreEqual(JTokenType.String, display["WorkingArea"]!.Type);
+            Assert.AreEqual("-1920, 0, 1920, 1080", display["Bounds"]!.Value<string>());
+            Assert.AreEqual("-1920, 0, 1920, 1040", display["WorkingArea"]!.Value<string>());
+            var restored = JsonStorage<SettingsModel>.LoadData(path);
+            Assert.IsNotNull(restored.SelectedDisplay);
+            Assert.AreEqual(settings.SelectedDisplay.Bounds, restored.SelectedDisplay.Bounds);
+            Assert.AreEqual(settings.SelectedDisplay.WorkingArea, restored.SelectedDisplay.WorkingArea);
+        });
     }
 
     [TestMethod]

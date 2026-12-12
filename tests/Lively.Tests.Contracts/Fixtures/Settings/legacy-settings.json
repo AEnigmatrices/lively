@@ -19,18 +19,8 @@
     "DisplayName": "Synthetic display",
     "Index": 2,
     "IsPrimary": false,
-    "Bounds": {
-      "X": -1920,
-      "Y": 0,
-      "Width": 1920,
-      "Height": 1080
-    },
-    "WorkingArea": {
-      "X": -1920,
-      "Y": 0,
-      "Width": 1920,
-      "Height": 1040
-    }
+    "Bounds": "-1920, 0, 1920, 1080",
+    "WorkingArea": "-1920, 0, 1920, 1040"
   },
   "SelectedAudioOutputDisplay": null,
   "ApplicationThemeBackgroundPath": null

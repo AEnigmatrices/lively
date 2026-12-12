@@ -1,3 +1,5 @@
 # Settings fixtures
 
 Property names extracted from SettingsModel.cs at original baseline bbffe033a85e5b4b6f65e127bd01efef72ffa703 (86 public get/set properties). Existing names must remain readable/serializable; additions allowed. The JSON fixture is synthetic and partial, not an actual user's file or a recovered historical release file. Its paths and monitor data are inert. No production settings directory or UserSettingsService constructor is used. The tests intentionally do not freeze startup defaults, application identity, default data paths, or upstream service URLs. Storage helper rejection tests do not establish crash-safe writes or service-level recovery. Twelve selected persisted enums have explicit numeric checks; further enum coverage may be added.
+
+Monitor geometry: the initial fixture incorrectly used objects for Bounds/WorkingArea. Baseline JsonStorage/Newtonsoft.Json expects System.Drawing.Rectangle string values (CI run 48972036724). Corrected to invariant comma-separated X, Y, Width, Height strings. The same case now checks actual writer output and rereads it. Verification pending corrected CI; no production serialization change.
