@@ -15,6 +15,7 @@
     <Compile Include="../../src/Lively/Lively.Utility.Screensaver/ForkLaunchPath.cs" Link="ForkLaunchPath.cs" />
     <Compile Include="../../src/Lively/Lively.Utility.Watchdog/OwnedProcessHandles.cs" Link="OwnedProcessHandles.cs" />
     <Compile Include="../../src/Lively/Lively/Core/Watchdog/WatchdogHandleTransfer.cs" Link="WatchdogHandleTransfer.cs" />
+    <Compile Include="../../src/Lively/Lively/Services/UiProcessOwnership.cs" Link="UiProcessOwnership.cs" />
     <None Include="../../docs/architecture/installation-identity.json" Link="Fixtures/Identity/installation-identity.json" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../../src/Lively/Lively/Nlog.config" Link="Fixtures/Identity/core-nlog.config" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../../src/Lively/Lively.UI.WinUI/Nlog.config" Link="Fixtures/Identity/ui-nlog.config" CopyToOutputDirectory="PreserveNewest" />

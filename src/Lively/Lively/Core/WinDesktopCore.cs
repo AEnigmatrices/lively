@@ -435,6 +435,8 @@ namespace Lively.Core
 
         private void Wallpaper_Exited(object sender, EventArgs e)
         {
+            if (sender is IWallpaper wallpaper)
+                watchdog.Remove(wallpaper.OwnedProcess);
             RefreshDesktop();
         }
 
@@ -929,7 +931,6 @@ namespace Lively.Core
                     x.Dispose();
                 });
                 wallpapers.Clear();
-                watchdog.Clear();
 
                 if (fireEvent)
                     WallpaperChanged?.Invoke(this, EventArgs.Empty);
@@ -948,8 +949,6 @@ namespace Lively.Core
             {
                 tmp.ForEach(x =>
                 {
-                    watchdog.Remove(x.OwnedProcess);
-
                     x.Close();
                     x.Dispose();
                 });
@@ -967,8 +966,6 @@ namespace Lively.Core
             {
                 tmp.ForEach(x =>
                 {
-                    watchdog.Remove(x.OwnedProcess);
-
                     x.Close();
                     x.Dispose();
                 });
@@ -990,8 +987,6 @@ namespace Lively.Core
             {
                 tmp.ForEach(x =>
                 {
-                    watchdog.Remove(x.OwnedProcess);
-
                     x.Close();
                     x.Dispose();
                 });

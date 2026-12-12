@@ -73,24 +73,30 @@ namespace Lively.Core.Watchdog
             }
         }
 
-        public void Add(Process process)
+        public bool Add(Process process)
         {
             if (process == null)
-                return;
+                return false;
             lock (gate)
             {
-                if (!IsRunning || registrations.ContainsKey(process))
-                    return;
+                if (!IsRunning)
+                    return false;
+                if (registrations.ContainsKey(process))
+                    return true;
                 try
                 {
+                    if (process.HasExited)
+                        return false;
                     var id = Guid.NewGuid();
                     var handle = WatchdogHandleTransfer.DuplicateFor(process, subProcess, true);
                     subProcess.StandardInput.WriteLine("ADD " + id.ToString("N") + " " + FormatHandle(handle));
                     registrations.Add(process, id);
+                    return true;
                 }
                 catch (Exception e)
                 {
                     Logger.Error($"Failed to register owned process with watchdog: {e.Message}");
+                    return false;
                 }
             }
         }

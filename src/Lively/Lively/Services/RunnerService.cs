@@ -2,6 +2,8 @@
 using Lively.Common.Helpers.Pinvoke;
 using Lively.Common.Services;
 using Lively.Core.Display;
+using Lively.Core.Watchdog;
+using System.Threading;
 using System;
 using System.Diagnostics;
 using System.Drawing;
@@ -16,15 +18,19 @@ namespace Lively.Services
     {
         private static readonly NLog.Logger Logger = NLog.LogManager.GetCurrentClassLogger();
         private Process processUI;
+        private readonly UiProcessOwnership ownedUi = new();
+        private readonly IWatchdogService watchdog;
+        private readonly object uiGate = new();
         private bool disposedValue;
         private readonly IDisplayManager displayManager;
         private bool _isFirstRun = true;
         private NativeMethods.RECT prevWindowRect = new() { Left = 50, Top = 50, Right = 925, Bottom = 925 };
         private readonly string fileName, workingDirectory;
 
-        public RunnerService(IDisplayManager displayManager)
+        public RunnerService(IDisplayManager displayManager, IWatchdogService watchdog)
         {
             this.displayManager = displayManager;
+            this.watchdog = watchdog;
 
             if (UAC.IsElevated)
             {
@@ -56,175 +62,190 @@ namespace Lively.Services
 
         public void ShowCustomisWallpaperePanel()
         {
-            // We want a simpler impl here since this has only one specific use.
-            if (processUI is null)
+            lock (uiGate)
             {
+                if (disposedValue)
+                    return;
                 try
                 {
-                    var proc = new Process
-                    {
-                        StartInfo = new ProcessStartInfo
-                        {
-                            FileName = fileName,
-                            UseShellExecute = false,
-                            Arguments = "--trayWidget true",
-                            WorkingDirectory = workingDirectory,
-                        },
-                    };
-                    proc.Start();
+                    if (processUI == null)
+                        StartOwnedUi("--trayWidget true", false);
+                    else
+                        processUI.StandardInput.WriteLine("LM SHOWCUSTOMISEPANEL");
                 }
-                catch (Exception e)
-                {
-                    Logger.Error(e);
-                }
-            }
-            else
-            {
-                processUI?.StandardInput.WriteLine("LM SHOWCUSTOMISEPANEL");
+                catch (Exception e) { Logger.Error(e); }
             }
         }
 
         public void RestartUI(string startArgs = null)
         {
-            if (processUI != null)
+            lock (uiGate)
             {
-                try
-                {
-                    processUI.Exited -= Proc_UI_Exited;
-                    processUI.OutputDataReceived -= Proc_OutputDataReceived;
-                    NativeMethods.GetWindowRect(processUI.MainWindowHandle, out prevWindowRect);
-                    if (!processUI.Responding || !processUI.CloseMainWindow() || !processUI.WaitForExit(500))
-                    {
-                        processUI.Kill();
-                    }
-                    processUI.Dispose();
-                }
-                catch (Exception e)
-                {
-                    Logger.Error(e);
-                }
-                finally
-                {
-                    processUI = null;
-                }
+                if (disposedValue)
+                    return;
+                if (processUI != null && !StopOwnedUi(processUI, 500, true))
+                    return; // Never replace a main UI that failed to stop.
+                ShowUI(startArgs, null);
             }
-            ShowUI(startArgs, null);
         }
 
         public void CloseUI()
         {
-            if (processUI == null)
-                return;
-
-            try
+            lock (uiGate)
             {
-                NativeMethods.GetWindowRect(processUI.MainWindowHandle, out prevWindowRect);
-                if (!processUI.Responding || !processUI.CloseMainWindow() || !processUI.WaitForExit(3500))
-                {
-                    processUI.Kill();
-                }
-            }
-            catch (Exception e)
-            {
-                Logger.Error(e);
+                if (processUI != null)
+                    StopOwnedUi(processUI, 3500, true);
             }
         }
 
         public void SaveRectUI()
         {
-            if (processUI == null)
-                return;
-
-            NativeMethods.GetWindowRect(processUI.MainWindowHandle, out prevWindowRect);
+            lock (uiGate)
+            {
+                if (processUI != null)
+                    NativeMethods.GetWindowRect(processUI.MainWindowHandle, out prevWindowRect);
+            }
         }
 
-        public void SetBusyUI(bool isBusy) => processUI?.StandardInput.WriteLine(isBusy ? "LM SHOWBUSY" : "LM HIDEBUSY");
+        public void SetBusyUI(bool isBusy)
+        {
+            lock (uiGate)
+                processUI?.StandardInput.WriteLine(isBusy ? "LM SHOWBUSY" : "LM HIDEBUSY");
+        }
 
-        public IntPtr HwndUI => processUI?.MainWindowHandle ?? IntPtr.Zero;
+        public IntPtr HwndUI
+        {
+            get { lock (uiGate) return processUI?.MainWindowHandle ?? IntPtr.Zero; }
+        }
 
-        public bool IsVisibleUI =>
-            processUI != null && NativeMethods.IsWindowVisible(processUI.MainWindowHandle);
+        public bool IsVisibleUI => NativeMethods.IsWindowVisible(HwndUI);
 
         private void ShowUI(string startArgs, string wmArgs)
         {
-            if (processUI != null)
+            lock (uiGate)
             {
+                if (disposedValue)
+                    return;
                 try
                 {
-                    if (wmArgs != null)
-                        processUI.StandardInput.WriteLine(wmArgs);
-                }
-                catch (Exception e)
-                {
-                    Logger.Error(e);
-                }
-            }
-            else
-            {
-                try
-                {
-                    processUI = new Process
+                    if (processUI != null)
                     {
-                        StartInfo = new ProcessStartInfo
-                        {
-                            FileName = fileName,
-                            RedirectStandardInput = true,
-                            RedirectStandardOutput = false,
-                            RedirectStandardError = false,
-                            UseShellExecute = false,
-                            Arguments = startArgs ?? string.Empty,
-                            WorkingDirectory = workingDirectory,
-                        },
-                        EnableRaisingEvents = true
-                    };
-                    processUI.Exited += Proc_UI_Exited;
-                    processUI.OutputDataReceived += Proc_OutputDataReceived;
-                    processUI.Start();
-                    //winui writing debug information into output stream :/
-                    //processUI.BeginOutputReadLine();
-                    //processUI.BeginErrorReadLine();
-                }
-                catch (Exception e)
-                {
-                    Logger.Error(e);
-                    processUI = null;
-                    _ = MessageBox.Show($"{Properties.Resources.LivelyExceptionGeneral}\nEXCEPTION:\n{e.Message}",
-                        Properties.Resources.TextError,
-                        MessageBoxButton.OK,
-                        MessageBoxImage.Error);
-                }
+                        if (wmArgs != null)
+                            processUI.StandardInput.WriteLine(wmArgs);
+                        return;
+                    }
 
-                if (!_isFirstRun)
-                {
-                    try
-                    {
-                        SetWindowRect(processUI, prevWindowRect);
-                    }
-                    catch (Exception ie)
-                    {
-                        Logger.Error($"Failed to restore windowrect: {ie.Message}");
-                    }
+                    var started = StartOwnedUi(startArgs ?? string.Empty, true);
+                    if (!_isFirstRun && processUI == started)
+                        SetWindowRect(started, prevWindowRect);
+                    _isFirstRun = false;
                 }
-                _isFirstRun = false;
+                catch (Exception e)
+                {
+                    Logger.Error(e);
+                    _ = MessageBox.Show($"{Properties.Resources.LivelyExceptionGeneral}\nEXCEPTION:\n{e.Message}",
+                        Properties.Resources.TextError, MessageBoxButton.OK, MessageBoxImage.Error);
+                }
             }
         }
 
-        private void Proc_OutputDataReceived(object sender, DataReceivedEventArgs e)
+        // All creation and release paths are serialized by uiGate. A child is
+        // registered before waiting for its window or enabling its exit event.
+        private Process StartOwnedUi(string arguments, bool main)
         {
-            //When the redirected stream is closed, a null line is sent to the event handler.
-            if (!string.IsNullOrEmpty(e.Data))
+            var child = new Process
             {
-                //Ref: https://github.com/cyanfish/grpc-dotnet-namedpipes/issues/8
-                Logger.Info($"UI: {e.Data}");
+                StartInfo = new ProcessStartInfo
+                {
+                    FileName = fileName,
+                    RedirectStandardInput = main,
+                    UseShellExecute = false,
+                    Arguments = arguments,
+                    WorkingDirectory = workingDirectory
+                }
+            };
+            bool started = false;
+            try
+            {
+                // Refuse to launch if watchdog startup itself fails.
+                watchdog.Start();
+                if (!watchdog.IsRunning)
+                    throw new InvalidOperationException("Fork watchdog is unavailable.");
+
+                started = child.Start();
+                if (!started)
+                    throw new InvalidOperationException("UI process did not start.");
+
+                if (main)
+                    processUI = child;
+                ownedUi.Track(child);
+                if (!watchdog.Add(child))
+                    throw new InvalidOperationException("Could not register the owned UI process.");
+
+                child.Exited += Proc_UI_Exited;
+                child.EnableRaisingEvents = true;
+                return child;
             }
+            catch
+            {
+                if (started)
+                {
+                    if (!StopOwnedUi(child, 0, false))
+                        Logger.Error("Failed to stop UI after launch/registration failure.");
+                }
+                else
+                    child.Dispose();
+                throw;
+            }
+        }
+
+        private bool StopOwnedUi(Process child, int gracefulTimeout, bool saveRect)
+        {
+            if (!ownedUi.Contains(child))
+                return false;
+            try
+            {
+                if (!child.HasExited)
+                {
+                    if (saveRect)
+                        NativeMethods.GetWindowRect(child.MainWindowHandle, out prevWindowRect);
+                    if (gracefulTimeout == 0 || !child.Responding ||
+                        !child.CloseMainWindow() || !child.WaitForExit(gracefulTimeout))
+                    {
+                        child.Kill();
+                        if (!child.WaitForExit(2000))
+                            return false;
+                    }
+                }
+                return ReleaseExitedUi(child);
+            }
+            catch (Exception e)
+            {
+                Logger.Error(e);
+                return false;
+            }
+        }
+
+        private bool ReleaseExitedUi(Process child)
+        {
+            if (!ownedUi.TryReleaseExited(child, watchdog.Remove))
+                return false;
+            child.Exited -= Proc_UI_Exited;
+            if (ReferenceEquals(processUI, child))
+                processUI = null;
+            child.Dispose();
+            return true;
         }
 
         private void Proc_UI_Exited(object sender, EventArgs e)
         {
-            processUI.Exited -= Proc_UI_Exited;
-            processUI.OutputDataReceived -= Proc_OutputDataReceived;
-            processUI.Dispose();
-            processUI = null;
+            if (sender is not Process child)
+                return;
+            lock (uiGate)
+            {
+                try { ReleaseExitedUi(child); }
+                catch (Exception error) { Logger.Error(error); }
+            }
         }
 
         #region helpers
@@ -234,10 +255,16 @@ namespace Lively.Services
             if (proc == null)
                 throw new ArgumentNullException(nameof(proc));
 
-            while (proc.WaitForInputIdle(-1) != true || proc.MainWindowHandle == IntPtr.Zero)
+            var deadline = Stopwatch.StartNew();
+            while (deadline.ElapsedMilliseconds < 5000 && !proc.HasExited)
             {
+                if (proc.WaitForInputIdle(100) && proc.MainWindowHandle != IntPtr.Zero)
+                    break;
                 proc.Refresh();
+                Thread.Sleep(25);
             }
+            if (proc.HasExited || proc.MainWindowHandle == IntPtr.Zero)
+                return;
 
             NativeMethods.SetWindowPos(proc.MainWindowHandle,
                 0,
@@ -283,29 +310,18 @@ namespace Lively.Services
 
         protected virtual void Dispose(bool disposing)
         {
-            if (!disposedValue)
+            lock (uiGate)
             {
+                if (disposedValue)
+                    return;
+                disposedValue = true;
                 if (disposing)
                 {
-                    try
-                    {
-                        processUI?.Kill();
-                    }
-                    catch { }
+                    foreach (var child in ownedUi.Snapshot())
+                        StopOwnedUi(child, 0, false);
                 }
-
-                // TODO: free unmanaged resources (unmanaged objects) and override finalizer
-                // TODO: set large fields to null
-                disposedValue = true;
             }
         }
-
-        // // TODO: override finalizer only if 'Dispose(bool disposing)' has code to free unmanaged resources
-        // ~RunnerService()
-        // {
-        //     // Do not change this code. Put cleanup code in 'Dispose(bool disposing)' method
-        //     Dispose(disposing: false);
-        // }
 
         public void Dispose()
         {

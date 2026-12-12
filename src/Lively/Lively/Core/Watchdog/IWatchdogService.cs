@@ -12,7 +12,7 @@ namespace Lively.Core.Watchdog
         /// Add program to monitor.
         /// </summary>
         /// <param name="process">Actual Process object launched by Core.</param>
-        void Add(Process process);
+        bool Add(Process process);
         /// <summary>
         /// Clear programs currently being monitored.
         /// </summary>

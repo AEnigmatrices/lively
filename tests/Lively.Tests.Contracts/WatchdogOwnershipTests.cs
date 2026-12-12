@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Text.Json;
 using Lively.Core.Watchdog;
 using Lively.Models;
+using Lively.Services;
 using Lively.Utility.Watchdog;
 using Microsoft.Win32.SafeHandles;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
@@ -99,5 +100,83 @@ public sealed class WatchdogOwnershipTests
             Assert.IsFalse(child.HasExited);
         }
         finally { StopSyntheticChild(child); }
+    }
+
+    [TestMethod]
+    public void UiOwnershipDoesNotReleaseLiveOrUntrackedProcess()
+    {
+        using var main = StartSyntheticChild();
+        try
+        {
+            using var widget = StartSyntheticChild();
+            try
+            {
+                var ownership = new UiProcessOwnership();
+                ownership.Track(main);
+                int unregisterCount = 0;
+                Assert.IsFalse(ownership.TryReleaseExited(main, _ => unregisterCount++));
+                Assert.IsFalse(ownership.TryReleaseExited(widget, _ => unregisterCount++));
+                Assert.AreEqual(0, unregisterCount);
+                CollectionAssert.AreEqual(new[] { main }, ownership.Snapshot());
+            }
+            finally { StopSyntheticChild(widget); }
+        }
+        finally { StopSyntheticChild(main); }
+    }
+
+    [TestMethod]
+    public void ExitedUiReleasesOnlyItsOwnRegistration()
+    {
+        using var main = StartSyntheticChild();
+        try
+        {
+            using var widget = StartSyntheticChild();
+            try
+            {
+                using var owned = new OwnedProcessHandles();
+                var mainId = Guid.NewGuid();
+                var widgetId = Guid.NewGuid();
+                owned.Add(mainId, Transfer(main));
+                owned.Add(widgetId, Transfer(widget));
+                var ownership = new UiProcessOwnership();
+                ownership.Track(main);
+                ownership.Track(widget);
+                StopSyntheticChild(main);
+                Assert.IsTrue(ownership.TryReleaseExited(main, child =>
+                {
+                    Assert.AreSame(main, child);
+                    owned.Remove(mainId);
+                }));
+                Assert.IsFalse(ownership.TryReleaseExited(main, _ => Assert.Fail("Duplicate release")));
+                CollectionAssert.AreEqual(new[] { widget }, ownership.Snapshot());
+                owned.TerminateRemaining();
+                Assert.IsTrue(widget.WaitForExit(5000));
+            }
+            finally { StopSyntheticChild(widget); }
+        }
+        finally { StopSyntheticChild(main); }
+    }
+
+    [TestMethod]
+    public void WallpaperRemovalLeavesUiWatchdogRegistrationIntact()
+    {
+        using var wallpaper = StartSyntheticChild();
+        try
+        {
+            using var ui = StartSyntheticChild();
+            try
+            {
+                using var owned = new OwnedProcessHandles();
+                var wallpaperId = Guid.NewGuid();
+                owned.Add(wallpaperId, Transfer(wallpaper));
+                owned.Add(Guid.NewGuid(), Transfer(ui));
+                owned.Remove(wallpaperId);
+                owned.TerminateRemaining();
+                Assert.IsTrue(ui.WaitForExit(5000));
+                Assert.IsFalse(wallpaper.HasExited);
+            }
+            finally { StopSyntheticChild(ui); }
+        }
+        finally { StopSyntheticChild(wallpaper); }
     }
 }

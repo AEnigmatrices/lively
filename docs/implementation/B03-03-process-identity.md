@@ -1,6 +1,6 @@
 # B3.3 — Process and utility identity
 
-Status: screensaver slice CI verified; watchdog slice implemented, CI pending. Previous B3.2 checkpoint d5064ee, run 48978448056, 95/95 verified.
+Status: screensaver and watchdog slices CI verified; UI ownership slice implemented, CI pending. Previous B3.2 checkpoint d5064ee, run 48978448056, 95/95 verified.
 
 ## Screensaver standalone launcher
 
@@ -31,3 +31,14 @@ Source commit [1ca6150](https://github.com/AEnigmatrices/lively/commit/1ca615059
 ## First watchdog CI attempt
 
 [Run 48980956883](https://github.com/AEnigmatrices/lively/actions/runs/48980956883), source commit 1ca6150593a01a2a5e6547cfaa688a2d5afd6fd8, job 150653457792: identity inventory stopped at Collect-IdentityReferences.ps1:77 because the watchdog entrypoint no longer matched historical tokens. SDK installation, compilation and contract execution skipped. Expanded process-ownership patterns to include DuplicateHandle, SafeProcessHandle, WaitForSingleObject and OwnedProcessHandles; retained all six existing positive controls, adding extracted OwnedProcessHandles.cs and WatchdogHandleTransfer.cs. No production or test changes, no suppressed errors; replacement CI pending.
+
+## Replacement watchdog CI evidence
+
+[Run 48981180210](https://github.com/AEnigmatrices/lively/actions/runs/48981180210), commit a7fcf0ceea68c1cc660f185b0fefaa3096547fef, job 150654167867: inventory, full Release x64 build and 106/106 individual TRX outcomes Passed. Artifact 16619766381, 1,701,890 bytes, SHA-256 `9d0bf622e57c2faadc67dc8f2bba78bf7df1f03d70f301be1f57026c323a9b46` matched GitHub; run.txt commit matched. All four new watchdog tests passed.
+
+## UI ownership slice
+
+- RunnerService tracks actual launched main and tray-widget processes; starts watchdog before launch, registers immediately after Process.Start and stops only that child on registration failure. Registration success currently means handle transfer and pipe write succeeded, not acknowledgement. Exit cleanup uses the exact event sender; old events cannot reset a replacement main UI. Restart refuses replacement when stopping the prior main UI fails. Dispose attempts bounded stop of all owned UI children, including widgets. Window readiness wait now bounded. No global process scan.
+- Wallpaper close no longer clears all registrations or removes them before requesting asynchronous close. Actual wallpaper exit releases the exact process registration. UI registration survives wallpaper changes. Historical CLR protocol and test remain for now, but Core wallpaper paths no longer call it.
+- Three tests (109 expected) exercise live/untracked UI release rejection, exited-main release preserving widget registration, and independent wallpaper removal preserving UI cleanup. Controlled synthetic children only; no WinUI or desktop startup in tests.
+- Pending: real RunnerService event/shutdown and tray acceptance, watchdog acknowledgement and restart/re-registration, wallpaper registration earlier than readiness, full process tree ownership. A process can exit in the registration window; failed transfer is logged and UI start fails closed. No executable name changes in this slice. No installer, runtime execution or release approved.
