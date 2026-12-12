@@ -27,4 +27,8 @@ Original application baseline bbffe033a85e5b4b6f65e127bd01efef72ffa703. No sourc
 
 ## Inventory follow-up
 
-Added Collect-BaselineInventory.ps1 to capture solution-mapped evaluated project properties and per-target resolved package/version and dependency graphs from project.assets.json, with raw absolute source paths/URLs excluded. It runs after successful compilation, uploads only diagnostic JSON, and has not yet been verified in CI. Missing assets files are recorded, not interpreted as proof of zero dependencies. Finish B1 after reviewing the next run and inventory coverage; do not block future modernization on hypothetical build errors already disproved.
+Added Collect-BaselineInventory.ps1 to capture solution-mapped evaluated project properties and per-target resolved package/version and dependency graphs from project.assets.json, with raw absolute source paths/URLs excluded. It runs after successful compilation and uploads diagnostic JSON alongside the existing logs. Verified in the second successful CI run. Missing assets files are recorded, not interpreted as proof of zero dependencies. The next run and inventory coverage have been reviewed; see completion below.
+
+## Completion — 2026-12-12
+
+Second successful [run 48961218259](https://github.com/AEnigmatrices/lively/actions/runs/48961218259) at f345a52e8f4e872a948dc9cea61aa5ad8ca2fcf6, job 150590627769. All steps passed. Downloaded ZIP verified SHA-256 against metadata, parsed full resolved JSON and confirmed 17 projects, 15 assets files, 35 graphs, 157 IDs and 180 version pairs. See [verified inventory](../build/baseline-inventory.md) and [package union](../build/baseline-package-versions.txt). No project fixes needed. B1 complete; B2 next. No full dependency graph committed, no package locks, no release or runtime tests. Exact historical source commit remains bbffe033a85e5b4b6f65e127bd01efef72ffa703.
