@@ -19,6 +19,7 @@ using Lively.Models.Message;
 using Lively.Views.WindowMsg;
 using Microsoft.Win32;
 using System;
+using System.Diagnostics;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.ComponentModel;
@@ -328,8 +329,8 @@ namespace Lively.Core
                                 if (currentWallpaper.Category.IsWebWallpaper())
                                     currentWallpaper.SetPlaybackPos(0, PlaybackPosType.absolutePercent);
 
-                                if (currentWallpaper.Pid is int pid)
-                                    watchdog.Add(pid);
+                                if (currentWallpaper.OwnedProcess is Process ownedProcess)
+                                    watchdog.Add(ownedProcess);
 
                                 wallpapers.Add(currentWallpaper);
                             }
@@ -349,8 +350,8 @@ namespace Lively.Core
                                 if (currentWallpaper.Category.IsWebWallpaper())
                                     currentWallpaper.SetPlaybackPos(0, PlaybackPosType.absolutePercent);
 
-                                if (currentWallpaper.Pid is int pid)
-                                    watchdog.Add(pid);
+                                if (currentWallpaper.OwnedProcess is Process ownedProcess)
+                                    watchdog.Add(ownedProcess);
 
                                 wallpapers.Add(currentWallpaper);
                             }
@@ -372,8 +373,8 @@ namespace Lively.Core
                                     if (currentWallpaper.Category.IsWebWallpaper())
                                         currentWallpaper.SetPlaybackPos(0, PlaybackPosType.absolutePercent);
 
-                                    if (currentWallpaper.Pid is int pid)
-                                        watchdog.Add(pid);
+                                    if (currentWallpaper.OwnedProcess is Process ownedProcess)
+                                        watchdog.Add(ownedProcess);
 
                                     wallpapers.Add(currentWallpaper);
                                 }
@@ -947,8 +948,7 @@ namespace Lively.Core
             {
                 tmp.ForEach(x =>
                 {
-                    if (x.Pid is int pid)
-                        watchdog.Remove(pid);
+                    watchdog.Remove(x.OwnedProcess);
 
                     x.Close();
                     x.Dispose();
@@ -967,8 +967,7 @@ namespace Lively.Core
             {
                 tmp.ForEach(x =>
                 {
-                    if (x.Pid is int pid)
-                        watchdog.Remove(pid);
+                    watchdog.Remove(x.OwnedProcess);
 
                     x.Close();
                     x.Dispose();
@@ -991,8 +990,7 @@ namespace Lively.Core
             {
                 tmp.ForEach(x =>
                 {
-                    if (x.Pid is int pid)
-                        watchdog.Remove(pid);
+                    watchdog.Remove(x.OwnedProcess);
 
                     x.Close();
                     x.Dispose();

@@ -1,4 +1,6 @@
-﻿namespace Lively.Core.Watchdog
+﻿using System.Diagnostics;
+
+namespace Lively.Core.Watchdog
 {
     /// <summary>
     /// External service to monitor and close wallpaper plugins in the event of failure.
@@ -9,8 +11,8 @@
         /// <summary>
         /// Add program to monitor.
         /// </summary>
-        /// <param name="pid">processid of program.</param>
-        void Add(int pid);
+        /// <param name="process">Actual Process object launched by Core.</param>
+        void Add(Process process);
         /// <summary>
         /// Clear programs currently being monitored.
         /// </summary>
@@ -18,8 +20,8 @@
         /// <summary>
         /// Remove the given program from being monitored.
         /// </summary>
-        /// <param name="pid">processid of program.</param>
-        void Remove(int pid);
+        /// <param name="process">Previously registered Process object.</param>
+        void Remove(Process process);
         /// <summary>
         /// Start watchdog service.
         /// </summary>

@@ -20,6 +20,7 @@ namespace Lively.Core.Wallpapers
         private readonly TaskCompletionSource<Exception> tcsProcessWait = new();
         private bool isInitialized;
         private readonly Process process;
+        public Process OwnedProcess => process;
         private static int globalCount;
         private readonly int uniqueId;
 

@@ -43,6 +43,7 @@ namespace Lively.Core.Wallpapers
         private readonly CancellationTokenSource ctsProcessWait = new();
         private Task<IntPtr> processWaitTask;
         private readonly Process process;
+        public Process OwnedProcess => process;
         private readonly int timeOut;
         private readonly string ipcServerName;
         private bool isVideoStopped;

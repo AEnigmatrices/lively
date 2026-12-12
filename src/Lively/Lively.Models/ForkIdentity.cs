@@ -17,6 +17,7 @@ namespace Lively.Models
         public const string InstallerAppId = "{85D402CC-822C-5AE3-8720-743496EC35FD}";
         public const string CoreExecutableName = Prefix + ".Core.exe";
         public const string ScreensaverExecutableName = Prefix + ".Screensaver.exe";
+        public const string WatchdogExecutableName = Prefix + ".Watchdog.exe";
         public const string InstallerRegistryPath =
             @"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\" + InstallerAppId + "_is1";
         public const string CoreMutex = @"Local\" + Prefix + ".Core";

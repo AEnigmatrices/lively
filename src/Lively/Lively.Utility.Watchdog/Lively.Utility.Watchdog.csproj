@@ -7,7 +7,7 @@
     <ProjectGuid>{BF10DB31-D594-4619-B058-E7DA3D2898D9}</ProjectGuid>
     <OutputType>WinExe</OutputType>
     <RootNamespace>Lively.Utility.Watchdog</RootNamespace>
-    <AssemblyName>Lively.Utility.Watchdog</AssemblyName>
+    <AssemblyName>AEnigmatrices.Lively.Watchdog</AssemblyName>
     <TargetFrameworkVersion>v4.7.2</TargetFrameworkVersion>
     <FileAlignment>512</FileAlignment>
     <AutoGenerateBindingRedirects>true</AutoGenerateBindingRedirects>
@@ -67,6 +67,7 @@
   </ItemGroup>
   <ItemGroup>
     <Compile Include="Program.cs" />
+    <Compile Include="OwnedProcessHandles.cs" />
     <Compile Include="Properties\AssemblyInfo.cs" />
   </ItemGroup>
   <ItemGroup>

@@ -43,6 +43,8 @@ namespace Lively.Core
         /// </summary>
         /// <returns>null if not a program wallpaper.</returns>
         int? Pid { get; }
+        /// <summary>Actual process launched by this wallpaper, if any.</summary>
+        Process OwnedProcess => null;
         /// <summary>
         /// Start wallpaper.
         /// </summary>

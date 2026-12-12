@@ -25,6 +25,7 @@ namespace Lively.Core.Wallpapers
         private readonly TaskCompletionSource contentReadyTcs = new();
         private bool IsContentReady => contentReadyTcs.Task.IsCompleted;
         private readonly Process process;
+        public Process OwnedProcess => process;
         private static int globalCount;
         private readonly int uniqueId;
         private int currentVolume = 0;

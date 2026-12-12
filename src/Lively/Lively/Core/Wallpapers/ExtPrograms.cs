@@ -36,6 +36,7 @@ namespace Lively.Core.Wallpapers
         private readonly CancellationTokenSource ctsProcessWait = new CancellationTokenSource();
         private Task<IntPtr> processWaitTask;
         private readonly Process process;
+        public Process OwnedProcess => process;
         private static int globalCount;
         private readonly int uniqueId;
         private readonly int timeOut;
