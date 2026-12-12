@@ -1,6 +1,6 @@
 # B3.3 — Process and utility identity
 
-Status: screensaver, watchdog, UI ownership and wallpaper launch-time slices CI verified; acknowledged recovery implemented, CI pending. Previous B3.2 checkpoint d5064ee, run 48978448056, 95/95 verified.
+Status: screensaver, watchdog, UI ownership, wallpaper launch-time and acknowledged recovery slices CI verified; managed executable mapping implemented, CI pending. Previous B3.2 checkpoint d5064ee, run 48978448056, 95/95 verified.
 
 ## Screensaver standalone launcher
 
@@ -68,3 +68,16 @@ Source commit [2fa095c](https://github.com/AEnigmatrices/lively/commit/2fa095c3f
 - Core retains independent limited-access kernel handles for accepted registrations. A five-second periodic recovery check while registrations remain restarts an unhealthy/exited watchdog and retransfers still-live handles, pruning exited entries. Recovery also runs on demand before launch/registration. Core serializes changes; timer skips busy gate, normal disposal stops recovery and preserves the watchdog's independent handles for parent-exit cleanup. No change to wallpaper content or external IPC contracts.
 - Seven added contract cases (119 expected): retained-handle replay across two simulated ownership collections, command application/acknowledgement, exact acknowledgement, three missing/wrong responses, and silent reader timeout. Real Windows handles and synthetic child processes, in-process command application and simulated transport. Not a full separate watchdog process fault-injection test.
 - Remaining limitations: no atomic create/transfer, full descendant ownership, real desktop acceptance, full transport fault injection, or periodic heartbeat for an alive but hung idle watchdog (detected on subsequent commands). Recovery timeout is per exchange, not an aggregate bound for an arbitrary number of registrations. Timeout-induced watchdog retirement/restart temporarily interrupts protection. Full lifecycle and failure tests remain B8/B11, and identity/installer/service gates remain open. No installable output.
+
+## Acknowledged recovery CI evidence
+
+[Run 48983450276](https://github.com/AEnigmatrices/lively/actions/runs/48983450276), commit 2fa095c3f0732f9f8cb372de6c50c53512c5f80a, job 150661397351: inventory, Release x64 build and 119/119 individual TRX outcomes Passed. Artifact 16620866589, 1,708,945 bytes, SHA-256 `7ddc9e58e6201167bc3ed0c5568ef2d710c5bd4ddc588c9956df12c64bce1d15` independently matched GitHub; run.txt commit matched. All seven recovery cases passed.
+
+## Managed executable identity slice
+
+Source commit [62bd429](https://github.com/AEnigmatrices/lively/commit/62bd429869ab85e3feacd78bd536c35959638f62), [run 48984204992](https://github.com/AEnigmatrices/lively/actions/runs/48984204992) queued at first check.
+
+- Eight remaining managed executable projects now use explicit AssemblyName matching the existing identity contract (Core, UI, CLI, ConsoleDemo, CefSharp, WebView2, WMF, LibVLC). Prior watchdog/screensaver names retained. RootNamespace explicitly preserved wherever it had previously been implicit. No namespace, shared library assembly, resource key, project GUID, native renderer name or package version change. Reviewed Core WPF pack URIs are assembly-relative rather than old assembly-qualified references; runtime resource loading still unverified.
+- Central ForkIdentity defines all ten managed executable names. Common player paths use the new names (corrects WMF mismatch), native mpv.exe/vlc.exe unchanged. RunnerService uses only the unpackaged plugins/UI path and refuses packaged launch. WinUI missing-Core message names the fork executable. WebView2 per-player cache subdirectory follows the new assembly basename under the already isolated fork root.
+- Two new contracts (121 expected) check all ten names against the JSON contract and managed/native player launch paths. New Test-ExecutableIdentity.ps1 verifies actual build outputs for all ten projects, four modern apphost/dll/deps/runtimeconfig sets and managed assembly metadata without executing binaries, writes executable-identities.json. Exact historical Release x64 output directory mappings taken from verified build.txt, including LibVLC AnyCPU output. CI invokes this gate before the tests. No distribution or publish.
+- Remaining: historical x64/x86 installers and MSIX manifest still reference upstream; B3.4 must exclude or replace active paths, never execute either installer. Build-output checks are not assembled distribution checks; native assets, resource loading, process launch, custom roots and interactive acceptance remain outstanding. No user-facing binaries or final branding/version approved.
