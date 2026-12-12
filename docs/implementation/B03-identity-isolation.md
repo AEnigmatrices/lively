@@ -1,6 +1,6 @@
 # B3 — Independent identity and installation isolation
 
-Status: planned, not implemented. B2 baseline 73ae7674dbea6002aaf768ac09f0960ecd25961d, 81/81 tests passed. See [A10](../audit/A10-application-identity.md), [A14](../audit/A14-external-services.md), [ADR-011](../decisions/ADR-011.md), [ADR-012](../decisions/ADR-012.md) and [security requirements](../security/README.md). No installable output until applicable release gates.
+Status: B3.1 targeted inventory and proposed specification recorded; full literal scan pending before implementation. No application changes. B2 baseline 73ae7674dbea6002aaf768ac09f0960ecd25961d, 81/81 tests passed. See [A10](../audit/A10-application-identity.md), [A14](../audit/A14-external-services.md), [ADR-011](../decisions/ADR-011.md), [ADR-012](../decisions/ADR-012.md) and [security requirements](../security/README.md). No installable output until applicable release gates.
 
 | Step | Work package | Evidence required |
 | --- | --- | --- |
@@ -13,4 +13,4 @@ Status: planned, not implemented. B2 baseline 73ae7674dbea6002aaf768ac09f0960ecd
 
 Sequence may be adjusted for coherent commits. B3.1 rechecks actual source and proposes identifiers before changing them. Avoid gratuitous namespace renaming; runtime identity must not depend on final branding. Do not assign or reuse upstream installer GUID, mutex, startup entries or directories. Do not use name-only global termination. Side-by-side install is a goal; simultaneous desktop ownership is unsupported. No automatic upstream migration, no live user data or OAuth credentials. Preserve existing numeric contracts and content semantics. Later B4 hardens archives/dependencies, B8 expands process lifecycle, B9 storage and import, B11 interactive acceptance. Static checks are not proof of install/uninstall safety.
 
-No exact final brand, internal GUID or release version is assigned by this plan. Record choices explicitly before implementation.
+See [identity specification](../architecture/installation-identity.md) and [identifier contract](../architecture/installation-identity.json). Proposed stable internal prefix AEnigmatrices.Lively and deterministic new installer GUID recorded. Final public brand and release version remain undecided. B3.1 has a targeted source-consumer map; complete tracked-literal inventory via CI before B3.2. No implementation or isolation verification implied.

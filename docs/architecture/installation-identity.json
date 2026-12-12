@@ -1,0 +1,38 @@
+{
+  "schemaVersion": 1,
+  "status": "proposed-for-implementation",
+  "identity": "AEnigmatrices.Lively",
+  "displayName": "Lively Wallpaper (personal fork)",
+  "displayNameStatus": "temporary; final branding undecided",
+  "installerAppId": "{85D402CC-822C-5AE3-8720-743496EC35FD}",
+  "dataDirectoryName": "AEnigmatrices.Lively",
+  "installationDirectoryName": "AEnigmatrices.Lively",
+  "temporaryDirectoryName": "AEnigmatrices.Lively",
+  "startupRegistryValue": "AEnigmatrices.Lively",
+  "coreMutex": "Local\\AEnigmatrices.Lively.Core",
+  "grpcPipePrefix": "AEnigmatrices.Lively.Grpc",
+  "grpcPipeSuffix": "<user SID>.<Windows session ID>",
+  "dpapiEntropy": "AEnigmatrices.Lively.TokenStore.v1",
+  "startupDefault": false,
+  "upstreamUpdaterEnabled": false,
+  "galleryEnabled": false,
+  "storePackagingEnabled": false,
+  "installerFilenamePrefix": "AEnigmatrices.Lively.Setup.x64",
+  "executables": {
+    "core": "AEnigmatrices.Lively.Core.exe",
+    "ui": "AEnigmatrices.Lively.UI.exe",
+    "watchdog": "AEnigmatrices.Lively.Watchdog.exe",
+    "screensaver": "AEnigmatrices.Lively.Screensaver.exe",
+    "commandline": "AEnigmatrices.Lively.Cli.exe",
+    "consoleDemo": "AEnigmatrices.Lively.ConsoleDemo.exe",
+    "cef": "AEnigmatrices.Lively.Player.CefSharp.exe",
+    "webview2": "AEnigmatrices.Lively.Player.WebView2.exe",
+    "wmf": "AEnigmatrices.Lively.Player.Wmf.exe",
+    "libvlc": "AEnigmatrices.Lively.Player.Vlc.exe"
+  },
+  "nativeThirdPartyNamesUnchanged": [
+    "mpv.exe",
+    "vlc.exe"
+  ],
+  "releaseVersion": null
+}
