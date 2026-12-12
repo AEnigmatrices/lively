@@ -1,6 +1,6 @@
 # B3.3 — Process and utility identity
 
-Status: screensaver and watchdog slices CI verified; UI ownership slice implemented, CI pending. Previous B3.2 checkpoint d5064ee, run 48978448056, 95/95 verified.
+Status: screensaver, watchdog and UI ownership slices CI verified; wallpaper launch-time registration implemented, CI pending. Previous B3.2 checkpoint d5064ee, run 48978448056, 95/95 verified.
 
 ## Screensaver standalone launcher
 
@@ -42,3 +42,16 @@ Source commit [1ca6150](https://github.com/AEnigmatrices/lively/commit/1ca615059
 - Wallpaper close no longer clears all registrations or removes them before requesting asynchronous close. Actual wallpaper exit releases the exact process registration. UI registration survives wallpaper changes. Historical CLR protocol and test remain for now, but Core wallpaper paths no longer call it.
 - Three tests (109 expected) exercise live/untracked UI release rejection, exited-main release preserving widget registration, and independent wallpaper removal preserving UI cleanup. Controlled synthetic children only; no WinUI or desktop startup in tests.
 - Pending: real RunnerService event/shutdown and tray acceptance, watchdog acknowledgement and restart/re-registration, wallpaper registration earlier than readiness, full process tree ownership. A process can exit in the registration window; failed transfer is logged and UI start fails closed. No executable name changes in this slice. No installer, runtime execution or release approved.
+
+## UI ownership CI evidence
+
+[Run 48981929485](https://github.com/AEnigmatrices/lively/actions/runs/48981929485), commit 04a827062973c5e03aa4f23c76bbbd013ba1f742, job 150656568051: inventory, full Release x64 build, 109/109 TRX outcomes Passed, zero failed/not executed. Artifact 16620730472, 1,703,950 bytes, SHA-256 `6c894b83e1183ddbe481df553ab9851e2364cf04ed5581a39ec54d1148a3c29b` independently matched GitHub; run.txt commit matched. All three new UI ownership cases passed.
+
+## Wallpaper launch-time ownership slice
+
+Source commit [80acea6](https://github.com/AEnigmatrices/lively/commit/80acea6a89c8f7a081b3a27bd39c8187233392c9), [run 48982720602](https://github.com/AEnigmatrices/lively/actions/runs/48982720602) in progress at first check.
+
+- WallpaperPluginFactory supplies the singleton watchdog to all seven process-backed player implementations, including factory-created preview and screensaver instances. The shared launch helper checks availability before Process.Start, transfers the actual Process handle immediately after successful launch (before window or IPC readiness waits), and attempts bounded termination of only that child if registration fails. Missing watchdog fails closed. Existing player termination/error handling remains in place. No PID lookup or name fallback.
+- Every process-backed player's actual exit handler unregisters its own process before disposing it. Removed late registration from WinDesktopCore and its redundant exit-time removal. No changes to non-process players or external wallpaper protocol.
+- Three new tests (112 expected) check actual child registration before the helper returns, refusal to start without a watchdog, and termination of only the launched child on rejected registration. Controlled synthetic children with fake watchdog, not actual player or whole-watchdog integration. The existing Windows handle tests remain unchanged.
+- Remaining: unavoidable non-atomic start/transfer window without a stronger launch primitive; explicit receipt acknowledgement, watchdog restart/re-registration and supervision, exit/registration races, full descendant ownership, actual preview/screensaver/desktop acceptance. WinDesktopCore still has an unused watchdog injection to clean up. No installable output or runtime launch authorized.
