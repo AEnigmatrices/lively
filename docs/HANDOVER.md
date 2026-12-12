@@ -1,11 +1,10 @@
 # Handover — 2026-12-12
 
-Read [AGENTS](../AGENTS.md), [status](STATUS.md), [roadmap](ROADMAP.md) and [B1](implementation/B01-engineering-foundation.md). Stage A baseline bbffe033a85e5b4b6f65e127bd01efef72ffa703. Documentation checkpoint c6c47241c5c3131194b9913dffb0ebc65deb680f. Fetch actual HEAD before edits.
+Read [AGENTS](../AGENTS.md), [status](STATUS.md), [roadmap](ROADMAP.md) and [B1 evidence](implementation/B01-engineering-foundation.md). Original source baseline bbffe033a85e5b4b6f65e127bd01efef72ffa703. Verified compilation checkpoint 4c7167070af08b9efc4c12ec917b81f2c412059f (run 48960467260, job 150588258817). Fetch actual HEAD.
 
-The initial workflow, SDK pin and baseline script are in this change. Next:
-1. Verify the actual branch contains .github/workflows/ci.yml, global.json and eng/scripts/Build-Baseline.ps1.
-2. Query push-triggered workflow runs for the workflow commit; inspect job status and logs. If none, check workflow enablement and permission/trigger restrictions. Request only necessary owner intervention, never local development.
-3. Record run/job IDs, exact results and actual toolchain inventory. Diagnose restore/build failures using diagnostics; preserve original application behavior. No CI artifacts are intended for installation.
-4. Make focused corrective commits directly on core-separation with expected HEAD, no force; verify subsequent runs.
+Next:
+1. Inspect push run for the new inventory commit. Check build and inventory output; retrieve artifact metadata and, where available, JSON inventory. Confirm 17 project records, target mappings and package graph coverage. If inventory fails, fix diagnostics only.
+2. Document exact results and limitations; complete B1 and advance to B2 compatibility tests. Pin a compatible MSTest/MTP version for the historical SDK or document an evidence-based alternative. No source migration until characterization foundation.
+3. Preserve warning baseline and prioritize Magick.NET and WMF downgrade in security/dependency milestones. No vulnerable baseline binaries for user installation.
 
-Historical SDK 9.0.321 is selected for baseline only. No performance, native runtime or compatibility claims from compilation alone. Branding, GUID, version, signing, exact modern dependencies and proposed optional features remain pending.
+No local development required of owner. No application changes or release yet. Branding, GUID, signing and optional feature policy remain pending.

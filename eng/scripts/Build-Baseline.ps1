@@ -84,6 +84,7 @@ try {
     Invoke-LoggedNative -Executable $msbuild -Arguments ($common + @('/t:Restore', "/bl:$logs/restore.binlog;ProjectImports=None")) -LogFile (Join-Path $logs 'restore.txt')
     Invoke-LoggedNative -Executable $msbuild -Arguments ($common + @('/t:Build', "/bl:$logs/build.binlog;ProjectImports=None")) -LogFile (Join-Path $logs 'build.txt')
     Write-Inventory 'Restore and compilation completed successfully. Not a release or runtime verification.'
+    & (Join-Path $PSScriptRoot 'Collect-BaselineInventory.ps1') -MSBuild $msbuild -Solution $solution -LogDirectory $logs
 }
 finally {
     Pop-Location

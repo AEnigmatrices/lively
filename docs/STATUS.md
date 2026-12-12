@@ -1,7 +1,7 @@
 # Status — 2026-12-12
 
-Stage A complete (16 static passes, 264 findings). B1 documentation foundation committed in c6c47241c5c3131194b9913dffb0ebc65deb680f. Initial Windows CI, historical SDK pin and reusable baseline build script added by this change; verify branch and Actions state. No restore, compilation, test or release success claimed. Application source unchanged.
+Stage A complete. B1.0–B1.9 completed, including original restore and Release x64 compilation (17 projects, 18 output lines). Workflow authorization, Windows runner and exact SDK verified. Successful [run 48960467260](https://github.com/AEnigmatrices/lively/actions/runs/48960467260) at 4c7167070af08b9efc4c12ec917b81f2c412059f. G0/G1/G2 historical baseline passed. No source corrections required.
 
-Original application baseline bbffe033a85e5b4b6f65e127bd01efef72ffa703; original Git tree ef941c0e8dd934024e2619469f3efbf9c4b10683. Inspect GitHub for current HEAD.
+B1.10–B1.11 pending evaluated dependency inventory verification and final checkpoint. New diagnostic inventory script added; inspect its triggered run before claiming success. Original application baseline bbffe033a85e5b4b6f65e127bd01efef72ffa703. Actual current HEAD must be fetched.
 
-Next: inspect [B1](implementation/B01-engineering-foundation.md) workflow runs, collect logs and fix evidenced baseline obstacles. No installable artifacts until isolation, security and supported runtime gates pass. Other unresolved questions remain in [roadmap](ROADMAP.md) and [audit](audit/FINDINGS.md).
+No tests, publishing, installation or release. NuGet reported 151 distinct Magick.NET advisories including 20 high, and WMF Newtonsoft.Json downgrade. Release blockers remain identity, unsafe services, archive security, supported dependencies and verified native assets. See [B1 evidence](implementation/B01-engineering-foundation.md) and [roadmap](ROADMAP.md).
