@@ -301,9 +301,6 @@ namespace Lively.Core
                     return;
                 }
 
-                if (!watchdog.IsRunning)
-                    watchdog.Start();
-
                 IWallpaper currentWallpaper = null;
                 try
                 {
@@ -329,9 +326,6 @@ namespace Lively.Core
                                 if (currentWallpaper.Category.IsWebWallpaper())
                                     currentWallpaper.SetPlaybackPos(0, PlaybackPosType.absolutePercent);
 
-                                if (currentWallpaper.OwnedProcess is Process ownedProcess)
-                                    watchdog.Add(ownedProcess);
-
                                 wallpapers.Add(currentWallpaper);
                             }
                             break;
@@ -349,9 +343,6 @@ namespace Lively.Core
 
                                 if (currentWallpaper.Category.IsWebWallpaper())
                                     currentWallpaper.SetPlaybackPos(0, PlaybackPosType.absolutePercent);
-
-                                if (currentWallpaper.OwnedProcess is Process ownedProcess)
-                                    watchdog.Add(ownedProcess);
 
                                 wallpapers.Add(currentWallpaper);
                             }
@@ -372,9 +363,6 @@ namespace Lively.Core
 
                                     if (currentWallpaper.Category.IsWebWallpaper())
                                         currentWallpaper.SetPlaybackPos(0, PlaybackPosType.absolutePercent);
-
-                                    if (currentWallpaper.OwnedProcess is Process ownedProcess)
-                                        watchdog.Add(ownedProcess);
 
                                     wallpapers.Add(currentWallpaper);
                                 }
@@ -435,8 +423,6 @@ namespace Lively.Core
 
         private void Wallpaper_Exited(object sender, EventArgs e)
         {
-            if (sender is IWallpaper wallpaper)
-                watchdog.Remove(wallpaper.OwnedProcess);
             RefreshDesktop();
         }
 

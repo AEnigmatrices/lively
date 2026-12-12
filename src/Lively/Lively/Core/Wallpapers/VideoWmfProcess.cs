@@ -12,15 +12,18 @@ using System.IO;
 using System.Text;
 using System.Threading.Tasks;
 
+using Lively.Core.Watchdog;
+
 namespace Lively.Core.Wallpapers
 {
-    public class VideoWmfProcess : IWallpaper
+    public class VideoWmfProcess : IWallpaper, IProcessBackedWallpaper
     {
         private static readonly NLog.Logger Logger = NLog.LogManager.GetCurrentClassLogger();
         private readonly TaskCompletionSource<Exception> tcsProcessWait = new();
         private bool isInitialized;
         private readonly Process process;
         public Process OwnedProcess => process;
+        public IWatchdogService Watchdog { private get; set; }
         private static int globalCount;
         private readonly int uniqueId;
 
@@ -96,7 +99,7 @@ namespace Lively.Core.Wallpapers
             {
                 process.Exited += Proc_Exited;
                 process.OutputDataReceived += Proc_OutputDataReceived;
-                process.Start();
+                WallpaperProcessLifetime.Start(process, Watchdog);
                 Pid = process.Id;
                 process.BeginOutputReadLine();
 
@@ -114,6 +117,7 @@ namespace Lively.Core.Wallpapers
 
         private void Proc_Exited(object sender, EventArgs e)
         {
+            Watchdog?.Remove(process);
             if (!isInitialized)
             {
                 //Exited with no error and without even firing OutputDataReceived; probably some external factor.

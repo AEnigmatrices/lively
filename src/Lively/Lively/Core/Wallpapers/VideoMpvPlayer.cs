@@ -20,6 +20,8 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Interop;
 
+using Lively.Core.Watchdog;
+
 namespace Lively.Core.Wallpapers
 {
     /// <summary>
@@ -28,7 +30,7 @@ namespace Lively.Core.Wallpapers
     /// <br> https://github.com/mpv-player/mpv/blob/master/DOCS/man/ipc.rst </br>
     /// <br> https://mpv.io/manual/master/  </br>
     /// </summary>
-    public class VideoMpvPlayer : IWallpaper
+    public class VideoMpvPlayer : IWallpaper, IProcessBackedWallpaper
     {
         /// <summary>
         /// Mpv player json ipc command.
@@ -44,6 +46,7 @@ namespace Lively.Core.Wallpapers
         private Task<IntPtr> processWaitTask;
         private readonly Process process;
         public Process OwnedProcess => process;
+        public IWatchdogService Watchdog { private get; set; }
         private readonly int timeOut;
         private readonly string ipcServerName;
         private bool isVideoStopped;
@@ -317,7 +320,7 @@ namespace Lively.Core.Wallpapers
             {
                 process.Exited += Proc_Exited;
                 process.OutputDataReceived += Proc_OutputDataReceived;
-                process.Start();
+                WallpaperProcessLifetime.Start(process, Watchdog);
                 Pid = process.Id;
                 process.BeginOutputReadLine();
 
@@ -357,6 +360,7 @@ namespace Lively.Core.Wallpapers
 
         private void Proc_Exited(object sender, EventArgs e)
         {
+            Watchdog?.Remove(process);
             exitCode = process?.ExitCode;
             Logger.Info($"Mpv{uniqueId}: Process exited with exit code: {exitCode}");
             process.OutputDataReceived -= Proc_OutputDataReceived;

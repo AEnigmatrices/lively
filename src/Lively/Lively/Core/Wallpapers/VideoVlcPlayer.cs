@@ -11,18 +11,21 @@ using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 
+using Lively.Core.Watchdog;
+
 namespace Lively.Core.Wallpapers
 {
     //Ref: 
     //https://github.com/rocksdanister/lively/discussions/342
     //https://wiki.videolan.org/documentation:modules/rc/
-    public class VideoVlcPlayer : IWallpaper
+    public class VideoVlcPlayer : IWallpaper, IProcessBackedWallpaper
     {
         private static readonly NLog.Logger Logger = NLog.LogManager.GetCurrentClassLogger();
         private readonly CancellationTokenSource ctsProcessWait = new CancellationTokenSource();
         private Task<IntPtr> processWaitTask;
         private readonly Process process;
         public Process OwnedProcess => process;
+        public IWatchdogService Watchdog { private get; set; }
         private static int globalCount;
         private readonly int uniqueId;
         private readonly int timeOut;
@@ -154,7 +157,7 @@ namespace Lively.Core.Wallpapers
             try
             {
                 process.Exited += Proc_Exited;
-                process.Start();
+                WallpaperProcessLifetime.Start(process, Watchdog);
                 Pid = process.Id;
                 processWaitTask = process.WaitForProcesWindow(timeOut, ctsProcessWait.Token, true);
                 this.Handle = await processWaitTask;
@@ -182,6 +185,7 @@ namespace Lively.Core.Wallpapers
 
         private void Proc_Exited(object sender, EventArgs e)
         {
+            Watchdog?.Remove(process);
             Logger.Info($"Vlc{uniqueId}: Process exited with exit code: {process?.ExitCode}");
             process?.Dispose();
             IsExited = true;

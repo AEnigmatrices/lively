@@ -8,9 +8,11 @@ using System.Diagnostics;
 using System.Threading;
 using System.Threading.Tasks;
 
+using Lively.Core.Watchdog;
+
 namespace Lively.Core.Wallpapers
 {
-    public class ExtPrograms : IWallpaper
+    public class ExtPrograms : IWallpaper, IProcessBackedWallpaper
     {
         public UInt32 SuspendCnt { get; set; }
 
@@ -37,6 +39,7 @@ namespace Lively.Core.Wallpapers
         private Task<IntPtr> processWaitTask;
         private readonly Process process;
         public Process OwnedProcess => process;
+        public IWatchdogService Watchdog { private get; set; }
         private static int globalCount;
         private readonly int uniqueId;
         private readonly int timeOut;
@@ -148,7 +151,7 @@ namespace Lively.Core.Wallpapers
             try
             {
                 process.Exited += Proc_Exited;
-                process.Start();
+                WallpaperProcessLifetime.Start(process, Watchdog);
                 Pid = process.Id;
                 processWaitTask = process.WaitForProcessOrGameWindow(Category, timeOut, ctsProcessWait.Token, true);
                 this.Handle = await processWaitTask;
@@ -175,6 +178,7 @@ namespace Lively.Core.Wallpapers
 
         private void Proc_Exited(object sender, EventArgs e)
         {
+            Watchdog?.Remove(process);
             Logger.Info($"Program{uniqueId}: Process exited with exit code: {process?.ExitCode}");
             process?.Dispose();
             IsExited = true;

@@ -3,6 +3,7 @@ using Lively.Common.Services;
 using Lively.Core;
 using Lively.Core.Display;
 using Lively.Core.Wallpapers;
+using Lively.Core.Watchdog;
 using Lively.Models;
 using Lively.Models.Enums;
 using System;
@@ -17,14 +18,17 @@ namespace Lively.Factories
         private readonly IDisplayManager displayManager;
         private readonly ILivelyPropertyFactory lpFactory;
         private readonly IUserSettingsService userSettings;
+        private readonly IWatchdogService watchdog;
 
         public WallpaperPluginFactory(ILivelyPropertyFactory lpFactory,
             IWebView2UserDataFactory webViewUserDataFactory, 
             IDisplayManager displayManager,
-            IUserSettingsService userSettings)
+            IUserSettingsService userSettings,
+            IWatchdogService watchdog)
         {
             this.lpFactory = lpFactory;
             this.userSettings = userSettings;
+            this.watchdog = watchdog;
             this.displayManager = displayManager;
             this.webView2UserDataFactory = webViewUserDataFactory;
         }
@@ -41,6 +45,15 @@ namespace Lively.Factories
             DisplayMonitor display,
             WallpaperArrangement arrangement,
             bool isWindowed = false)
+        {
+            var wallpaper = CreateWallpaperCore(model, display, arrangement, isWindowed);
+            if (wallpaper is IProcessBackedWallpaper processWallpaper)
+                processWallpaper.Watchdog = watchdog;
+            return wallpaper;
+        }
+
+        private IWallpaper CreateWallpaperCore(LibraryModel model, DisplayMonitor display,
+            WallpaperArrangement arrangement, bool isWindowed)
         {
             switch (model.LivelyInfo.Type)
             {

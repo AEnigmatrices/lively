@@ -16,9 +16,11 @@ using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 
+using Lively.Core.Watchdog;
+
 namespace Lively.Core.Wallpapers
 {
-    public class WebWebView2 : IWallpaper
+    public class WebWebView2 : IWallpaper, IProcessBackedWallpaper
     {
         private static readonly NLog.Logger Logger = NLog.LogManager.GetCurrentClassLogger();
         private readonly TaskCompletionSource<Exception> tcsProcessWait = new();
@@ -26,6 +28,7 @@ namespace Lively.Core.Wallpapers
         private bool IsContentReady => contentReadyTcs.Task.IsCompleted;
         private readonly Process process;
         public Process OwnedProcess => process;
+        public IWatchdogService Watchdog { private get; set; }
         private static int globalCount;
         private readonly int uniqueId;
         private int currentVolume = 0;
@@ -184,7 +187,7 @@ namespace Lively.Core.Wallpapers
             {
                 process.Exited += Proc_Exited;
                 process.OutputDataReceived += Proc_OutputDataReceived;
-                process.Start();
+                WallpaperProcessLifetime.Start(process, Watchdog);
                 Pid = process.Id;
                 process.BeginOutputReadLine();
 
@@ -202,6 +205,7 @@ namespace Lively.Core.Wallpapers
 
         private void Proc_Exited(object sender, EventArgs e)
         {
+            Watchdog?.Remove(process);
             Logger.Info($"Wv2{uniqueId}: Process exited with exit code: {process?.ExitCode}");
             if (!isInitialized)
             {
