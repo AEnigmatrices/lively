@@ -1,4 +1,5 @@
-﻿using ICSharpCode.SharpZipLib.Zip;
+﻿using Lively.Common.Helpers.Archive;
+using System.Threading;
 using Lively.Models;
 using Lively.Models.Enums;
 using System;
@@ -48,9 +49,13 @@ namespace Lively.Common
             try
             {
                 using Stream fsInput = File.OpenRead(archivePath);
-                using var zf = new ZipFile(fsInput);
+                using var zf = ArchiveDirectoryBudget.Open(fsInput, ArchiveExtractionLimits.Default, CancellationToken.None);
 
-                return zf.FindEntry("LivelyInfo.json", true) != -1;
+                foreach (ICSharpCode.SharpZipLib.Zip.ZipEntry entry in zf)
+                    if (entry.IsFile && !entry.IsCrypted &&
+                        string.Equals(entry.Name, "LivelyInfo.json", StringComparison.OrdinalIgnoreCase))
+                        return true;
+                return false;
             }
             catch {
                 return false;
