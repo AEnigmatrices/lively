@@ -15,7 +15,7 @@ $patterns = [ordered]@{
     'storage-and-cache' = 'LocalApplicationData|ApplicationData|GetTempPath|AppDataDir|CommonPaths|WallpaperDir|TempCefDir|CefRootCacheDir|TempWebView2Dir|ThemeCacheDir|TokensPath|UserDataFolder|CachePath|RootCachePath|Settings[.]json|Tokens[.]dat|specialfolder|EncryptUtil|ProtectedData|DataProtectionScope|additionalEntropy'
     'ipc-and-session' = 'UniqueAppName|PipeServerName|NamedPipeServer|NamedPipeChannel|NamedPipeClientStream|NamedPipeServerStream|PipeSecurity|PipeAccessRule|PipeOptions|TryOpenExisting|AcquireMutex|ReleaseMutex|new[[:space:]]+Mutex|Environment[.]UserName|WindowsIdentity|SessionId|IsAppMutexRunning|IsNamedPipeExists'
     'executables-and-resources' = 'Lively([.][A-Za-z0-9_]+)*[.]exe|Lively[.]Watchdog|Lively[.]PlayerWmf|Lively[.]Utility[.]Screensaver|mpv[.]exe|vlc[.]exe|[.]scr([^A-Za-z0-9_]|$)|AssemblyName|RootNamespace|AssemblyVersion|FileVersion|AssemblyProduct|AssemblyTitle|pack://application|ms-appx:|;component/|AppUserModelId|SetCurrentProcessExplicitAppUserModelID|PackageFamilyName|WindowsPackageType|IsMsixRelease|IsRunningAsPackaged'
-    'process-ownership' = 'Process[.]GetProcessesByName|Process[.]GetProcesses|Process[.]GetProcessById|Process[.]Start|ProcessStartInfo|[.]Kill[(]|taskkill|TerminateProcess|OpenProcess|CloseApplications|AppMutex|RegisterProcess|AddWatchdog|WatchdogProcess|IWatchdogService|IsProcessRunning'
+    'process-ownership' = 'Process[.]GetProcessesByName|Process[.]GetProcesses|Process[.]GetProcessById|Process[.]Start|ProcessStartInfo|[.]Kill[(]|taskkill|TerminateProcess|DuplicateHandle|SafeProcessHandle|WaitForSingleObject|OwnedProcessHandles|OpenProcess|CloseApplications|AppMutex|RegisterProcess|AddWatchdog|WatchdogProcess|IWatchdogService|IsProcessRunning'
     'registry-and-installer' = 'CurrentVersion\\+Run|CurrentVersion\\+Uninstall|Registry[.]CurrentUser|Registry[.]LocalMachine|RegistryHive|RegistryView|StartupTask|AppStartup|SCRNSAVE[.]EXE|TryGetInnoInstalledAppPath|Inno Setup: App Path|AppId=|DefaultDirName|OutputBaseFilename|UninstallString|UnInstallOldVersion|DelTree|RegQueryStringValue|uninsdeletevalue|windowsstartup|AutoLaunch|PrivilegesRequired|CheckForMutexes|ApplicationActivationManager'
     'upstream-services' = 'api[.]livelywallpaper[.]net|livelywallpaper[.]net|rocksdanister/lively|rocksdanister|lively-beta|GithubUpdaterService|IAppUpdaterService|IAppUpdaterClient|AppUpdateServer|GetLatestRelease|CheckUpdate|StartUpdate|SwitchReleaseChannel|DownloadUpdate|InstallUpdate|GalleryClient|GalleryInit|InitializeAsync|ITokenStore|JsonTokenStore|OAuth|GoogleToken|google-token|RefreshToken|GetMe[(]|Watson'
     'deletion-and-migration' = 'Directory[.]Delete|File[.]Delete|EmptyDirectory|DirectoryCopy|MoveDirectory|Directory[.]Move|File[.]Move|DelTree|FileUtil[.]Delete|UninstallDelete|ConvertAbsoluteToRelativePathAsync'
@@ -64,13 +64,16 @@ try {
         Write-Host "Identity scan: $category | matches=$($hits.Count) lines=$($lines.Count) files=$($paths.Count)"
     }
 
-    # Positive controls for the baseline inventory, not permanent release assertions.
+    # Positive controls for the current tracked-source inventory, not release assertions.
+    # Retain the watchdog entrypoint and cover the extracted termination/transfer code.
     $controls = @(
         'src/Lively/Lively.Common/Constants.cs',
         'src/Lively/Lively.Models/SettingsModel.cs',
         'src/Lively/Lively/Nlog.config',
         'src/Lively/Lively.UI.WinUI/Nlog.config',
         'src/Lively/Lively.Utility.Watchdog/Program.cs',
+        'src/Lively/Lively.Utility.Watchdog/OwnedProcessHandles.cs',
+        'src/Lively/Lively/Core/Watchdog/WatchdogHandleTransfer.cs',
         'src/installer/Script_x64.iss'
     )
     $missing = @($controls | Where-Object { -not $allPaths.Contains($_) })
