@@ -1,6 +1,6 @@
 # B3.5 — External service isolation
 
-Status: updater slice implemented; initial CI failed compilation, corrective change pending verification; Gallery slice outstanding.
+Status: updater slice verified; Gallery service and primary UI isolation implemented, CI pending.
 
 ## Upstream updater
 
@@ -15,3 +15,16 @@ Source commit [b5bb297](https://github.com/AEnigmatrices/lively/commit/b5bb2977c
 ## Initial updater CI failure and correction
 
 [Run 48986662217](https://github.com/AEnigmatrices/lively/actions/runs/48986662217), source commit b5bb2977cbfeca1dc35fee974f29277f87d9bfad, job 150671609375: inventory and SDK setup succeeded; compilation failed with two CS1061 errors in Lively.UI.WinUI/Views/MainWindow.xaml.cs (115,57: AppUpdateViewModel.IsUpdateDownloading; 127,33: AppUpdateViewModel.CancelCommand). Contract execution skipped. The window-close handler still depended on the removed update-download state and cancellation command. Correction removes that obsolete viewmodel field, constructor dependency and update-only cancellation; preserves the existing library operation confirmation and cancellation, first-run/update-notice handling and normal shutdown. No updater functionality reintroduced, no test or gate changes. Replacement CI pending, 134 cases expected; last independently verified contract checkpoint remains 126.
+
+## Replacement updater CI evidence
+
+[Run 48987288293](https://github.com/AEnigmatrices/lively/actions/runs/48987288293), commit 81e1fa6dd4c311432e62dd3d604f01b37f4c8fa9, job 150673585296: full Release x64 build and 134/134 individual TRX Passed, zero failed/skipped, all eight updater cases passed. Artifact 16622431521, 1,725,257 bytes, SHA-256 `1092c8df944d3c748847a52a9e791994233470f257ad6dcc5dc14bb49d5cfea1` independently matched GitHub, run.txt commit matched.
+
+## Gallery isolation slice
+
+Source commit [4a5be27](https://github.com/AEnigmatrices/lively/commit/4a5be27c7ed9c4d7261854ca3bcad4907f036ff2), [run 48988018690](https://github.com/AEnigmatrices/lively/actions/runs/48988018690) in progress at first check.
+
+- GalleryClient remains API-compatible with inert constructor and compatibility overload that never accesses injected HTTP factory/token store. No transport, backend address, token access, OAuth callback server, token refresh or browser launch. Initialize completes without work; no logged-in state, release of credentials or events. Every remote operation (OAuth, profile, logout/delete, health, search, subscriptions, download/upload) rejects with NotSupportedException before accessing its arguments or resources.
+- WinUI DI uses the parameterless constructor explicitly, removing backend endpoint and OAuth configuration from active composition. MainViewModel no longer initializes Gallery or subscribes to login/logout, main account controls removed. Gallery navigation retained as static unavailable-state page, with no login/subpage navigation. Library Gallery import and share upload reject before filesystem operations; local wallpaper import/export retained. No historical token file migrated, modified or deleted.
+- Seven added contract cases (141 expected) reference actual Gallery project and use throwing HTTP/token dependencies. Verify inert initialization, both OAuth code requests, all account/query/subscription operations, preservation of existing/nonexistent download files, no progress/event callbacks and upload stream unchanged. No actual networking, listener or desktop launch.
+- Remaining: review dormant Gallery viewmodels/dialog registrations and cache/token utilities, direct links outside the service boundary and residual updater UI; actual UI and no-egress acceptance later. Legacy dependencies retained for now, package convergence later. No final localization or permanent Gallery removal decision. No installer or release.
