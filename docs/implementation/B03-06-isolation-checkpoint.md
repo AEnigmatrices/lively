@@ -1,6 +1,6 @@
 # B3.6 — Consolidated isolation checkpoint
 
-Status: consolidated regression gate implemented, CI pending. B3.1–B3.5 source/contract checkpoints complete. No installer/desktop or release acceptance claimed.
+Status: B3.1–B3.6 source/contract checkpoints complete; consolidated CI verified. No installer/desktop or release acceptance claimed.
 
 ## Verified predecessor
 
@@ -17,3 +17,7 @@ Test-B3Isolation.ps1 runs after existing CI tests; 19 targeted checks require 6 
 ## Closure and deferred gates
 
 After successful CI and artifact verification, close B3 at source/contract level only. B4: archive containment and budgets, dependency/advisory and verified acquisition gates, unsafe components excluded. B8: complete lifecycle/descendant ownership, watchdog fault injection/aggregate bounds, multi-session/ACL/authentication behavior. B9: path/data recovery and safe non-destructive migration. B10/B11: native/Windows integration, pinned installer, explicit verified payload, path/reparse/TOCTOU/uninstall checks, resource loading and desktop acceptance, runtime egress testing. No side-by-side runtime safety proven; no simultaneous desktop engines supported. G4–G8 remain open; release-level G3 not closed. Historical .NET baseline and known dependency advisories remain release blockers. Do not run or distribute intermediate binaries.
+
+## Final B3 checkpoint evidence
+
+[Run 48989831795](https://github.com/AEnigmatrices/lively/actions/runs/48989831795), commit dce883405dbee1ef3544f40e3f612737fa54ff49, job 150681582520, artifact 16623686463, 1,716,317 bytes, SHA-256 `b7bca6e63934eeb4e5a683c9cc35a288783c116c5fe0cf4e855da8f4f41c3aca` independently matched GitHub. run.txt commit matches. All 143 individual TRX outcomes Passed, all 19 consolidated checks true, all six historical blobs identical, no unexpected upstream identity or Gallery endpoint paths, no missing regression cases, 17 production projects / 172 distinct resolved package-version pairs. B3 source/contract scope closed; deferred release gates above remain open. Next B4.

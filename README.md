@@ -2,7 +2,7 @@
 
 An independent engineering fork of [Lively Wallpaper](https://github.com/lively-community/lively), originally created by [rocksdanister](https://github.com/rocksdanister).
 
-**Status: development only. No verified fork installer or stable release exists yet.** Do not install or run any intermediate fork build alongside official Lively: application identity, update and uninstall behavior still need isolation.
+**Status: development only. No verified fork installer or stable release exists yet.** Do not install or run any intermediate fork build alongside official Lively: source-level isolation has been implemented, but security, installer and interactive acceptance gates remain open.
 
 ## Direction
 
@@ -14,7 +14,7 @@ An independent engineering fork of [Lively Wallpaper](https://github.com/lively-
 
 ## Development
 
-The working branch is `core-separation`. Stage A static investigation is complete; Stage B is in progress; engineering foundation and compatibility characterization are complete, and identity isolation has started. The original Release x64 solution has successfully restored and compiled in [CI](https://github.com/AEnigmatrices/lively/actions/runs/48960467260), with all 17 projects represented in the build log. The initial [compatibility suite](https://github.com/AEnigmatrices/lively/actions/runs/48973197831) also passes all 81 tests. Security warnings and release gates remain open. No performance or compatibility claims about the fork have been verified.
+The working branch is `core-separation`. Stage A static investigation is complete; Stage B is in progress; engineering foundation, compatibility characterization and source/contract identity isolation are complete. Security hardening has started. The [B3 checkpoint](https://github.com/AEnigmatrices/lively/actions/runs/48989831795) passed 143 tests and 19 consolidated checks. The original Release x64 solution has successfully restored and compiled in [CI](https://github.com/AEnigmatrices/lively/actions/runs/48960467260), with all 17 projects represented in the build log. The initial [compatibility suite](https://github.com/AEnigmatrices/lively/actions/runs/48973197831) also passes all 81 tests. Security warnings and release gates remain open. No performance or compatibility claims about the fork have been verified.
 
 See [documentation](docs/README.md), [status](docs/STATUS.md), [roadmap](docs/ROADMAP.md), [agent instructions](AGENTS.md) and [handover](docs/HANDOVER.md).
 

@@ -1,74 +1,87 @@
-﻿using ICSharpCode.SharpZipLib.Core;
+using ICSharpCode.SharpZipLib.Core;
 using ICSharpCode.SharpZipLib.Zip;
 using System;
 using System.Collections.Generic;
-using System.Diagnostics;
 using System.IO;
 using System.Linq;
-using System.Text;
-using System.Threading.Tasks;
 
 namespace Lively.Common.Helpers.Archive
 {
     public static class ZipExtract
     {
+        private sealed class PlannedEntry
+        {
+            internal ZipEntry Entry;
+            internal string Path;
+        }
 
         /// <summary>
-        /// Extract zip file to given output directory.
+        /// Preflight all entry paths before creating files. Existing files are
+        /// never overwritten, including when called by the bundle installer.
+        /// Caller-owned staging and resource budgets are separate requirements.
         /// </summary>
-        /// <param name="archivePath">Source .zip path.</param>
-        /// <param name="outFolder">Destination directory.</param>
-        /// <param name="isLivelyFile">Verify whether the archive is lively wallpaper format, throws Exception if not.</param>
         public static void ZipExtractFile(string archivePath, string outFolder, bool isLivelyFile)
         {
+            var root = ArchivePathPolicy.GetRoot(outFolder);
+            ArchivePathPolicy.CheckDirectoryChain(root);
             using (Stream fsInput = File.OpenRead(archivePath))
             using (var zf = new ZipFile(fsInput))
             {
-
-                if (isLivelyFile && zf.FindEntry("LivelyInfo.json", true) == -1)
+                var paths = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
+                var explicitPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                var plan = new List<PlannedEntry>();
+                bool hasMetadata = false;
+                foreach (ZipEntry entry in zf)
                 {
-                    throw new Exception("LivelyInfo.json not found");
+                    if ((!entry.IsDirectory && !entry.IsFile) || entry.IsCrypted)
+                        throw new InvalidDataException("Unsupported archive entry type.");
+                    ArchivePathPolicy.CheckEntryAttributes(entry.ExternalFileAttributes, entry.IsDirectory);
+                    var destination = ArchivePathPolicy.Resolve(root, entry.Name, entry.IsDirectory);
+                    if (!explicitPaths.Add(destination))
+                        throw new InvalidDataException("Duplicate archive entry.");
+
+                    // Include implicit directories in collision detection.
+                    var current = destination;
+                    bool isDirectory = entry.IsDirectory;
+                    while (!string.Equals(current, root, StringComparison.OrdinalIgnoreCase))
+                    {
+                        if (paths.TryGetValue(current, out var previous) && previous != isDirectory)
+                            throw new InvalidDataException("Archive file/directory collision.");
+                        paths[current] = isDirectory;
+                        current = Path.GetDirectoryName(current);
+                        isDirectory = true;
+                    }
+
+                    if (entry.IsDirectory)
+                        ArchivePathPolicy.CheckDirectoryChain(destination);
+                    else
+                    {
+                        ArchivePathPolicy.CheckDirectoryChain(Path.GetDirectoryName(destination));
+                        ArchivePathPolicy.RequireMissing(destination);
+                        hasMetadata |= string.Equals(destination, Path.Combine(root, "LivelyInfo.json"),
+                            StringComparison.OrdinalIgnoreCase);
+                    }
+                    plan.Add(new PlannedEntry { Entry = entry, Path = destination });
                 }
 
-                //long i = 0;
-                foreach (ZipEntry zipEntry in zf)
-                {
-                    //progress
-                    //float percentage = (float)++i / zf.Count;
-                    //Debug.WriteLine(percentage + " " + zipEntry.Name);
+                if (isLivelyFile && !hasMetadata)
+                    throw new InvalidDataException("LivelyInfo.json not found at archive root.");
 
-                    if (!zipEntry.IsFile)
+                ArchivePathPolicy.CreateDirectory(root);
+                var buffer = new byte[8192];
+                foreach (var item in plan)
+                {
+                    if (item.Entry.IsDirectory)
                     {
-                        // Ignore directories
+                        ArchivePathPolicy.CreateDirectory(item.Path);
                         continue;
                     }
 
-                    String entryFileName = zipEntry.Name;
-                    // to remove the folder from the entry:
-                    //entryFileName = Path.GetFileName(entryFileName);
-                    // Optionally match entrynames against a selection list here
-                    // to skip as desired.
-                    // The unpacked length is available in the zipEntry.Size property.
-
-                    // Manipulate the output filename here as desired.
-                    var fullZipToPath = Path.Combine(outFolder, entryFileName);
-                    var directoryName = Path.GetDirectoryName(fullZipToPath);
-                    if (directoryName.Length > 0)
-                    {
-                        Directory.CreateDirectory(directoryName);
-                    }
-
-                    // 4K is optimum
-                    var buffer = new byte[4096];
-
-                    // Unzip file in buffered chunks. This is just as fast as unpacking
-                    // to a buffer the full size of the file, but does not waste memory.
-                    // The "using" will close the stream even if an exception occurs.
-                    using (var zipStream = zf.GetInputStream(zipEntry))
-                    using (Stream fsOutput = File.Create(fullZipToPath))
-                    {
-                        StreamUtils.Copy(zipStream, fsOutput, buffer);
-                    }
+                    ArchivePathPolicy.CreateDirectory(Path.GetDirectoryName(item.Path));
+                    ArchivePathPolicy.RequireMissing(item.Path);
+                    using (var zipStream = zf.GetInputStream(item.Entry))
+                    using (Stream output = new FileStream(item.Path, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+                        StreamUtils.Copy(zipStream, output, buffer);
                 }
             }
         }
@@ -94,7 +107,7 @@ namespace Lively.Common.Helpers.Archive
                     {
                         if (val > maxExtracted)
                         {
-                            //will overwrite files if exists during extraction.
+                            // Existing files are not overwritten; staged bundle replacement is deferred.
                             ZipExtractFile(item, destinationDir, false);
                             maxExtracted = val;
                         }
