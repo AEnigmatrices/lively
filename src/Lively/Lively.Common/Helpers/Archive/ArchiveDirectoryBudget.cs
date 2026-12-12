@@ -87,7 +87,7 @@ namespace Lively.Common.Helpers.Archive
             var archive = new ZipFile(input);
             if (archive.Count != entries)
             {
-                archive.Dispose();
+                ((IDisposable)archive).Dispose();
                 throw new InvalidDataException("Archive entry count mismatch.");
             }
             return archive;
