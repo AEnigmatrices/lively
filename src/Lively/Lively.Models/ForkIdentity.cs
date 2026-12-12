@@ -34,6 +34,58 @@ namespace Lively.Models
         public static string DataRoot => BuildRoot(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData));
         public static string TemporaryRoot => BuildRoot(Path.GetTempPath());
         public static string DefaultLibraryDirectory => Path.Combine(DataRoot, "Library");
+        public static string UserInstallationRoot => Path.Combine(DataRootParent(), "Programs", Prefix);
+        private static string DataRootParent() => Path.GetDirectoryName(DataRoot);
+
+        // Shared by Core startup and the legacy screensaver. These checks
+        // validate path shape and current attributes, not binary authenticity.
+        public static bool TryResolveInstalledCore(string registeredRoot, string expectedRoot, out string executable)
+        {
+            executable = null;
+            try
+            {
+                if (!IsDriveAbsolute(registeredRoot) || !IsDriveAbsolute(expectedRoot))
+                    return false;
+                var root = Path.GetFullPath(registeredRoot).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+                var expected = Path.GetFullPath(expectedRoot).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+                if (!string.Equals(root, expected, StringComparison.OrdinalIgnoreCase) ||
+                    !string.Equals(Path.GetFileName(expected), Prefix, StringComparison.OrdinalIgnoreCase))
+                    return false;
+                for (var dir = new DirectoryInfo(root); dir != null; dir = dir.Parent)
+                {
+                    if (!dir.Exists || (dir.Attributes & FileAttributes.ReparsePoint) != 0)
+                        return false;
+                }
+
+                var candidate = Path.Combine(root, CoreExecutableName);
+                var attributes = File.GetAttributes(candidate);
+                if ((attributes & (FileAttributes.Directory | FileAttributes.ReparsePoint)) != 0)
+                    return false;
+                executable = candidate;
+                return true;
+            }
+            catch { return false; }
+        }
+
+        public static bool TryGetStartupCommand(string processPath, string expectedRoot, out string command)
+        {
+            command = null;
+            try
+            {
+                if (!IsDriveAbsolute(processPath) ||
+                    !TryResolveInstalledCore(expectedRoot, expectedRoot, out var executable) ||
+                    !string.Equals(Path.GetFullPath(processPath), executable, StringComparison.OrdinalIgnoreCase))
+                    return false;
+                command = "\"" + executable + "\"";
+                return true;
+            }
+            catch { return false; }
+        }
+
+        private static bool IsDriveAbsolute(string path) =>
+            !string.IsNullOrEmpty(path) && path.Length >= 3 &&
+            ((path[0] >= 'A' && path[0] <= 'Z') || (path[0] >= 'a' && path[0] <= 'z')) &&
+            path[1] == ':' && (path[2] == '\\' || path[2] == '/');
 
         public static string GetGrpcPipeName(string userSid, int sessionId)
         {

@@ -51,16 +51,91 @@ Name: "{userprograms}\{#ForkIdentity}"; Filename: "{app}\{#ForkCoreExe}"
 Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: none; ValueName: "{#ForkIdentity}"; Flags: uninsdeletevalue
 
 [Code]
+const
+  AttributeDirectory = $10;
+  AttributeReparsePoint = $400;
+  InvalidAttributes = $FFFFFFFF;
+
+function ReadFileAttributes(const FileName: String): Cardinal;
+  external 'GetFileAttributesW@kernel32.dll stdcall';
+
+function IsLocalDrivePath(const Path: String): Boolean;
+begin
+  Result := (Length(Path) >= 3);
+  if Result then
+    Result := (Pos(Uppercase(Copy(Path, 1, 1)), 'ABCDEFGHIJKLMNOPQRSTUVWXYZ') > 0) and
+              (Copy(Path, 2, 2) = ':\');
+end;
+
+function IsPlainDirectoryChain(const Path: String): Boolean;
+var
+  Current, Parent: String;
+  Attributes: Cardinal;
+begin
+  Result := False;
+  if not IsLocalDrivePath(Path) then Exit;
+  Current := Path;
+  while True do
+  begin
+    Attributes := ReadFileAttributes(Current);
+    if (Attributes = InvalidAttributes) or
+       ((Attributes and AttributeDirectory) = 0) or
+       ((Attributes and AttributeReparsePoint) <> 0) then Exit;
+    if Length(Current) = 3 then
+    begin
+      Result := True;
+      Exit;
+    end;
+    Parent := ExtractFileDir(Current);
+    if (Length(Parent) < 3) or (Length(Parent) >= Length(Current)) then Exit;
+    Current := Parent;
+  end;
+end;
+
+function IsMissingLeaf(const Path: String): Boolean;
+var
+  Attributes: Cardinal;
+begin
+  Attributes := ReadFileAttributes(Path);
+  Result := False;
+  if Attributes = InvalidAttributes then
+    Result := DLLGetLastError = 2; { ERROR_FILE_NOT_FOUND; other errors fail closed }
+end;
+
+function ExpectedForkRoot: String;
+begin
+  Result := ExpandConstant('{localappdata}\Programs\{#ForkIdentity}');
+end;
+
+function HasSafeFreshDestination(const Path: String): Boolean;
+var
+  Parent, LocalRoot: String;
+begin
+  Result := False;
+  if not IsLocalDrivePath(Path) then Exit;
+  Parent := ExtractFileDir(Path);
+  LocalRoot := ExtractFileDir(Parent);
+  if not IsPlainDirectoryChain(LocalRoot) then Exit;
+  { Programs may not exist on a fresh profile; only allow a missing leaf. }
+  if IsMissingLeaf(Parent) then
+  begin
+    Result := True;
+    Exit;
+  end;
+  if not IsPlainDirectoryChain(Parent) then Exit;
+  Result := IsMissingLeaf(Path);
+end;
+
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 var
   ExpectedRoot: String;
 begin
   Result := '';
-  ExpectedRoot := ExpandConstant('{localappdata}\Programs\{#ForkIdentity}');
+  ExpectedRoot := ExpectedForkRoot;
   if CompareText(ExpandConstant('{app}'), ExpectedRoot) <> 0 then
     Result := 'Only the default per-user fork installation directory is supported.'
-  else if DirExists(ExpectedRoot) or FileExists(ExpectedRoot) then
-    Result := 'The fork installation directory already exists. Fresh installation only.'
+  else if not HasSafeFreshDestination(ExpectedRoot) then
+    Result := 'Destination exists or its ancestor chain cannot be safely verified.'
   else if RegKeyExists(HKCU64, '{#ForkUninstallKey}') or
           RegKeyExists(HKLM64, '{#ForkUninstallKey}') or
           RegKeyExists(HKCU32, '{#ForkUninstallKey}') or
@@ -68,6 +143,21 @@ begin
     Result := 'An existing fork registration requires a separately verified upgrade path.';
 end;
 
-; No custom uninstall logic, data deletion, prerequisite execution, autolaunch,
-; process termination or upstream registry access. Default Inno file uninstall
-; behavior still requires path/reparse and interactive safety verification.
+function InitializeUninstall: Boolean;
+var
+  ExpectedRoot, RegisteredRoot: String;
+begin
+  Result := False;
+  ExpectedRoot := ExpectedForkRoot;
+  if CompareText(ExpandConstant('{app}'), ExpectedRoot) <> 0 then Exit;
+  if not IsPlainDirectoryChain(ExpectedRoot) then Exit;
+  if not RegQueryStringValue(HKCU64, '{#ForkUninstallKey}',
+      'Inno Setup: App Path', RegisteredRoot) then Exit;
+  if CompareText(RegisteredRoot, ExpectedRoot) <> 0 then Exit;
+  if CheckForMutexes('Local\AEnigmatrices.Lively.Core') then Exit;
+  Result := True;
+end;
+
+; No custom deletion, prerequisite execution, autolaunch, process termination
+; or upstream registry access. Uninstall destination check is not a guarantee
+; about descendants or races. Verify explicit payload and uninstall log later.

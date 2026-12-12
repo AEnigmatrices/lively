@@ -2,7 +2,6 @@
 using Lively.Models;
 using Microsoft.Win32;
 using System;
-using System.IO;
 using System.Threading.Tasks;
 using Windows.ApplicationModel;
 
@@ -33,12 +32,11 @@ namespace Lively.Helpers
             const string runKey = @"SOFTWARE\Microsoft\Windows\CurrentVersion\Run";
             if (isStartWithWindows)
             {
-                var executable = Environment.ProcessPath;
-                if (string.IsNullOrWhiteSpace(executable) || !Path.IsPathFullyQualified(executable))
-                    throw new InvalidOperationException("Cannot determine the fork executable path.");
+                if (!ForkIdentity.TryGetStartupCommand(Environment.ProcessPath, ForkIdentity.UserInstallationRoot, out var command))
+                    throw new InvalidOperationException("Startup requires the supported installed fork executable.");
 
                 using var key = Registry.CurrentUser.CreateSubKey(runKey);
-                key.SetValue(ForkIdentity.StartupRegistryValue, "\"" + executable + "\"", RegistryValueKind.String);
+                key.SetValue(ForkIdentity.StartupRegistryValue, command, RegistryValueKind.String);
             }
             else
             {

@@ -1,4 +1,4 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+﻿<Project Sdk="Microsoft.NET.Sdk" InitialTargets="RejectForkStorePackaging">
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
     <AssemblyName>AEnigmatrices.Lively.UI</AssemblyName>
@@ -10,7 +10,7 @@
     <Platforms>x86;x64;arm64</Platforms>
     <RuntimeIdentifiers>win-x86;win-x64;win-arm64</RuntimeIdentifiers>
     <UseWinUI>true</UseWinUI>
-    <EnablePreviewMsixTooling>true</EnablePreviewMsixTooling>
+    <EnablePreviewMsixTooling>false</EnablePreviewMsixTooling>
     <ApplicationIcon>appicon.ico</ApplicationIcon>
     <!-- .NET 9 Win10 issue, ref: https://github.com/rocksdanister/lively/issues/3028 -->
     <CETCompat>false</CETCompat>
@@ -18,42 +18,15 @@
 
   <!-- The upstream manifest remains for historical reference only. -->
   <Target Name="RejectForkStorePackaging" BeforeTargets="PrepareForBuild;Publish;GenerateAppxPackage"
-          Condition="'$(IsMsixRelease)' == 'true' Or '$(WindowsPackageType)' != 'None'">
+          Condition="'$(IsMsixRelease)' == 'true' Or '$(WindowsPackageType)' != 'None' Or '$(GenerateAppxPackageOnBuild)' == 'true' Or '$(EnablePreviewMsixTooling)' == 'true'">
     <Error Text="Store/MSIX packaging is unsupported by this fork." />
   </Target>
 
-  <PropertyGroup Condition="'$(IsMsixRelease)' != 'true'">
+  <PropertyGroup>
     <WindowsPackageType>None</WindowsPackageType>
     <WindowsAppSDKSelfContained>true</WindowsAppSDKSelfContained>
   </PropertyGroup>
 
-  <PropertyGroup Condition="'$(IsMsixRelease)' == 'true'">
-    <GenerateAppInstallerFile>False</GenerateAppInstallerFile>
-    <AppxAutoIncrementPackageRevision>True</AppxAutoIncrementPackageRevision>
-    <AppxSymbolPackageEnabled>False</AppxSymbolPackageEnabled>
-    <GenerateTestArtifacts>True</GenerateTestArtifacts>
-    <AppxBundle>Always</AppxBundle>
-    <AppxBundlePlatforms>x64</AppxBundlePlatforms>
-    <GenerateTemporaryStoreCertificate>True</GenerateTemporaryStoreCertificate>
-    <HoursBetweenUpdateChecks>0</HoursBetweenUpdateChecks>
-    <!-- Create Properties/PublishProfiles for each release, Example: win10-x86.pubxml-->
-    <PublishProfile>win-$(Platform).pubxml</PublishProfile>
-    <!-- Temporary cert-->
-    <!--
-    <AppxPackageSigningEnabled>True</AppxPackageSigningEnabled>
-    <PackageCertificateThumbprint>55B8951EFABCA6B213A0EC4DF33BAEEBBCB28460</PackageCertificateThumbprint>
-    <AppxPackageSigningTimestampDigestAlgorithm>SHA256</AppxPackageSigningTimestampDigestAlgorithm>
-    -->
-  </PropertyGroup>
-
-  <ItemGroup Condition="'$(IsMsixRelease)' == 'true'">
-    <!-- Include self-contained core build here (excluding UI plugin.) -->
-    <Folder Include="Build\" />
-    <Content Include="Build\**">
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-    </Content>
-  </ItemGroup>
-  
   <ItemGroup>
     <None Remove="Assets\banner-lively-1080.jpg" />
     <None Remove="Assets\changelog-page-preview.jpg" />

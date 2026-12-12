@@ -18,7 +18,7 @@ $checks = [ordered]@{
     outputName = $active.Contains('OutputBaseFilename=' + $identity.installerFilenamePrefix)
     fixedRoot = $active.Contains('DefaultDirName={localappdata}\Programs\{#ForkIdentity}') -and $active.Contains('DisableDirPage=yes') -and $active.Contains('UsePreviousAppDir=no') -and $active.Contains('CompareText(ExpandConstant(''{app}''), ExpectedRoot)')
     perUserX64 = $active.Contains('PrivilegesRequired=lowest') -and $active.Contains('ArchitecturesAllowed=x64os') -and $active.Contains('ArchitecturesInstallIn64BitMode=x64os') -and $active -notmatch 'PrivilegesRequiredOverridesAllowed'
-    freshInstall = $active.Contains('DirExists(ExpectedRoot) or FileExists(ExpectedRoot)') -and $active.Contains('RegKeyExists(HKCU64, ''{#ForkUninstallKey}'')') -and $active.Contains('RegKeyExists(HKLM64, ''{#ForkUninstallKey}'')')
+    freshInstall = $active.Contains('not HasSafeFreshDestination(ExpectedRoot)') -and $active.Contains('RegKeyExists(HKCU64, ''{#ForkUninstallKey}'')') -and $active.Contains('RegKeyExists(HKLM64, ''{#ForkUninstallKey}'')')
     startupRemovalOnly = $active.Contains('ValueType: none; ValueName: "{#ForkIdentity}"; Flags: uninsdeletevalue') -and $active -notmatch 'ValueData:|uninsdeletekey|deletekey|Permissions:'
     forkMutex = $active.Contains('AppMutex=' + $identity.coreMutex)
     noAutoClose = $active.Contains('CloseApplications=no') -and $active.Contains('RestartApplications=no')
@@ -26,7 +26,10 @@ $checks = [ordered]@{
     noCustomExecution = $active -notmatch '(?i)\b(Exec|ShellExec|DelTree|RegDeleteKeyIncludingSubkeys|taskkill|UnInstallOldVersion)\b'
     noUpstreamTargets = $active -notmatch '(?i)E3E43E1B|LIVELY:DESKTOPWALLPAPERSYSTEM|rocksdanister/lively|ValueName:\s*"Lively"|\\Lively\.exe'
     noWildcardPayload = $active -notmatch '(?im)^\s*Source:.*\*' -and $active.Contains('#include "verified-fork-payload.iss"')
-    storeBlocked = ($null -ne $ui.SelectSingleNode('/Project/Target[@Name="RejectForkStorePackaging"]/Error'))
+    ancestorChecks = $active.Contains('function IsPlainDirectoryChain') -and $active.Contains('AttributeReparsePoint = $400') -and $active.Contains('IsPlainDirectoryChain(LocalRoot)') -and $active.Contains('IsPlainDirectoryChain(Parent)')
+    missingLeafFailClosed = $active.Contains('DLLGetLastError = 2') -and $active.Contains('Result := IsMissingLeaf(Path)')
+    uninstallRootGuard = $active.Contains('function InitializeUninstall: Boolean') -and $active.Contains('IsPlainDirectoryChain(ExpectedRoot)') -and $active.Contains('RegQueryStringValue(HKCU64,') -and $active.Contains('CompareText(RegisteredRoot, ExpectedRoot)') -and $active.Contains("CheckForMutexes('Local\AEnigmatrices.Lively.Core')")
+    storeBlocked = ($null -ne $ui.SelectSingleNode('/Project/Target[@Name="RejectForkStorePackaging"]/Error')) -and $ui.DocumentElement.InitialTargets -eq 'RejectForkStorePackaging' -and $null -eq $ui.SelectSingleNode('/Project/PropertyGroup/GenerateTemporaryStoreCertificate')
 }
 $failed = @($checks.Keys | Where-Object { -not $checks[$_] })
 $checks | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $LogDirectory 'installer-isolation.json') -Encoding utf8

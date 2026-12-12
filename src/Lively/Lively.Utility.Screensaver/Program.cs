@@ -103,22 +103,10 @@ namespace Lively.Utility.Screensaver
         private static bool TryGetForkExecutable(out string executable)
         {
             executable = null;
-            // The launcher accepts only the standard per-user or machine-wide
-            // fork root. Custom install roots are deliberately unsupported until
-            // the distribution/installation acceptance milestone.
-            var userRoot = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                "Programs", ForkIdentity.Prefix);
-            var machineRoot = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),
-                ForkIdentity.Prefix);
-
+            // Only the supported per-user x64 installer registration.
             var userPath = GetRegistryValue(RegistryHive.CurrentUser, ForkIdentity.InstallerRegistryPath,
                 "Inno Setup: App Path", RegistryView.Registry64);
-            if (userPath != null)
-                return ForkLaunchPath.TryResolve(userPath, userRoot, out executable);
-
-            var machinePath = GetRegistryValue(RegistryHive.LocalMachine, ForkIdentity.InstallerRegistryPath,
-                "Inno Setup: App Path", RegistryView.Registry64);
-            return ForkLaunchPath.TryResolve(machinePath, machineRoot, out executable);
+            return ForkLaunchPath.TryResolve(userPath, ForkIdentity.UserInstallationRoot, out executable);
         }
 
         private static bool IsSystemLocked()
