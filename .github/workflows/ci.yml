@@ -25,7 +25,6 @@ jobs:
     env:
       DOTNET_CLI_TELEMETRY_OPTOUT: '1'
       DOTNET_NOLOGO: '1'
-      BASELINE_LOG_DIR: ${{ runner.temp }}/lively-baseline
     defaults:
       run:
         shell: pwsh
@@ -36,9 +35,11 @@ jobs:
           persist-credentials: false
       - name: Initialize diagnostics
         run: |
-          New-Item -ItemType Directory -Force -Path $env:BASELINE_LOG_DIR | Out-Null
+          $logDirectory = Join-Path $env:RUNNER_TEMP 'lively-baseline'
+          "BASELINE_LOG_DIR=$logDirectory" >> $env:GITHUB_ENV
+          New-Item -ItemType Directory -Force -Path $logDirectory | Out-Null
           @("Commit: $env:GITHUB_SHA", "Runner: $env:RUNNER_OS / $env:RUNNER_ARCH", "Image: $env:ImageOS / $env:ImageVersion") |
-            Set-Content -LiteralPath (Join-Path $env:BASELINE_LOG_DIR 'run.txt')
+            Set-Content -LiteralPath (Join-Path $logDirectory 'run.txt')
       - name: Install pinned baseline SDK
         uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
@@ -50,6 +51,6 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: baseline-diagnostics-${{ github.run_id }}-${{ github.run_attempt }}
-          path: ${{ env.BASELINE_LOG_DIR }}
+          path: ${{ runner.temp }}/lively-baseline
           retention-days: 7
           if-no-files-found: warn
