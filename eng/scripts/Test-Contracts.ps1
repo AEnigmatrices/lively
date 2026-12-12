@@ -33,5 +33,6 @@ try {
     if ($total -lt 143 -or $passed -ne $total -or $failed -ne 0) {
         throw 'Contract suite did not execute and pass all expected tests.'
     }
+    & (Join-Path $PSScriptRoot 'Test-B3Isolation.ps1') -LogDirectory $LogDirectory
 }
 finally { Pop-Location }

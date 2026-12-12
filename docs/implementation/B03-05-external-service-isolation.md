@@ -1,6 +1,6 @@
 # B3.5 — External service isolation
 
-Status: updater and Gallery primary isolation verified; residual UI and credential storage follow-up implemented, CI pending.
+Status: B3.5 source/contract checkpoint complete; runtime acceptance remains open.
 
 ## Upstream updater
 
@@ -40,3 +40,7 @@ Source commit [8f06d82](https://github.com/AEnigmatrices/lively/commit/8f06d82ad
 - Four dormant Gallery login/library/subscription/account pages now contain only local disabled-state notices, no viewmodel resolution or child navigation. Remove five dormant Gallery viewmodel registrations and Gallery-specific disk-cache registration. Profile and report dialogs show local unavailable message; restore returns an empty selection without enumerating the input. Remove upload/link buttons from share dialog, preserve local ZIP export.
 - JsonTokenStore is inert even if called directly: Get returns a new empty model, Set/Clear reject without accessing disk. Historical files remain untouched. Remove unused Watson 5.1.3 and CSharp.OperationResult 0.1.6 direct dependencies from Gallery project. Existing Common reference retains Microsoft.Extensions.Http for compatibility signature. No general package upgrades; review actual resolved inventory after CI.
 - Two additional tests (143 expected) verify isolated empty token state and rejection of write/clear. No production token file read or mutation. Historical viewmodels, DTOs and generic cache helpers remain compiled for now; no registration or navigation path for retired pages, disabled client remains the service boundary. Review remaining references at B3.6. User-initiated About/Help links are not automatic backend requests; retain attribution. User-initiated depth model release acquisition is distinct from application updates and remains subject to later verified artifact/download hardening. This is not an app-wide no-network guarantee. No installer, desktop execution or package release.
+
+## Residual Gallery CI evidence and B3.5 source closure
+
+[Run 48988775017](https://github.com/AEnigmatrices/lively/actions/runs/48988775017), commit 8f06d82ad04e71028022d7f4075fbdece16f42d6, job 150678254947: full Release x64 build, 143/143 individual TRX Passed, 10/10 executable output sets, 20/20 static installer checks, four explicit MSBuild guard rejections. Artifact 16622563639, 1,721,789 bytes, SHA-256 `8051a4a25926566f3de131e651e2cd0b86e6a473e47ce6df623980532041dae2` matched GitHub, run.txt matched. Both token store cases passed. Compared to run 48988018690, eight resolved package-version pairs and identities removed, none added: Watson/5.1.3, CSharp.OperationResult/0.1.6, IpMatcher/1.0.4.4, RegexMatcher/1.0.8, Timestamps/1.0.2, UrlMatcher/2.0.1, System.Text.Encodings.Web/7.0.0, System.Text.Json/7.0.2. 17 projects retained; 157 to 149 distinct identities, 180 to 172 distinct pairs. Other versions of JSON dependencies remain. All 81 baseline test names including parameterized cases retained among 143. B3.5 source/contract complete; later runtime UI/no-egress and secure model acquisition remain open.
