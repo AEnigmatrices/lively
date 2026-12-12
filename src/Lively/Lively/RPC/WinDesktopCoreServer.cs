@@ -1,6 +1,7 @@
 ﻿using Google.Protobuf.WellKnownTypes;
 using Grpc.Core;
 using Lively.Common;
+using Lively.Common.Helpers.Archive;
 using Lively.Common.Exceptions;
 using Lively.Common.Factories;
 using Lively.Common.Helpers.Files;
@@ -74,7 +75,7 @@ namespace Lively.RPC
         {
             try
             {
-                var lm = wallpaperLibraryFactory.CreateFromDirectory(request.LivelyInfoPath);
+                var lm = wallpaperLibraryFactory.CreateFromDirectory(WallpaperMetadataPolicy.RequireManagedEntry(request.LivelyInfoPath));
                 var display = displayManager.DisplayMonitors.FirstOrDefault(x => x.DeviceId == request.MonitorId);
                 await desktopCore.SetWallpaperAsync(lm, display ?? displayManager.PrimaryDisplayMonitor);
             }
@@ -96,7 +97,7 @@ namespace Lively.RPC
             {
                 runner.SetBusyUI(true);
                 _ = wallpaperLibraryFactory.CreateWallpaperPackage(request.FilePath, wallpaperDirectory, (WallpaperType)request.Category);
-                var model = wallpaperLibraryFactory.CreateFromDirectory(wallpaperDirectory);
+                var model = wallpaperLibraryFactory.CreateFromDirectory(WallpaperMetadataPolicy.RequireManagedEntry(wallpaperDirectory));
                 wallpaper = wallpaperFactory.CreateWallpaper(model,
                     displayManager.PrimaryDisplayMonitor,
                     WallpaperArrangement.per,
@@ -160,7 +161,7 @@ namespace Lively.RPC
             try
             {
                 runner.SetBusyUI(true);
-                var model = wallpaperLibraryFactory.CreateFromDirectory(request.LivelyInfoPath);
+                var model = wallpaperLibraryFactory.CreateFromDirectory(WallpaperMetadataPolicy.RequireManagedEntry(request.LivelyInfoPath));
                 wallpaper = wallpaperFactory.CreateWallpaper(model,
                     displayManager.PrimaryDisplayMonitor,
                     WallpaperArrangement.per,
@@ -244,7 +245,7 @@ namespace Lively.RPC
         {
             try
             {
-                var lm = wallpaperLibraryFactory.CreateFromDirectory(request.LivelyInfoPath);
+                var lm = wallpaperLibraryFactory.CreateFromDirectory(WallpaperMetadataPolicy.RequireManagedEntry(request.LivelyInfoPath));
                 _ = Application.Current.Dispatcher.Invoke(DispatcherPriority.Normal, new ThreadStart(delegate
                   {
                       var preview = new WallpaperPreview(lm, userSettings.Settings.SelectedDisplay, userSettings.Settings.WallpaperArrangement) {
@@ -286,7 +287,7 @@ namespace Lively.RPC
         {
             try
             {
-                var lm = wallpaperLibraryFactory.CreateFromDirectory(request.LivelyInfoPath);
+                var lm = wallpaperLibraryFactory.CreateFromDirectory(WallpaperMetadataPolicy.RequireManagedEntry(request.LivelyInfoPath));
                 desktopCore.CloseWallpaper(lm);
             }
             catch (Exception e)

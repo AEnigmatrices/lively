@@ -1,6 +1,4 @@
 using Lively.Models;
-using Lively.Models.Enums;
-using Lively.Common.Helpers.Storage;
 using System;
 using System.ComponentModel;
 using System.IO;
@@ -11,8 +9,6 @@ namespace Lively.Common.Helpers.Archive
 {
     public static class WallpaperArchiveInstaller
     {
-        private const long MaxMetadataBytes = 1024 * 1024;
-
         // Production callers must use the isolated default root until custom
         // library path and relocation policies are verified.
         public static string RequireDefaultLibrary(string configuredRoot)
@@ -50,7 +46,7 @@ namespace Lively.Common.Helpers.Archive
             try
             {
                 ZipExtract.ZipExtractFile(archivePath, stage, true, ArchiveExtractionLimits.Default, cancellation);
-                ValidateMetadata(stage);
+                WallpaperMetadataPolicy.ValidatePortable(stage, WallpaperMetadataPolicy.Read(stage), true);
                 cancellation.ThrowIfCancellationRequested();
                 ArchivePathPolicy.CreateDirectory(installed);
                 ArchivePathPolicy.CheckDirectoryChain(stage);
@@ -76,58 +72,6 @@ namespace Lively.Common.Helpers.Archive
                 }
                 throw;
             }
-        }
-
-        private static void ValidateMetadata(string stage)
-        {
-            var metadataPath = RequireContainedFile(stage, "LivelyInfo.json");
-            if (new FileInfo(metadataPath).Length > MaxMetadataBytes)
-                throw new InvalidDataException("Wallpaper metadata exceeds policy.");
-            LivelyInfoModel metadata;
-            try
-            {
-                metadata = JsonStorage<LivelyInfoModel>.LoadData(metadataPath);
-            }
-            catch (Exception e) when (e is Newtonsoft.Json.JsonException || e is ArgumentNullException)
-            {
-                throw new InvalidDataException("Invalid wallpaper metadata.", e);
-            }
-
-            if (metadata.IsAbsolutePath || !Enum.IsDefined(typeof(WallpaperType), metadata.Type) ||
-                string.IsNullOrWhiteSpace(metadata.FileName))
-                throw new InvalidDataException("Invalid portable wallpaper metadata.");
-
-            if (metadata.Type == WallpaperType.url || metadata.Type == WallpaperType.videostream)
-            {
-                if (!Uri.TryCreate(metadata.FileName, UriKind.Absolute, out var url) ||
-                    (url.Scheme != Uri.UriSchemeHttp && url.Scheme != Uri.UriSchemeHttps) ||
-                    string.IsNullOrEmpty(url.Host) || !string.IsNullOrEmpty(url.UserInfo))
-                    throw new InvalidDataException("Online wallpaper must reference an HTTP(S) URL without credentials.");
-            }
-            else
-                RequireContainedFile(stage, metadata.FileName);
-
-            if (!string.IsNullOrEmpty(metadata.Thumbnail))
-                RequireContainedFile(stage, metadata.Thumbnail);
-            if (!string.IsNullOrEmpty(metadata.Preview))
-                RequireContainedFile(stage, metadata.Preview);
-        }
-
-        private static string RequireContainedFile(string stage, string name)
-        {
-            if (name.Length > 1024)
-                throw new InvalidDataException("Wallpaper metadata path exceeds policy.");
-            var path = ArchivePathPolicy.Resolve(stage, name, false);
-            ArchivePathPolicy.CheckDirectoryChain(Path.GetDirectoryName(path));
-            try
-            {
-                var attributes = File.GetAttributes(path);
-                if ((attributes & (FileAttributes.Directory | FileAttributes.ReparsePoint)) != 0)
-                    throw new InvalidDataException("Wallpaper metadata must reference a regular file.");
-            }
-            catch (FileNotFoundException e) { throw new InvalidDataException("Wallpaper metadata references a missing file.", e); }
-            catch (DirectoryNotFoundException e) { throw new InvalidDataException("Wallpaper metadata references a missing file.", e); }
-            return path;
         }
 
         private static void RemoveOwnedStage(string directory)

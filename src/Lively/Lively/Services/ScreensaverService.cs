@@ -1,4 +1,5 @@
 using Lively.Common;
+using Lively.Common.Helpers.Archive;
 using Lively.Common.Factories;
 using Lively.Common.Helpers;
 using Lively.Common.Helpers.Pinvoke;
@@ -235,7 +236,7 @@ namespace Lively.Services
                         {
                             try
                             {
-                                var model = wallpaperLibraryFactory.CreateFromDirectory(layout.LivelyInfoPath);
+                                var model = wallpaperLibraryFactory.CreateFromDirectory(WallpaperMetadataPolicy.RequireManagedEntry(layout.LivelyInfoPath));
                                 var display = displayManager.DisplayMonitors.FirstOrDefault(x => x.Equals(layout.Display));
                                 var volume = display?.IsPrimary == true ? userSettings.Settings.ScreensaverGlobalVolume : 0;
                                 if (display is null)
@@ -262,7 +263,7 @@ namespace Lively.Services
                     {       
                         try
                         {
-                            var model = wallpaperLibraryFactory.CreateFromDirectory(wallpaperLayout.FirstOrDefault()?.LivelyInfoPath);
+                            var model = wallpaperLibraryFactory.CreateFromDirectory(WallpaperMetadataPolicy.RequireManagedEntry(wallpaperLayout.FirstOrDefault()?.LivelyInfoPath));
                             await ShowPreviewWindowAsScreensaver(model, displayManager.VirtualScreenBounds, userSettings.Settings.ScreensaverGlobalVolume);
                         }
                         catch (Exception ex)
@@ -277,7 +278,7 @@ namespace Lively.Services
                     {
                         try
                         {
-                            var model = wallpaperLibraryFactory.CreateFromDirectory(wallpaperLayout.FirstOrDefault()?.LivelyInfoPath);
+                            var model = wallpaperLibraryFactory.CreateFromDirectory(WallpaperMetadataPolicy.RequireManagedEntry(wallpaperLayout.FirstOrDefault()?.LivelyInfoPath));
                             foreach (var display in displayManager.DisplayMonitors)
                             {
                                 await ShowPreviewWindowAsScreensaver(model, display, display.IsPrimary ? userSettings.Settings.ScreensaverGlobalVolume : 0);

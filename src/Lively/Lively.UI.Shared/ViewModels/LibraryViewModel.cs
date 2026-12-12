@@ -608,7 +608,7 @@ namespace Lively.UI.Shared.ViewModels
         {
             try
             {
-                var item = wallpaperLibraryFactory.CreateFromDirectory(folderPath);
+                var item = wallpaperLibraryFactory.CreateFromDirectory(WallpaperMetadataPolicy.RequireManagedEntry(folderPath));
                 LocalizeModel(item, userSettings.Settings.Language);
                 item.ImagePath = userSettings.Settings.UIMode != LivelyGUIState.lite ? item.ImagePath : item.ThumbnailPath;
                 LibraryItems.Add(item);
@@ -654,7 +654,7 @@ namespace Lively.UI.Shared.ViewModels
                     LibraryModel item = null;
                     try
                     {
-                        item = wallpaperLibraryFactory.CreateFromDirectory(currDir);
+                        item = wallpaperLibraryFactory.CreateFromDirectory(WallpaperMetadataPolicy.RequireManagedEntry(currDir));
                         LocalizeModel(item, userSettings.Settings.Language);
                         item.ImagePath = userSettings.Settings.UIMode != LivelyGUIState.lite ? item.ImagePath : item.ThumbnailPath;
                         Logger.Info($"Loaded wallpaper: {item.FilePath}");

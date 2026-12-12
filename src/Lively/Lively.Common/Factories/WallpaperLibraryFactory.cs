@@ -1,4 +1,5 @@
 ﻿using Lively.Common.Extensions;
+using Lively.Common.Helpers.Archive;
 using Lively.Common.Helpers.Files;
 using Lively.Common.Helpers.Shell;
 using Lively.Common.Helpers.Storage;
@@ -13,23 +14,23 @@ namespace Lively.Common.Factories
 {
     public class WallpaperLibraryFactory : IWallpaperLibraryFactory
     {
-        public LivelyInfoModel GetMetadata(string folderPath)
-        {
-            if (!File.Exists(Path.Combine(folderPath, "LivelyInfo.json")))
-                throw new FileNotFoundException("LivelyInfo.json not found");
-
-            return JsonStorage<LivelyInfoModel>.LoadData(Path.Combine(folderPath, "LivelyInfo.json")) ?? throw new FileNotFoundException("Corrupted wallpaper metadata");
-        }
+        public LivelyInfoModel GetMetadata(string folderPath) =>
+            WallpaperMetadataPolicy.Read(folderPath);
 
         public LibraryModel CreateFromDirectory(string folderPath)
         {
+            folderPath = ArchivePathPolicy.GetRoot(folderPath);
             var metadata = GetMetadata(folderPath);
+            if (!metadata.IsAbsolutePath || WallpaperMetadataPolicy.IsInstalledEntry(folderPath))
+                WallpaperMetadataPolicy.ValidatePortable(folderPath, metadata, false);
+            else
+                WallpaperMetadataPolicy.ValidateTypeAndSource(metadata);
             var result = new LibraryModel
             {
                 LivelyInfo = metadata,
                 LivelyInfoFolderPath = folderPath,
-                LivelyInfoLocalizationPath = Path.Combine(folderPath, "LivelyInfo.loc.json"),
-                LivelyPropertyLocalizationPath = Path.Combine(folderPath, "LivelyProperties.loc.json"),
+                LivelyInfoLocalizationPath = WallpaperMetadataPolicy.ResolveLocalFile(folderPath, "LivelyInfo.loc.json", false),
+                LivelyPropertyLocalizationPath = WallpaperMetadataPolicy.ResolveLocalFile(folderPath, "LivelyProperties.loc.json", false),
                 IsSubscribed = !string.IsNullOrEmpty(metadata.Id),
                 Title = metadata.Title,
                 Desc = metadata.Desc,
@@ -38,21 +39,15 @@ namespace Lively.Common.Factories
             if (metadata.IsAbsolutePath)
             {
                 //Full filepath is stored in Livelyinfo.json metadata file.
-                result.FilePath = metadata.FileName;
-                //This is to keep backward compatibility with older wallpaper files.
-                //When I originally made the property all the paths where made absolute, not just wallpaper path.
-                //But previewgif and thumb are always inside the temporary lively created folder.
-                result.PreviewClipPath = TryPathCombine(folderPath, Path.GetFileName(metadata.Preview));
-                result.ThumbnailPath = TryPathCombine(folderPath, Path.GetFileName(metadata.Thumbnail));
-
-                try
-                {
-                    result.LivelyPropertyPath = Path.Combine(Directory.GetParent(metadata.FileName).FullName, "LivelyProperties.json");
-                }
-                catch
-                {
-                    result.LivelyPropertyPath = null;
-                }
+                result.FilePath = metadata.Type.IsOnlineWallpaper() ? metadata.FileName :
+                    WallpaperMetadataPolicy.ResolveExternalFile(metadata.FileName);
+                // Historical absolute thumbnail/preview strings are reduced
+                // to their leaf name; they never resolve outside this entry.
+                result.PreviewClipPath = WallpaperMetadataPolicy.ResolveLocalFile(folderPath, Path.GetFileName(metadata.Preview), false);
+                result.ThumbnailPath = WallpaperMetadataPolicy.ResolveLocalFile(folderPath, Path.GetFileName(metadata.Thumbnail), false);
+                if (!metadata.Type.IsOnlineWallpaper())
+                    result.LivelyPropertyPath = WallpaperMetadataPolicy.ResolveLocalFile(
+                        Path.GetDirectoryName(result.FilePath), "LivelyProperties.json", false);
             }
             else
             {
@@ -61,11 +56,11 @@ namespace Lively.Common.Factories
                     result.FilePath = metadata.FileName;
                 else
                 {
-                    result.FilePath = TryPathCombine(folderPath, metadata.FileName);
-                    result.LivelyPropertyPath = TryPathCombine(folderPath, "LivelyProperties.json");
+                    result.FilePath = WallpaperMetadataPolicy.ResolveLocalFile(folderPath, metadata.FileName, true);
+                    result.LivelyPropertyPath = WallpaperMetadataPolicy.ResolveLocalFile(folderPath, "LivelyProperties.json", false);
                 }
-                result.PreviewClipPath = TryPathCombine(folderPath, metadata.Preview);
-                result.ThumbnailPath = TryPathCombine(folderPath, metadata.Thumbnail);
+                result.PreviewClipPath = WallpaperMetadataPolicy.ResolveLocalFile(folderPath, metadata.Preview, false);
+                result.ThumbnailPath = WallpaperMetadataPolicy.ResolveLocalFile(folderPath, metadata.Thumbnail, false);
             }
 
             //Verify
@@ -86,18 +81,6 @@ namespace Lively.Common.Factories
                 result.LivelyPropertyPath = File.Exists(result.LivelyPropertyPath) ? result.LivelyPropertyPath : null;
 
             return result;
-        }
-
-        private static string TryPathCombine(string path1, string path2)
-        {
-            try
-            {
-                return Path.Combine(path1, path2);
-            }
-            catch
-            {
-                return null;
-            }
         }
 
         public LibraryModel CreateFromMetadata(LivelyInfoModel metadata)

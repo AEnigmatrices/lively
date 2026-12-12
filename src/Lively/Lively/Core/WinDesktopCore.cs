@@ -1,4 +1,5 @@
 ﻿using Lively.Common;
+using Lively.Common.Helpers.Archive;
 using Lively.Common.Com;
 using Lively.Common.Exceptions;
 using Lively.Common.Extensions;
@@ -847,7 +848,7 @@ namespace Lively.Core
                 LibraryModel libraryItem = null;
                 try
                 {
-                    libraryItem = wallpaperLibraryFactory.CreateFromDirectory(layout.LivelyInfoPath);
+                    libraryItem = wallpaperLibraryFactory.CreateFromDirectory(WallpaperMetadataPolicy.RequireManagedEntry(layout.LivelyInfoPath));
                 }
                 catch (Exception e)
                 {
@@ -887,7 +888,7 @@ namespace Lively.Core
                 {
                     if (wallpaperLayout.Count != 0)
                     {
-                        var libraryItem = wallpaperLibraryFactory.CreateFromDirectory(wallpaperLayout[0].LivelyInfoPath);
+                        var libraryItem = wallpaperLibraryFactory.CreateFromDirectory(WallpaperMetadataPolicy.RequireManagedEntry(wallpaperLayout[0].LivelyInfoPath));
                         SetWallpaperAsync(libraryItem, displayManager.PrimaryDisplayMonitor);
                     }
                 }
