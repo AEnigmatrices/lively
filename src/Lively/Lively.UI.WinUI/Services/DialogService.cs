@@ -401,51 +401,14 @@ namespace Lively.UI.WinUI.Services
             }.ShowAsyncQueue() == ContentDialogResult.Primary;
         }
 
-        public async Task ShowReportWallpaperDialogAsync(LibraryModel obj)
-        {
-            await new ContentDialog()
-            {
-                Title = i18n.GetString("TitleReportWallpaper/Text"),
-                Content = new ReportWallpaperView()
-                {
-                    DataContext = new ReportWallpaperViewModel(obj),
-                },
-                PrimaryButtonText = i18n.GetString("Send/Content"),
-                SecondaryButtonText = i18n.GetString("Cancel/Content"),
-                DefaultButton = ContentDialogButton.Primary,
-                XamlRoot = App.Services.GetRequiredService<MainWindow>().Content.XamlRoot,
-            }.ShowAsyncQueue();
-        }
+        public Task ShowReportWallpaperDialogAsync(LibraryModel obj) =>
+            ShowDialogAsync("Gallery reporting is disabled in this fork.", "Gallery", i18n.GetString("TextOK"));
 
-        public async Task<IEnumerable<GalleryModel>> ShowGalleryRestoreWallpaperDialogAsync(IEnumerable<WallpaperDto> wallpapers)
-        {
-            if (!wallpapers.Any())
-                return null;
+        public Task<IEnumerable<GalleryModel>> ShowGalleryRestoreWallpaperDialogAsync(IEnumerable<WallpaperDto> wallpapers) =>
+            Task.FromResult<IEnumerable<GalleryModel>>(Array.Empty<GalleryModel>());
 
-            var vm = App.Services.GetRequiredService<RestoreWallpaperViewModel>();
-            foreach (var item in wallpapers)
-                vm.Wallpapers.Add(new GalleryModel(item, false) { IsSelected = true });
-
-            var result = await ShowDialogAsync(
-                new RestoreWallpaperView(vm),
-                i18n.GetString("TitleWelcomeback/Text"),
-                i18n.GetString("TextDownloadNow/Content"),
-                i18n.GetString("TextMaybeLater/Content"));
-
-            return result == DialogResult.primary ? vm.SelectedItems : null;
-        }
-
-        public async Task ShowGalleryEditProfileDialogAsync()
-        {
-            await new ContentDialog()
-            {
-                Title = "Account",
-                Content = new ManageAccountView(),
-                PrimaryButtonText = i18n.GetString("TextOK"),
-                DefaultButton = ContentDialogButton.Primary,
-                XamlRoot = App.Services.GetRequiredService<MainWindow>().Content.XamlRoot,
-            }.ShowAsyncQueue();
-        }
+        public Task ShowGalleryEditProfileDialogAsync() =>
+            ShowDialogAsync("Gallery accounts are disabled in this fork.", "Gallery", i18n.GetString("TextOK"));
 
         public async Task ShowWaitDialogAsync(object content, int seconds)
         {

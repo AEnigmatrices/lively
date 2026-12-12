@@ -148,10 +148,7 @@ namespace Lively.UI.WinUI
                 .AddSingleton<MainViewModel>()
                 .AddSingleton<GalleryClient>(_ => new GalleryClient())
                 .AddSingleton<LibraryViewModel>() //Storing and tracking library items.
-                .AddSingleton<GalleryViewModel>()
-                .AddSingleton<GallerySubscriptionViewModel>()
                 .AddSingleton<AppUpdateViewModel>()
-                .AddSingleton<ICacheService, DiskCacheService>((e) => new DiskCacheService(e.GetRequiredService<IHttpClientFactory>(), CommonPaths.GalleryCacheDir))
                 .AddSingleton<IDepthEstimate, MiDaS>()
                 // Scoped
                 .AddScoped<IDialogNavigator, DialogNavigator>()
@@ -165,9 +162,6 @@ namespace Lively.UI.WinUI
                 .AddTransient<ChooseDisplayViewModel>()
                 .AddTransient<FindMoreAppsViewModel>()
                 .AddTransient<AppThemeViewModel>()
-                .AddTransient<GalleryLoginViewModel>()
-                .AddTransient<ManageAccountViewModel>()
-                .AddTransient<RestoreWallpaperViewModel>()
                 .AddTransient<AddWallpaperCreateViewModel>()
                 .AddTransient<DepthEstimateWallpaperViewModel>()
                 .AddTransient<SettingsGeneralViewModel>()

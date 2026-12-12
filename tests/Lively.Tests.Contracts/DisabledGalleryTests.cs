@@ -100,6 +100,26 @@ public sealed class DisabledGalleryTests
     }
 
     [TestMethod]
+    public void HistoricalTokenStoreNeverRetainsCredentials()
+    {
+        var store = new JsonTokenStore();
+        var first = store.Get();
+        first.AccessToken = "synthetic";
+        Assert.IsNull(store.Get().AccessToken);
+        Assert.IsNull(store.Get().RefreshToken);
+    }
+
+    [TestMethod]
+    public void HistoricalTokenStoreRejectsWritesAndClears()
+    {
+        var store = new JsonTokenStore();
+        Assert.ThrowsExactly<NotSupportedException>(() =>
+            store.Set("synthetic", "synthetic", "test", DateTime.UtcNow));
+        Assert.ThrowsExactly<NotSupportedException>(() => store.Clear());
+        Assert.IsNull(store.Get().AccessToken);
+    }
+
+    [TestMethod]
     public async Task UploadDoesNotReadOrCloseCallerStream()
     {
         var parent = Directory.CreateTempSubdirectory("fork-gallery-upload-");
