@@ -1,0 +1,7 @@
+# Build and release engineering
+
+Baseline: src/Lively/Lively.sln; Release x64, full Visual Studio MSBuild (mixed SDK and traditional projects). Proposed windows-2025 runner. Verify actual runner inventory, .NET 8/9 SDK availability, Framework 4.7.2 reference assemblies, Windows SDK, shared project targets, XAML prerequisites. Pin compatible SDK; upstream has no global.json. Restore and compile separately, preserve binary/text logs without secrets. Missing VLC x64 config is a candidate obstacle, not a reproduced failure.
+
+Future eng/scripts: Initialize, Restore, Build, Test, Publish, Acquire-Dependencies, Assemble, Verify, Package, Clean. Keep workflow YAML small. Use SHA-pinned actions and contents: read. Do not assume workflow write permissions or Actions enablement. Prefer exact input versions, lock files and dependency inventory.
+
+Publish separately from build. Standard distribution Core root, Plugins/UI, Plugins/WebView2, Plugins/Watchdog, Plugins/Mpv, Bundle/Wallpapers and Themes; optional players separate; verify executable name mismatches and companion files. Existing installer src/installer/Script_x64.iss needs independent identity and external prerequisites (VC redist, Desktop Runtime, netcorecheck). Pin hashes/signatures/licenses; no unverified assets. Record commit, toolchain, resolved packages, external inputs and artifact SHA-256. Reproducibility is a goal, not verified bit-for-bit determinism. See [A13](../audit/A13-build-engineering.md).

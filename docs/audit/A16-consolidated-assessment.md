@@ -1,0 +1,5 @@
+# A16 — Consolidated engineering assessment
+
+Stage A 16/16 static passes, 264 recorded findings; no application changes or runtime evidence. Fundamental architecture suitable: C# WPF Core, WinUI 3, process-separated native/managed engines, named-pipe and JSON contracts, JSON storage. Modernize incrementally; no rewrite. First establish original build evidence, then contracts, isolation, security, supported runtime convergence, lifecycle and storage improvements, Windows interop, packaging and interactive acceptance.
+
+P0: identity/uninstall/process isolation, upstream updater and Gallery disablement, archive/path security, supported dependencies and trusted distribution. P1: supported managed projects, test infrastructure, lifecycle, persistence, native correctness. P2: finer reliability and migration; P3: measured optional optimization. See [roadmap](../ROADMAP.md), [project](../PROJECT.md) and [status](../STATUS.md). All CI, native integration, package graph, source asset provenance and performance validation remain open.

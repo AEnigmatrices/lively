@@ -1,0 +1,270 @@
+# Stage A findings register
+
+264 historical observations, positive designs, risks, proposed improvements and verification requirements, condensed from the conversation audit. IDs retained; wording is a summary rather than a verbatim transcript. "Recorded" means captured from Stage A, not confirmed by runtime tests or implemented. Revalidate specific findings before promoting to Confirmed, Planned, In progress, Resolved (with evidence), Accepted or Deferred. Milestone mapping is preliminary at pass level; prioritize according to [roadmap](../ROADMAP.md).
+
+| ID | Pass | Observation / requirement | Candidate milestone | Status |
+| --- | --- | --- | --- | --- |
+| F001 | A1 | Core/UI modern runtime targets require support review | B1 | Recorded |
+| F002 | A1 | Six traditional Framework 4.7.2 projects | B1 | Recorded |
+| F003 | A1 | No tracked CI workflow | B1 | Recorded |
+| F004 | A1 | Distribution inputs not tracked | B1 | Recorded |
+| F005 | A1 | No pinned SDK | B1 | Recorded |
+| F006 | A1 | No central package management | B1 | Recorded |
+| F007 | A1 | Two direct package-version inconsistencies (NLog and Newtonsoft.Json) | B1 | Recorded |
+| F008 | A1 | UI shared source project | B1 | Recorded |
+| F009 | A1 | No dedicated tests | B1 | Recorded |
+| F010 | A1 | Installer/runtime configuration discrepancies | B1 | Recorded |
+| F011 | A1 | Application and installer version mismatch | B1 | Recorded |
+| F012 | A1 | Multiple architecture configurations | B1 | Recorded |
+| F013 | A1 | Media assets dominate repository size | B1 | Recorded |
+| F014 | A1 | Fork matches upstream baseline at review | B1 | Recorded |
+| F015 | A1 | Most projects already SDK-style | B1 | Recorded |
+| F016 | A1 | No submodules | B1 | Recorded |
+| F017 | A2 | Eight solution configurations with differing mappings | B1/B5/B6 | Recorded |
+| F018 | A2 | VLC lacks explicit x64 property group; build failure unverified | B1/B5/B6 | Recorded |
+| F019 | A2 | Any CPU configuration does not build WinUI | B1/B5/B6 | Recorded |
+| F020 | A2 | Mixed compiler settings and nested Directory.Build.props | B1/B5/B6 | Recorded |
+| F021 | A2 | Legacy startup/DPI/assembly/settings configuration needs preservation | B1/B5/B6 | Recorded |
+| F022 | A2 | Stale WinUI XAML item path | B1/B5/B6 | Recorded |
+| F023 | A2 | Shared project and publishing infrastructure require verification | B1/B5/B6 | Recorded |
+| F024 | A2 | Runtime executable names differ from project outputs | B1/B5/B6 | Recorded |
+| F025 | A3 | No project-reference cycles | B5–B7 | Recorded |
+| F026 | A3 | Four dependency layers | B5–B7 | Recorded |
+| F027 | A3 | Models high reverse dependency impact | B5–B7 | Recorded |
+| F028 | A3 | Common high reverse dependency impact | B5–B7 | Recorded |
+| F029 | A3 | Watchdog and screensaver independent | B5–B7 | Recorded |
+| F030 | A3 | Only two legacy players consume Common.Services | B5–B7 | Recorded |
+| F031 | A3 | No legacy gRPC consumers | B5–B7 | Recorded |
+| F032 | A3 | Windows TFM propagation requires coordination | B5–B7 | Recorded |
+| F033 | A3 | Overlapping direct references may be legitimate | B5–B7 | Recorded |
+| F034 | A3 | Compile graph differs from deployment graph | B5–B7 | Recorded |
+| F035 | A4 | No major Framework-exclusive APIs detected in reviewed legacy scope | B6 | Recorded |
+| F036 | A4 | System.Deployment references appear unused | B6 | Recorded |
+| F037 | A4 | Four generated settings classes appear unused | B6 | Recorded |
+| F038 | A4 | Watchdog selective Native AOT candidate | B6 | Recorded |
+| F039 | A4 | Screensaver COM complicates AOT | B6 | Recorded |
+| F040 | A4 | Desktop-only screensaver may retire Store activation | B6 | Recorded |
+| F041 | A4 | WMF uses conventional WPF MediaElement | B6 | Recorded |
+| F042 | A4 | LibVLCSharp modern assets available | B6 | Recorded |
+| F043 | A4 | CefSharp has modern .NET package counterpart | B6 | Recorded |
+| F044 | A4 | Common.Services dual target needed during migration | B6 | Recorded |
+| F045 | A4 | Process launch defaults differ across runtimes | B6 | Recorded |
+| F046 | A4 | HWND model already uses long | B6 | Recorded |
+| F047 | A5 | 52 package identities inventoried | B4–B7 | Recorded |
+| F048 | A5 | Magick.NET baseline version has reported vulnerabilities; recheck advisories | B4–B7 | Recorded |
+| F049 | A5 | WindowsAppSDK 1.7 support concern | B4–B7 | Recorded |
+| F050 | A5 | CefSharp 141 Chromium support concern | B4–B7 | Recorded |
+| F051 | A5 | Grpc.Core in maintenance mode | B4–B7 | Recorded |
+| F052 | A5 | Named-pipe transport does not inherently need full native Grpc.Core | B4–B7 | Recorded |
+| F053 | A5 | NAudio 3 modern targeting requires sequencing | B4–B7 | Recorded |
+| F054 | A5 | Five compatibility package removal candidates | B4–B7 | Recorded |
+| F055 | A5 | Retain Newtonsoft.Json contracts | B4–B7 | Recorded |
+| F056 | A5 | Evaluate official Windows media-session API instead of NPSMLib | B4–B7 | Recorded |
+| F057 | A5 | Evaluate x64-specific Magick.NET package | B4–B7 | Recorded |
+| F058 | A5 | Coordinate WinUI package upgrades | B4–B7 | Recorded |
+| F059 | A5 | Native dependency security not covered by NuGet alone | B4–B7 | Recorded |
+| F060 | A5 | Automated dependency audits needed | B4–B7 | Recorded |
+| F061 | A6 | Distribution assembly is manual | B4/B11 | Recorded |
+| F062 | A6 | Four standard plugin directories | B4/B11 | Recorded |
+| F063 | A6 | mpv is default media engine | B4/B11 | Recorded |
+| F064 | A6 | mpv launch options and IPC compatibility | B4/B11 | Recorded |
+| F065 | A6 | WebView2 Evergreen runtime dependency | B4/B11 | Recorded |
+| F066 | A6 | CefSharp and LibVLC optional packages | B4/B11 | Recorded |
+| F067 | A6 | Native assets arrive through NuGet | B4/B11 | Recorded |
+| F068 | A6 | Original wallpaper/theme archive provenance unresolved | B4/B11 | Recorded |
+| F069 | A6 | Missing bundle directories tolerated in extraction path | B4/B11 | Recorded |
+| F070 | A6 | Lexicographic bundle ordering can skip numeric versions | B4/B11 | Recorded |
+| F071 | A6 | MiDaS downloaded on demand | B4/B11 | Recorded |
+| F072 | A6 | Model archive digest unpinned | B4/B11 | Recorded |
+| F073 | A6 | Three external installer prerequisites | B4/B11 | Recorded |
+| F074 | A6 | External integrity and license inventory required | B4/B11 | Recorded |
+| F075 | A6 | Separate compilation and assembly | B4/B11 | Recorded |
+| F076 | A7 | Large central native interoperability file | B10 | Recorded |
+| F077 | A7 | Multiple native signatures differ from Windows API contracts | B10 | Recorded |
+| F078 | A7 | 32-bit HWND conversions not inherently x64 defects | B10 | Recorded |
+| F079 | A7 | Preserve layered desktop feature detection | B10 | Recorded |
+| F080 | A7 | Explorer hosting depends on undocumented behavior | B10 | Recorded |
+| F081 | A7 | SetWindowLongPtr zero return handling incomplete | B10 | Recorded |
+| F082 | A7 | Child enumeration may not represent immediate sibling Z-order | B10 | Recorded |
+| F083 | A7 | Cross-process DPI compatibility test required | B10 | Recorded |
+| F084 | A7 | Windows 7 compatibility remnants | B10 | Recorded |
+| F085 | A7 | Windows CE imports remain | B10 | Recorded |
+| F086 | A7 | IDesktopWallpaper interface has signature discrepancies | B10 | Recorded |
+| F087 | A7 | Store activation COM signatures require correction or retirement | B10 | Recorded |
+| F088 | A7 | Screen capture coordinate-space mismatch candidate | B10 | Recorded |
+| F089 | A7 | Native acquisition and cleanup inconsistent | B10 | Recorded |
+| F090 | A7 | DWM thumbnail HRESULT handling incomplete | B10 | Recorded |
+| F091 | A7 | Low-level process APIs need lifecycle analysis | B10 | Recorded |
+| F092 | A7 | Selective source-generated interop viable | B10 | Recorded |
+| F093 | A7 | Real desktop tests necessary | B10 | Recorded |
+| F094 | A8 | Five services expose 37 RPC methods | B2/B7/B8 | Recorded |
+| F095 | A8 | Native gRPC transport instantiation not detected in examined code | B2/B7/B8 | Recorded |
+| F096 | A8 | Settings full-snapshot updates and 74-field contract | B2/B7/B8 | Recorded |
+| F097 | A8 | 20 implicit managed message IDs | B2/B7/B8 | Recorded |
+| F098 | A8 | Inconsistent managed IPC encoding | B2/B7/B8 | Recorded |
+| F099 | A8 | Unknown message handling differs | B2/B7/B8 | Recorded |
+| F100 | A8 | Async commands may overlap | B2/B7/B8 | Recorded |
+| F101 | A8 | Screenshot response correlation uses filenames | B2/B7/B8 | Recorded |
+| F102 | A8 | mpv short-lived outgoing-only connections | B2/B7/B8 | Recorded |
+| F103 | A8 | mpv communication failures may be suppressed | B2/B7/B8 | Recorded |
+| F104 | A8 | Watchdog parser failure can terminate listener | B2/B7/B8 | Recorded |
+| F105 | A8 | Five principal wallpaper JavaScript callbacks | B2/B7/B8 | Recorded |
+| F106 | A8 | Nine runtime wallpaper controls | B2/B7/B8 | Recorded |
+| F107 | A8 | Explicit JSON type mapping positive | B2/B7/B8 | Recorded |
+| F108 | A8 | Subscription event-loss windows possible | B2/B7/B8 | Recorded |
+| F109 | A8 | Client subscription reconnection not explicit | B2/B7/B8 | Recorded |
+| F110 | A8 | Named-pipe security defaults unverified | B2/B7/B8 | Recorded |
+| F111 | A8 | IPC/serialization highly testable | B2/B7/B8 | Recorded |
+| F112 | A9 | Wallpaper mutation semaphore coverage incomplete | B3/B8 | Recorded |
+| F113 | A9 | Failed desktop attachment may still register wallpaper active | B3/B8 | Recorded |
+| F114 | A9 | Duplicate initialization lacks explicit rollback | B3/B8 | Recorded |
+| F115 | A9 | Managed player readiness awaits lack timeout | B3/B8 | Recorded |
+| F116 | A9 | Close then Dispose may bypass graceful exit | B3/B8 | Recorded |
+| F117 | A9 | Watchdog collection unsynchronized | B3/B8 | Recorded |
+| F118 | A9 | PID-only ownership reuse concern | B3/B8 | Recorded |
+| F119 | A9 | Watchdog terminates UI by executable name | B3/B8 | Recorded |
+| F120 | A9 | Failed Watchdog startup may prevent retry | B3/B8 | Recorded |
+| F121 | A9 | Watchdog running state not reliably maintained | B3/B8 | Recorded |
+| F122 | A9 | Registration after initialization leaves recovery gap | B3/B8 | Recorded |
+| F123 | A9 | Evaluate Windows Job Objects selectively | B3/B8 | Recorded |
+| F124 | A9 | Preserve four playback algorithms | B3/B8 | Recorded |
+| F125 | A9 | Repeated playback commands may cause excess IPC | B3/B8 | Recorded |
+| F126 | A9 | Browser suspension native results discarded | B3/B8 | Recorded |
+| F127 | A9 | Repeated debugger attachment attempts possible | B3/B8 | Recorded |
+| F128 | A9 | Preserve arrangement-dependent browser sharing initially | B3/B8 | Recorded |
+| F129 | A9 | ResetWallpaperAsync does not await restoration | B3/B8 | Recorded |
+| F130 | A9 | UI process reference lifecycle race candidate | B3/B8 | Recorded |
+| F131 | A9 | Screensaver transition guards not atomic | B3/B8 | Recorded |
+| F132 | A9 | Screensaver start failure lacks state rollback | B3/B8 | Recorded |
+| F133 | A9 | Common process supervision refactor candidate | B3/B8 | Recorded |
+| F134 | A9 | Simulated process host enables lifecycle tests | B3/B8 | Recorded |
+| F135 | A10 | Installer AppId matches upstream | B3/B4 | Recorded |
+| F136 | A10 | Installer executes previous matching uninstaller | B3/B4 | Recorded |
+| F137 | A10 | Uninstaller can delete upstream data | B3/B4 | Recorded |
+| F138 | A10 | Shared startup registry entry | B3/B4 | Recorded |
+| F139 | A10 | Shared mutex and IPC names | B3/B4 | Recorded |
+| F140 | A10 | Hardcoded upstream temp cache paths | B3/B4 | Recorded |
+| F141 | A10 | NLog paths target upstream data | B3/B4 | Recorded |
+| F142 | A10 | Screensaver hardcodes upstream and Store identities | B3/B4 | Recorded |
+| F143 | A10 | Screensaver registry path extra-brace candidate | B3/B4 | Recorded |
+| F144 | A10 | MSIX manifest original Store identity | B3/B4 | Recorded |
+| F145 | A10 | Updater targets upstream repositories | B3/B4 | Recorded |
+| F146 | A10 | Release discovery assumes first release | B3/B4 | Recorded |
+| F147 | A10 | Substring installer asset selection | B3/B4 | Recorded |
+| F148 | A10 | No explicit updater artifact integrity verification in examined path | B3/B4 | Recorded |
+| F149 | A10 | Downloader lacks explicit HTTP success validation | B3/B4 | Recorded |
+| F150 | A10 | Download cancellation can be swallowed | B3/B4 | Recorded |
+| F151 | A10 | Inconsistent version declarations | B3/B4 | Recorded |
+| F152 | A10 | Centralized identity configuration proposal | B3/B4 | Recorded |
+| F153 | A10 | Side-by-side install not simultaneous desktop control | B3/B4 | Recorded |
+| F154 | A10 | Identity isolation mandatory before installation | B3/B4 | Recorded |
+| F155 | A11 | JSON and directories appropriate | B4/B9 | Recorded |
+| F156 | A11 | Recovery may overwrite damaged originals | B4/B9 | Recorded |
+| F157 | A11 | Direct non-atomic JSON writes | B4/B9 | Recorded |
+| F158 | A11 | Settings mutation outside persistence lock | B4/B9 | Recorded |
+| F159 | A11 | No independent schema migration framework identified | B4/B9 | Recorded |
+| F160 | A11 | Separate content and customization positive | B4/B9 | Recorded |
+| F161 | A11 | Portable and external references supported | B4/B9 | Recorded |
+| F162 | A11 | Monitor customization uses numerical indices | B4/B9 | Recorded |
+| F163 | A11 | Duplicated customization path logic | B4/B9 | Recorded |
+| F164 | A11 | Archive extraction containment validation missing in examined helper | B4/B9 | Recorded |
+| F165 | A11 | Archive resource limits not detected | B4/B9 | Recorded |
+| F166 | A11 | Portable metadata containment not explicit | B4/B9 | Recorded |
+| F167 | A11 | Installation not fully staged | B4/B9 | Recorded |
+| F168 | A11 | Existing relocation deletes original managed directories | B4/B9 | Recorded |
+| F169 | A11 | Saved layouts require path rebasing | B4/B9 | Recorded |
+| F170 | A11 | Gallery credentials use DPAPI | B4/B9 | Recorded |
+| F171 | A11 | Credential entropy tied to mutex identity | B4/B9 | Recorded |
+| F172 | A11 | Credential storage failures suppressed | B4/B9 | Recorded |
+| F173 | A11 | Gallery cache custom hash/direct writes | B4/B9 | Recorded |
+| F174 | A11 | Non-destructive import feasible | B4/B9 | Recorded |
+| F175 | A11 | Storage broadly automatable | B4/B9 | Recorded |
+| F176 | A12 | Core unobserved task logging disabled | B8/B12 | Recorded |
+| F177 | A12 | Exception source context discarded | B8/B12 | Recorded |
+| F178 | A12 | Hardware counter failure can bypass sample delay | B8/B12 | Recorded |
+| F179 | A12 | Monitoring background loop unawaitable | B8/B12 | Recorded |
+| F180 | A12 | Disposed cancellation source may remain referenced | B8/B12 | Recorded |
+| F181 | A12 | Repeated GPU counter enumeration/acquisition | B8/B12 | Recorded |
+| F182 | A12 | Unselected GPU counters not explicitly disposed | B8/B12 | Recorded |
+| F183 | A12 | Audio capture may retain disposed instance | B8/B12 | Recorded |
+| F184 | A12 | Audio endpoint callback may restart stopped capture | B8/B12 | Recorded |
+| F185 | A12 | Audio device enumerator lacks explicit disposal | B8/B12 | Recorded |
+| F186 | A12 | Repeated audio buffer allocations | B8/B12 | Recorded |
+| F187 | A12 | Previous media subscriptions not explicitly removed | B8/B12 | Recorded |
+| F188 | A12 | Media events raised under lock | B8/B12 | Recorded |
+| F189 | A12 | MiDaS per-pixel pixel collection acquisition | B8/B12 | Recorded |
+| F190 | A12 | Constant inference output normalization division by zero | B8/B12 | Recorded |
+| F191 | A12 | Failed model replacement may invalidate previous state | B8/B12 | Recorded |
+| F192 | A12 | Model download retry command restoration commented out | B8/B12 | Recorded |
+| F193 | A12 | Background service completion guarantees weak | B8/B12 | Recorded |
+| F194 | A12 | Services disposed before IPC server | B8/B12 | Recorded |
+| F195 | A12 | Taskbar timer/static event cleanup incomplete | B8/B12 | Recorded |
+| F196 | A12 | Updater single-flight coordination absent | B8/B12 | Recorded |
+| F197 | A12 | Cross-session log retention unverified | B8/B12 | Recorded |
+| F198 | A12 | Diagnostic export includes unsanitized configuration | B8/B12 | Recorded |
+| F199 | A12 | Gallery HTTP base address requires review | B8/B12 | Recorded |
+| F200 | A12 | Many failure scenarios automatable | B8/B12 | Recorded |
+| F201 | A13 | Public repository standard Windows runners available | B1/B11 | Recorded |
+| F202 | A13 | Visual Studio runner label consolidation; recheck current inventory | B1/B11 | Recorded |
+| F203 | A13 | Full MSBuild preferred for mixed solution | B1/B11 | Recorded |
+| F204 | A13 | Inventory actual runner environment | B1/B11 | Recorded |
+| F205 | A13 | Baseline commit and tree confirmed | B1/B11 | Recorded |
+| F206 | A13 | Push/admin permissions reported | B1/B11 | Recorded |
+| F207 | A13 | Workflow-write authorization unverified | B1/B11 | Recorded |
+| F208 | A13 | Actions enablement unverified | B1/B11 | Recorded |
+| F209 | A13 | Workflow diagnostics retrieval tools available | B1/B11 | Recorded |
+| F210 | A13 | Separate historical and modern toolchains | B1/B11 | Recorded |
+| F211 | A13 | Preserve original source on first compile attempt | B1/B11 | Recorded |
+| F212 | A13 | Separate build scripts from workflows | B1/B11 | Recorded |
+| F213 | A13 | Separate compilation and publishing gates | B1/B11 | Recorded |
+| F214 | A13 | Explicit distribution assembly preferred | B1/B11 | Recorded |
+| F215 | A13 | Inno Setup remains suitable | B1/B11 | Recorded |
+| F216 | A13 | Identity/security gates before install | B1/B11 | Recorded |
+| F217 | A13 | Pin workflow dependencies and external inputs | B1/B11 | Recorded |
+| F218 | A13 | Record build provenance | B1/B11 | Recorded |
+| F219 | A13 | Disciplined direct-commit policy | B1/B11 | Recorded |
+| F220 | A13 | Hosted CI cannot prove real desktop behavior | B1/B11 | Recorded |
+| F221 | A14 | Local wallpaper functionality does not inherently need backend | B3/B4/B10 | Recorded |
+| F222 | A14 | Gallery authenticated requests configured to use HTTP | B3/B4/B10 | Recorded |
+| F223 | A14 | Remote token exchange/refresh use same insecure base | B3/B4/B10 | Recorded |
+| F224 | A14 | Externally owned OAuth registrations | B3/B4/B10 | Recorded |
+| F225 | A14 | Static Google state and missing callback state validation in examined code | B3/B4/B10 | Recorded |
+| F226 | A14 | PKCE not detected | B3/B4/B10 | Recorded |
+| F227 | A14 | Loopback callback design positive | B3/B4/B10 | Recorded |
+| F228 | A14 | Authentication wait lacks timeout/cancellation | B3/B4/B10 | Recorded |
+| F229 | A14 | MainViewModel auto-initializes Gallery | B3/B4/B10 | Recorded |
+| F230 | A14 | Token refresh and HTTP ownership need improvement | B3/B4/B10 | Recorded |
+| F231 | A14 | Gallery download errors inconsistently propagated | B3/B4/B10 | Recorded |
+| F232 | A14 | WebView2 local mapping permissive cross-origin access | B3/B4/B10 | Recorded |
+| F233 | A14 | Navigation and external URI scheme policy incomplete | B3/B4/B10 | Recorded |
+| F234 | A14 | Explicit browser permission handler not detected | B3/B4/B10 | Recorded |
+| F235 | A14 | Wallpaper JS can receive potentially sensitive local data | B3/B4/B10 | Recorded |
+| F236 | A14 | WebView2 private reflection scaling workaround | B3/B4/B10 | Recorded |
+| F237 | A14 | Streaming platforms externally dependent | B3/B4/B10 | Recorded |
+| F238 | A14 | Strengthen Shadertoy hostname validation | B3/B4/B10 | Recorded |
+| F239 | A14 | Depth inference local | B3/B4/B10 | Recorded |
+| F240 | A14 | Privacy policy predates online features | B3/B4/B10 | Recorded |
+| F241 | A14 | Gallery optional subsystem opportunity | B3/B4/B10 | Recorded |
+| F242 | A14 | Local-first feasible without backend | B3/B4/B10 | Recorded |
+| F243 | A14 | Gallery live service/TLS behavior unverified | B3/B4/B10 | Recorded |
+| F244 | A15 | No dedicated automated test infrastructure | B2/B11 | Recorded |
+| F245 | A15 | Existing interfaces provide test seams | B2/B11 | Recorded |
+| F246 | A15 | Core direct native calls/concrete message windows | B2/B11 | Recorded |
+| F247 | A15 | Settings hardcoded paths and constructor file operations | B2/B11 | Recorded |
+| F248 | A15 | Schema supports fewer controls than runtime | B2/B11 | Recorded |
+| F249 | A15 | Bundled mpv properties inconsistent with schema | B2/B11 | Recorded |
+| F250 | A15 | Slider schema/runtime defaults differ | B2/B11 | Recorded |
+| F251 | A15 | DisplayMonitor equality null handling defect | B2/B11 | Recorded |
+| F252 | A15 | DisplayMonitor equality/hash consistency concern | B2/B11 | Recorded |
+| F253 | A15 | MSTest/MTP proposed | B2/B11 | Recorded |
+| F254 | A15 | Characterization tests protect compatibility | B2/B11 | Recorded |
+| F255 | A15 | Synthetic player executable supports lifecycle tests | B2/B11 | Recorded |
+| F256 | A15 | HTTP client factory enables controlled tests | B2/B11 | Recorded |
+| F257 | A15 | Named-pipe integration tests feasible | B2/B11 | Recorded |
+| F258 | A15 | Native declaration validation partially automatable | B2/B11 | Recorded |
+| F259 | A15 | Localization resource checks automatable | B2/B11 | Recorded |
+| F260 | A15 | Measure performance claims | B2/B11 | Recorded |
+| F261 | A15 | Long-running soak tests needed | B2/B11 | Recorded |
+| F262 | A15 | Risk-based coverage policy | B2/B11 | Recorded |
+| F263 | A15 | Interactive desktop acceptance required | B2/B11 | Recorded |
+| F264 | A15 | Diagnostic export can reduce troubleshooting | B2/B11 | Recorded |

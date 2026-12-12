@@ -1,0 +1,7 @@
+# Security and release safety
+
+Before installable artifacts: isolate installer AppId, uninstall behavior, startup, data/temp/cache/log paths, mutexes, pipe names, screensaver and owned processes. Disable upstream update execution and Gallery networking (including automatic initialization), not just UI controls. Verify archive and portable metadata containment, bounded extraction, reparse-point handling, staged install, download status/cancellation and artifact integrity. Treat external application wallpapers as native code, web wallpapers as active content; test browser permissions, origin and URL policies. Local-first is not enforced offline.
+
+Audit resolved transitive managed dependencies and native components independently. Block high/critical known vulnerabilities in included components unless explicit reviewed policy dictates otherwise; document other risks. Pin external binary inputs and actions; protect secrets. Signing policy undecided; checksums alone do not establish authenticity.
+
+Test with synthetic harmless files, isolated temporary roots and mocked network; no real credentials. Public diagnostics should not contain secrets, personal paths or browser profiles. Existing upstream privacy statement is historical, not verified for this fork; update before release. See [A10](../audit/A10-application-identity.md), [A11](../audit/A11-persistent-data.md), [A14](../audit/A14-external-services.md).
