@@ -1,6 +1,6 @@
 # B3.3 — Process and utility identity
 
-Status: screensaver, watchdog and UI ownership slices CI verified; wallpaper launch-time registration implemented, CI pending. Previous B3.2 checkpoint d5064ee, run 48978448056, 95/95 verified.
+Status: screensaver, watchdog, UI ownership and wallpaper launch-time slices CI verified; acknowledged recovery implemented, CI pending. Previous B3.2 checkpoint d5064ee, run 48978448056, 95/95 verified.
 
 ## Screensaver standalone launcher
 
@@ -55,3 +55,16 @@ Source commit [80acea6](https://github.com/AEnigmatrices/lively/commit/80acea6a8
 - Every process-backed player's actual exit handler unregisters its own process before disposing it. Removed late registration from WinDesktopCore and its redundant exit-time removal. No changes to non-process players or external wallpaper protocol.
 - Three new tests (112 expected) check actual child registration before the helper returns, refusal to start without a watchdog, and termination of only the launched child on rejected registration. Controlled synthetic children with fake watchdog, not actual player or whole-watchdog integration. The existing Windows handle tests remain unchanged.
 - Remaining: unavoidable non-atomic start/transfer window without a stronger launch primitive; explicit receipt acknowledgement, watchdog restart/re-registration and supervision, exit/registration races, full descendant ownership, actual preview/screensaver/desktop acceptance. WinDesktopCore still has an unused watchdog injection to clean up. No installable output or runtime launch authorized.
+
+## Wallpaper launch-time CI evidence
+
+[Run 48982720602](https://github.com/AEnigmatrices/lively/actions/runs/48982720602), commit 80acea6a89c8f7a081b3a27bd39c8187233392c9, job 150659115801: inventory and Release x64 build successful, 112/112 individual TRX outcomes Passed. Artifact 16620985285, 1,655,237 bytes, SHA-256 `8ec610dbe8f289b49f4bbf34b4ada27ad02208fe53da7d3b083c8988ffd7d98c` independently matched GitHub; run.txt commit matched. All three launch tests passed.
+
+## Acknowledged watchdog recovery slice
+
+Source commit [2fa095c](https://github.com/AEnigmatrices/lively/commit/2fa095c3f0732f9f8cb372de6c50c53512c5f80a), [run 48983450276](https://github.com/AEnigmatrices/lively/actions/runs/48983450276) in progress at first check.
+
+- Private protocol v2 adds READY, exact registration/removal GUID acknowledgements and clear acknowledgement. Utility applies commands before replying and rejects invalid/closed/exited registrations. Core requires exact response and bounds each write/read exchange to two seconds; timeout, EOF or mismatch invalidates the transport. No reuse of a failed transport; Core attempts to retire only its actual launched watchdog and refuses replacement if it cannot confirm exit. No global name/PID lookup.
+- Core retains independent limited-access kernel handles for accepted registrations. A five-second periodic recovery check while registrations remain restarts an unhealthy/exited watchdog and retransfers still-live handles, pruning exited entries. Recovery also runs on demand before launch/registration. Core serializes changes; timer skips busy gate, normal disposal stops recovery and preserves the watchdog's independent handles for parent-exit cleanup. No change to wallpaper content or external IPC contracts.
+- Seven added contract cases (119 expected): retained-handle replay across two simulated ownership collections, command application/acknowledgement, exact acknowledgement, three missing/wrong responses, and silent reader timeout. Real Windows handles and synthetic child processes, in-process command application and simulated transport. Not a full separate watchdog process fault-injection test.
+- Remaining limitations: no atomic create/transfer, full descendant ownership, real desktop acceptance, full transport fault injection, or periodic heartbeat for an alive but hung idle watchdog (detected on subsequent commands). Recovery timeout is per exchange, not an aggregate bound for an arbitrary number of registrations. Timeout-induced watchdog retirement/restart temporarily interrupts protection. Full lifecycle and failure tests remain B8/B11, and identity/installer/service gates remain open. No installable output.
