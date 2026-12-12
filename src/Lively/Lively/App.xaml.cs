@@ -42,7 +42,6 @@ namespace Lively
     {
         private static readonly NLog.Logger Logger = NLog.LogManager.GetCurrentClassLogger();
         private readonly NamedPipeServer grpcServer;
-        private int updateNotifyAmt = 1;
         // Intentionally retained until OS process teardown, including shutdown of background writers.
         private static CoreInstanceLease instanceLease;
 
@@ -226,10 +225,6 @@ namespace Lively
                 }
             };
 
-            var appUpdater = Services.GetRequiredService<IAppUpdaterService>();
-            appUpdater.UpdateChecked += AppUpdateChecked;
-            _ = appUpdater.CheckUpdate(30 * 1000);
-            appUpdater.Start();
         }
 
         private IServiceProvider ConfigureServices()
@@ -331,25 +326,6 @@ namespace Lively
             }
             Logger.Info($"Theme changed: {theme}");
             currentTheme = theme;
-        }
-
-        private void AppUpdateChecked(object sender, AppUpdaterEventArgs e)
-        {
-            _ = Application.Current.Dispatcher.BeginInvoke(DispatcherPriority.Background, new ThreadStart(delegate
-            {
-                Logger.Info($"AppUpdate status: {e.UpdateStatus}");
-                if (e.UpdateStatus != AppUpdateStatus.available || updateNotifyAmt <= 0)
-                    return;
-
-                updateNotifyAmt--;
-                // If interface is visible then skip (shown in-app instead.)
-                if (!Services.GetRequiredService<IRunnerService>().IsVisibleUI)
-                {
-                    Services.GetRequiredService<ISystray>().ShowBalloonNotification(4000,
-                        "Lively Wallpaper",
-                        Lively.Properties.Resources.TextUpdateAvailable);
-                }
-            }));
         }
 
         private void SetupUnhandledExceptionLogging()
