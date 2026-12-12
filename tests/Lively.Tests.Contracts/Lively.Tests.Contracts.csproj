@@ -10,7 +10,9 @@
   <ItemGroup>
     <ProjectReference Include="../../src/Lively/Lively.Models/Lively.Models.csproj" />
     <ProjectReference Include="../../src/Lively/Lively.Common/Lively.Common.csproj" />
+    <ProjectReference Include="../../src/Lively/Lively.Grpc.Common/Lively.Grpc.Common.csproj" />
     <None Include="../../src/Lively/Lively/Assets/Plugins/Mpv/LivelyProperties.json" Link="Fixtures/mpv-properties.json" CopyToOutputDirectory="PreserveNewest" />
     <None Update="Fixtures/all-controls.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Update="Fixtures/Protobuf/*.contract.txt" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

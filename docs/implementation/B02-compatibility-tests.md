@@ -21,3 +21,9 @@ CI: explicit restore/build/run, minimum 35 tests, TRX counters gate all passing,
 - F265 remains open: ID 10 incoming dispatch tested; incorrect constructor discriminator not asserted as required behavior. No production source modifications or runtime-impact claim.
 
 Next B2.3: generated Protobuf descriptors for all five schemas/services, 37 RPCs and baseline field numbers/types/streaming direction. Use production Grpc.Common assembly and durable normalized fixture; do not merely compare source text. Expand settings and wallpaper metadata tests after verification. Update expected minimum case count and verify new TRX. G3 release-level coverage still incomplete.
+
+## B2.3 — Generated Protobuf contract fixtures (2026-12-12)
+
+Added production Grpc.Common project reference and ProtobufContractTests. Five independently captured normalized fixtures from original source bbffe033a85e5b4b6f65e127bd01efef72ffa703; compare the compiled generated descriptor records with the fixtures rather than comparing mutable source files. Inventory test checks 5 services, 37 methods (31 unary / 6 server-streaming, no client-streaming), 33 messages, 175 fields (74 settings), 26 enums and 122 enum values, 5 deprecated fields and 1 deprecated RPC. Normalization preserves names, numbers, scalar/reference types, cardinality, streaming direction, import/package/syntax and deprecation/proto3-optional flags. Unsupported nested/oneof/reservation/extension additions require review. Fixtures are strict, including compatible additions; not a complete descriptor encoding or runtime transport test.
+
+Six new cases; CI minimum increased from 35 to 41. Replaced previous MSTEST0039 assertion with Assert.ThrowsExactly. No production schema/project/runtime edits. New suite execution pending. Next verify CI and TRX; then B2.4 settings/serialization.

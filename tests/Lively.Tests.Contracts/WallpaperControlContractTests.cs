@@ -57,7 +57,7 @@ public sealed class WallpaperControlContractTests
     [TestMethod]
     public void UnknownControlTypeIsRejected()
     {
-        Assert.ThrowsException<NotSupportedException>(() =>
+        Assert.ThrowsExactly<NotSupportedException>(() =>
             JsonConvert.DeserializeObject<ControlModel>("""{"type":"unsupported-contract-test"}""", new LivelyControlModelConverter()));
     }
 }
