@@ -14,6 +14,8 @@ namespace Lively.Player.Vlc
         [STAThread]
         static void Main()
         {
+            // Preserve the former Framework App.config DPI policy before creating windows.
+            Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
             Application.Run(new Form1());

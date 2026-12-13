@@ -177,6 +177,36 @@ try {
         }
     }
     Write-Host 'Verified WebView2 x64 apphost/assembly/loader, modern Common.Services byte match, unchanged browser SDK and no implicit WinRT projections; distribution denied.'
+    $vlcFiles = @($utilityNative.files | Where-Object { $_.project -ceq 'Lively.Player.Vlc' })
+    foreach ($required in @('AEnigmatrices.Lively.Player.Vlc.exe','AEnigmatrices.Lively.Player.Vlc.dll','libvlc/win-x64/libvlc.dll','libvlc/win-x64/libvlccore.dll')) {
+        $entry = @($vlcFiles | Where-Object { $_.path -ceq $required })
+        if ($entry.Count -ne 1 -or $entry[0].machine -cne '0x8664' -or $entry[0].architectureDisposition -cne 'x64-header-review-required' -or $entry[0].distributionApproved -ne $false) {
+            throw "Unexpected VLC executable or native engine architecture: $required."
+        }
+        if ($required -like 'libvlc/*' -and $entry[0].hasClrDirectory) { throw "Expected native VLC engine: $required." }
+    }
+    $vlcBlocked = @($vlcFiles | Where-Object { $_.architectureDisposition -match '^block-' -or $_.distributionApproved -ne $false })
+    $vlcProjection = @($vlcFiles | Where-Object { [IO.Path]::GetFileName($_.path) -in @('Microsoft.Windows.SDK.NET.dll','WinRT.Runtime.dll') })
+    $vlcPlugins = @($vlcFiles | Where-Object { $_.path -like 'libvlc/win-x64/plugins/*' })
+    if ($vlcBlocked.Count -ne 0 -or $vlcProjection.Count -ne 0 -or $vlcPlugins.Count -eq 0 -or
+        @($vlcPlugins | Where-Object { $_.machine -cne '0x8664' -or $_.hasClrDirectory -or $_.architectureDisposition -cne 'x64-header-review-required' }).Count -ne 0) {
+        throw 'Unexpected VLC native payload or implicit Windows SDK projection.'
+    }
+    $vlcInventory = @($libraryInventory.projects | Where-Object { $_.project -ceq 'Lively.Player.Vlc' })
+    if ($vlcInventory.Count -ne 1) { throw 'Missing VLC project inventory.' }
+    $vlcProperties = $vlcInventory[0].properties
+    if ($vlcProperties.TargetFramework -cne 'net11.0-windows' -or $vlcProperties.Platform -cne 'x64' -or
+        $vlcProperties.PlatformTarget -cne 'x64' -or $vlcProperties.RuntimeIdentifier -cne 'win-x64' -or
+        $vlcProperties.Prefer32Bit -cne 'false' -or $vlcProperties.SelfContained -cne 'false' -or
+        @($vlcInventory[0].targets).Count -ne 2) { throw 'Unexpected evaluated VLC architecture or target.' }
+    $expectedVlcPackages = @('LibVLCSharp/3.9.4','LibVLCSharp.WinForms/3.9.4','VideoLAN.LibVLC.Windows/3.0.21')
+    foreach ($graph in $vlcInventory[0].targets) {
+        $vlcPackages = @($graph.packages | ForEach-Object { $_.package } | Where-Object { $_ -match '^(LibVLCSharp(?:[.]|/)|VideoLAN[.]LibVLC[.])' })
+        if ($vlcPackages.Count -ne $expectedVlcPackages.Count -or @($expectedVlcPackages | Where-Object { $_ -cnotin $vlcPackages }).Count -ne 0) {
+            throw "Unexpected VLC SDK/native package resolution in $($graph.target)."
+        }
+    }
+    Write-Host "Verified VLC x64 apphost/assembly/native engine and $($vlcPlugins.Count) x64 plugins; alternate runtime files remain excluded; distribution denied."
     & (Join-Path $PSScriptRoot 'Collect-WinUIWorkloadsAttribution.ps1') -LogDirectory $LogDirectory
     & (Join-Path $PSScriptRoot 'Test-B4Security.ps1') -LogDirectory $LogDirectory
 }
