@@ -276,3 +276,7 @@ See [B5 closure](../implementation/B05-modern-runtime.md): F022 stale ControlPan
 ## B6 superseding evidence (2026-12-13)
 
 See [B6 closure](../implementation/B06-legacy-executables.md): F018 VLC x64 mapping and native output corrected and verified; F043 coordinated modern CefSharp packages verified, subprocess .NET 11 runtime policy verified at build output only; F044 last legacy executable consumer migrated, Common.Services net472 retirement pending B7.1. F021 legacy startup/DPI/assembly/settings handling migrated with original source/metadata preserved except explicit DPI and delegate corrections; actual UI/runtime behavior remains acceptance work. F035/F036 legacy compilation and obsolete System.Deployment references addressed in migrated projects. F045 runtime launch semantics, F065/F066 external prerequisites and optional renderer selection remain open. Historical records above remain unchanged.
+
+## B7.1 superseding evidence (2026-12-13)
+
+F044 resolved at project/restore/build level; Common.Services net472 retired, no maintained Framework targets remain. F027/F028/F031/F032: verified current project references require Grpc.Client first, then Common, then Models to avoid a .NET Standard consumer depending on a .NET 11 library. See [B7](../implementation/B07-shared-convergence.md). Native gRPC removal and runtime acceptance remain open.

@@ -58,12 +58,13 @@ try {
     if ($priWarnings.Count -ne 0) { throw 'Missing default or neutral resources (PRI263); inspect WinUI resource evidence.' }
     Write-Host "WinUI App SDK candidate graph verified; $($priFiles.Count) PRI files; $($priWarnings.Count) PRI263 warning lines. Resource loading not verified."
     & (Join-Path $PSScriptRoot 'Test-ExecutableIdentity.ps1') -LogDirectory $LogDirectory
-    # Verify all three migrated libraries and require retirement of the legacy target.
+    # Verify all migrated libraries and require retirement of the legacy target.
     $libraryInventory = Get-Content -Raw -LiteralPath (Join-Path $LogDirectory 'resolved-inventory.json') | ConvertFrom-Json
     $libraryExpectations = @(
         @{ project='Lively.Gallery.Client'; tfms=@('net11.0') },
         @{ project='Lively.ML'; tfms=@('net11.0') },
-        @{ project='Lively.Common.Services'; tfms=@('net11.0') }
+        @{ project='Lively.Common.Services'; tfms=@('net11.0') },
+        @{ project='Lively.Grpc.Client'; tfms=@('net11.0') }
     )
     $libraryEvidence = @(foreach ($expected in $libraryExpectations) {
         $matches = @($libraryInventory.projects | Where-Object { $_.project -ceq $expected.project })
@@ -90,11 +91,11 @@ try {
             [ordered]@{ project=$expected.project; tfm=$tfm; path=$relative; sha256=(Get-FileHash -LiteralPath $output -Algorithm SHA256).Hash.ToLowerInvariant() }
         }
     })
-    if ($libraryEvidence.Count -ne 3) { throw 'Expected three library target output records.' }
+    if ($libraryEvidence.Count -ne 4) { throw 'Expected four library target output records.' }
     $libraryEvidence | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $LogDirectory 'modern-library-targets.json') -Encoding utf8
-    Write-Host 'Verified three modern libraries with a single net11.0 output each.'
+    Write-Host 'Verified four modern libraries with a single net11.0 output each.'
     # B7.1: ensure the retired target is not present in any production graph.
-    $standardLibraries = @('Lively.Common','Lively.Models','Lively.Grpc.Common','Lively.Grpc.Client')
+    $standardLibraries = @('Lively.Common','Lively.Models','Lively.Grpc.Common')
     $productionTargets = @(foreach ($record in $libraryInventory.projects) {
         $properties = $record.properties
         $tfm = $properties.TargetFramework
@@ -114,15 +115,15 @@ try {
     if ($productionTargets.Count -ne 17 -or
         @($productionTargets | Where-Object { $_['outputType'] -cin @('Exe','WinExe') }).Count -ne 10 -or
         @($productionTargets | Where-Object { $_['outputType'] -ceq 'Library' }).Count -ne 7 -or
-        @($productionTargets | Where-Object { $_['tfm'] -ceq 'netstandard2.0' }).Count -ne 4 -or
+        @($productionTargets | Where-Object { $_['tfm'] -ceq 'netstandard2.0' }).Count -ne 3 -or
         @($standardLibraries | Where-Object { $_ -cnotin @($productionTargets | ForEach-Object { $_['project'] }) }).Count -ne 0) {
         throw 'Unexpected production target convergence inventory.'
     }
     [ordered]@{
         schemaVersion=1; productionProjects=$productionTargets; frameworkTargetCount=0
-        modernProjectCount=13; transitionalNetStandardCount=4; releaseApproved=$false
+        modernProjectCount=14; transitionalNetStandardCount=3; releaseApproved=$false
     } | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath (Join-Path $LogDirectory 'shared-target-convergence.json') -Encoding utf8
-    Write-Host 'Verified no production .NET Framework target or restore graph; four netstandard2.0 libraries remain transitional.'
+    Write-Host 'Verified no production .NET Framework target or restore graph; three netstandard2.0 libraries remain transitional.'
     & (Join-Path $PSScriptRoot 'Test-InstallerIsolation.ps1') -LogDirectory $LogDirectory
     & (Join-Path $PSScriptRoot 'Test-StorePackagingGuard.ps1') -LogDirectory $LogDirectory
     Invoke-TestCommand -Arguments @('restore', $project, '-p:NuGetAudit=true', '-p:NuGetAuditMode=all', '-p:NuGetAuditLevel=low') -LogName 'contract-restore.txt'
