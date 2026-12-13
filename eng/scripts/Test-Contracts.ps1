@@ -39,13 +39,23 @@ try {
     $sdkReport | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath (Join-Path $LogDirectory 'winui-sdk-resource-evidence.json') -Encoding utf8
     if ($sdkGraphs.Count -ne 4) { throw 'Expected four WinUI restore target graphs.' }
     foreach ($graph in $sdkGraphs) {
-        foreach ($required in @('Microsoft.WindowsAppSDK/2.7.2','Microsoft.WindowsAppSDK.Base/2.7.2','Microsoft.WindowsAppSDK.Runtime/2.7.2')) {
+        $expectedSdk = @('Microsoft.WindowsAppSDK/2.7.2','Microsoft.WindowsAppSDK.AI/2.7.2',
+            'Microsoft.WindowsAppSDK.Base/2.7.2','Microsoft.WindowsAppSDK.DWrite/2.7.2',
+            'Microsoft.WindowsAppSDK.Foundation/2.7.2','Microsoft.WindowsAppSDK.InteractiveExperiences/2.7.2',
+            'Microsoft.WindowsAppSDK.ML/2.7.2','Microsoft.WindowsAppSDK.Runtime/2.7.2',
+            'Microsoft.WindowsAppSDK.Search/2.7.2','Microsoft.WindowsAppSDK.Widgets/2.7.2',
+            'Microsoft.WindowsAppSDK.WinUI/2.7.2')
+        if ($graph.packages.Count -ne $expectedSdk.Count) { throw "Unexpected App SDK component count in $($graph.target)." }
+        foreach ($required in $expectedSdk) {
             if ($required -cnotin $graph.packages) { throw "Missing required App SDK package $required in $($graph.target)." }
         }
         if (@($graph.packages | Where-Object { $_ -match '^Microsoft[.]WindowsAppSDK/1[.]' }).Count -ne 0) {
             throw "Historical Windows App SDK umbrella remains in $($graph.target)."
         }
     }
+    $appPri = @($priFiles | Where-Object { $_.path -ceq ($ui.properties.AssemblyName + '.pri') })
+    if ($appPri.Count -ne 1 -or $appPri[0].bytes -le 0) { throw 'Application-named PRI missing or empty.' }
+    if ($priWarnings.Count -ne 0) { throw 'Missing default or neutral resources (PRI263); inspect WinUI resource evidence.' }
     Write-Host "WinUI App SDK candidate graph verified; $($priFiles.Count) PRI files; $($priWarnings.Count) PRI263 warning lines. Resource loading not verified."
     & (Join-Path $PSScriptRoot 'Test-ExecutableIdentity.ps1') -LogDirectory $LogDirectory
     # Verify all three migrated libraries and preserve the legacy consumer target.

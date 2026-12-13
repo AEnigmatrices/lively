@@ -3,8 +3,8 @@ using Lively.Models.Enums;
 using Microsoft.Windows.Globalization;
 using System;
 using System.Globalization;
-using Windows.ApplicationModel.Resources;
-using Windows.ApplicationModel.Resources.Core;
+using System.IO;
+using Microsoft.Windows.ApplicationModel.Resources;
 
 namespace Lively.UI.WinUI.Services
 {
@@ -12,38 +12,47 @@ namespace Lively.UI.WinUI.Services
     public class ResourceService : IResourceService
     {
         public event EventHandler<string> CultureChanged;
-        private readonly ResourceLoader resourceLoader;
+        private readonly ResourceManager resourceManager;
+        private readonly ResourceMap resourceMap;
 
         public ResourceService()
         {
-            //Use GetForViewIndependentUse instead of GetForCurrentView when resolving resources from code as there is no current view in non-packaged scenarios.
-            //The following exception occurs if you call GetForCurrentView in non-packaged scenarios: Resource Contexts may not be created on threads that do not have a CoreWindow.
-            resourceLoader = ResourceLoader.GetForViewIndependentUse();
+            // Unpackaged Windows App SDK builds emit an application-named PRI.
+            // Resolve it beside the executable, not relative to the working directory.
+            var priPath = Path.Combine(AppContext.BaseDirectory, typeof(ResourceService).Assembly.GetName().Name + ".pri");
+            resourceManager = new ResourceManager(priPath);
+            resourceMap = resourceManager.MainResourceMap.GetSubtree("Resources");
         }
 
         public string GetString(string resource)
         {
-            return resourceLoader?.GetString(resource);
+            // Use a fresh context so language changes are reflected in subsequent lookups.
+            var context = resourceManager.CreateResourceContext();
+            var language = ApplicationLanguages.PrimaryLanguageOverride;
+            if (!string.IsNullOrEmpty(language))
+                context.QualifierValues["Language"] = language;
+
+            return resourceMap.TryGetValue(resource, context)?.ValueAsString ?? string.Empty;
         }
 
         public string GetString(WallpaperType type)
         {
             return type switch
             {
-                WallpaperType.app => resourceLoader.GetString("TextApplication"),
+                WallpaperType.app => GetString("TextApplication"),
                 WallpaperType.unity => "Unity",
                 WallpaperType.godot => "Godot",
                 WallpaperType.unityaudio => "Unity",
                 WallpaperType.bizhawk => "Bizhawk",
-                WallpaperType.web => resourceLoader.GetString("Website/Header"),
-                WallpaperType.webaudio => resourceLoader.GetString("AudioGroup/Header"),
-                WallpaperType.url => resourceLoader.GetString("Website/Header"),
-                WallpaperType.video => resourceLoader.GetString("TextVideo"),
+                WallpaperType.web => GetString("Website/Header"),
+                WallpaperType.webaudio => GetString("AudioGroup/Header"),
+                WallpaperType.url => GetString("Website/Header"),
+                WallpaperType.video => GetString("TextVideo"),
                 WallpaperType.gif => "Gif",
-                WallpaperType.videostream => resourceLoader.GetString("TextWebStream"),
-                WallpaperType.picture => resourceLoader.GetString("TextPicture"),
+                WallpaperType.videostream => GetString("TextWebStream"),
+                WallpaperType.picture => GetString("TextPicture"),
                 //WallpaperType.heic => "HEIC",
-                _ => resourceLoader.GetString("TextError"),
+                _ => GetString("TextError"),
             };
         }
 
@@ -70,11 +79,6 @@ namespace Lively.UI.WinUI.Services
             // Setting String.Empty (default) is giving error.
             // ApplicationLanguages.Languages list is not ordered, ref: https://github.com/microsoft/microsoft-ui-xaml/issues/10075
             ApplicationLanguages.PrimaryLanguageOverride = culture.Name;
-            // Issue:
-            // To update GetString().
-            // https://github.com/microsoft/WindowsAppSDK/issues/3052
-            // https://github.com/microsoft/WindowsAppSDK/issues/2806
-            ResourceContext.SetGlobalQualifierValue("Language", culture.Name);
 
             CultureChanged?.Invoke(this, culture.Name);
         }
