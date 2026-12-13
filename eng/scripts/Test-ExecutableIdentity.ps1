@@ -9,7 +9,7 @@ $projects = @(
     @{ key='core'; project='Lively'; directory='bin/x64/Release/net11.0-windows10.0.18362.0'; modern=$true; expectedTfm='net11.0'; desktop=$true },
     @{ key='ui'; project='Lively.UI.WinUI'; directory='bin/x64/Release/net11.0-windows10.0.22621.0'; modern=$true; expectedTfm='net11.0'; winui=$true },
     @{ key='watchdog'; project='Lively.Utility.Watchdog'; directory='bin/x64/Release/net11.0'; modern=$true; expectedTfm='net11.0'; utilityGuiHost=$true },
-    @{ key='screensaver'; project='Lively.Utility.Screensaver'; directory='bin/x64/Release/net11.0-windows10.0.18362.0'; modern=$true; expectedTfm='net11.0'; utilityGuiHost=$true },
+    @{ key='screensaver'; project='Lively.Utility.Screensaver'; directory='bin/x64/Release/net11.0-windows'; modern=$true; expectedTfm='net11.0'; utilityGuiHost=$true },
     @{ key='commandline'; project='Lively.Utility.Commandline'; directory='bin/x64/Release/net11.0'; modern=$true; expectedTfm='net11.0' },
     @{ key='consoleDemo'; project='Lively.Utility.ConsoleDemo'; directory='bin/x64/Release/net11.0'; modern=$true; expectedTfm='net11.0' },
     @{ key='cef'; project='Lively.Player.CefSharp'; directory='bin/x64/Release'; modern=$false },
