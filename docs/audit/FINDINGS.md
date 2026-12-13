@@ -315,3 +315,5 @@ B8.2b superseding evidence for F116/F133/F134: LibVLC retained-handle shutdown a
 B8.2c superseding evidence for F116/F133/F134: WebView2 retained-handle shutdown integration compiled and 283 contracts passed at 64cbe20, run 49110324762. WMF candidate follows; renderer shutdown and Core async removal remain open.
 
 B8.2d superseding evidence for F116/F133/F134: WMF retained-handle shutdown integration compiled and 283 contracts passed at fad5c94, run 49110907456. CefSharp immediate-stop migration candidate follows; historical CEF multi-instance shutdown behavior and native acceptance remain open.
+
+B8.2e superseding evidence for F116/F133/F134: CefSharp immediate retained-handle shutdown integration compiled and 283 contracts passed at 929dc05, run 49111664590; mpv candidate follows. CEF historical native behavior, remaining player and Core lifecycle acceptance stay open.

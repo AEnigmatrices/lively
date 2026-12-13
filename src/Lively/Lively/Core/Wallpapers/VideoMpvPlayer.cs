@@ -43,8 +43,14 @@ namespace Lively.Core.Wallpapers
 
         private static readonly NLog.Logger Logger = NLog.LogManager.GetCurrentClassLogger();
         private readonly CancellationTokenSource ctsProcessWait = new();
-        private Task<IntPtr> processWaitTask;
         private readonly Process process;
+        private readonly object lifetimeGate = new();
+        private OwnedProcessShutdown shutdown;
+        private Task<OwnedShutdownOutcome> shutdownTask;
+        private bool starting;
+        private bool exitCleanupClaimed;
+        private volatile bool stopRequested;
+        private volatile bool isExited;
         public Process OwnedProcess => process;
         public IWatchdogService Watchdog { private get; set; }
         private readonly int timeOut;
@@ -73,7 +79,7 @@ namespace Lively.Core.Wallpapers
 
         public DisplayMonitor Screen { get; set; }
 
-        public bool IsExited { get; private set; }
+        public bool IsExited => isExited;
 
         public VideoMpvPlayer(string path,
             LibraryModel model,
@@ -154,17 +160,61 @@ namespace Lively.Core.Wallpapers
             uniqueId = globalCount++;
         }
 
-        public async void Close()
+        public void Close() => Stop(graceful: true);
+
+        public void Terminate() => Stop(graceful: false);
+
+        private void Stop(bool graceful)
         {
-            if (IsExited)
-                return;
+            Task<OwnedShutdownOutcome> pending;
+            OwnedProcessShutdown owned;
+            lock (lifetimeGate)
+            {
+                stopRequested = true;
+                ctsProcessWait.Cancel();
+                owned = shutdown;
+                if (owned == null)
+                    return;
 
-            ctsProcessWait.TaskWaitCancel();
-            while (!processWaitTask.IsTaskWaitCompleted())
-                await Task.Delay(1);
+                // Keep the synchronous IWallpaper contract for current Core removal paths.
+                // The worker does not depend on the dispatcher or the Exited callback.
+                pending = shutdownTask = owned.StopAsync(
+                    graceful ? OwnedProcessShutdown.GraceMilliseconds : 0,
+                    OwnedProcessShutdown.ForceWaitMilliseconds,
+                    graceful ? SendCloseRequest : null,
+                    error => Logger.Warn(error, "mpv close request failed."));
+            }
 
-            // Proc.CloseMainWindow() does not work?
-            SendMessage("{\"command\":[\"quit\"]}\n");
+            try
+            {
+                var outcome = pending.GetAwaiter().GetResult();
+                Logger.Info($"Mpv{uniqueId}: Shutdown outcome: {outcome}");
+            }
+            catch (Exception error)
+            {
+                Logger.Error(error, "mpv owned process shutdown failed.");
+                throw;
+            }
+            finally
+            {
+                lock (lifetimeGate)
+                {
+                    // A failure retains the handle for retry unless exit has independently been observed.
+                    if (ReferenceEquals(shutdown, owned) && ReferenceEquals(shutdownTask, pending)
+                        && (pending.IsCompletedSuccessfully || IsExited))
+                    {
+                        shutdown = null;
+                        owned.Dispose();
+                    }
+                }
+            }
+        }
+
+        private void SendCloseRequest()
+        {
+            if (!IsExited)
+                PipeClient.SendMessageAsync(ipcServerName, "{\"command\":[\"quit\"]}\n", 1000)
+                    .GetAwaiter().GetResult();
         }
 
         public void Play()
@@ -318,17 +368,42 @@ namespace Lively.Core.Wallpapers
 
             try
             {
-                process.Exited += Proc_Exited;
-                process.OutputDataReceived += Proc_OutputDataReceived;
-                WallpaperProcessLifetime.Start(process, Watchdog);
-                Pid = process.Id;
-                process.BeginOutputReadLine();
+                CancellationToken startupToken;
+                try
+                {
+                    lock (lifetimeGate)
+                    {
+                        if (stopRequested)
+                            throw new OperationCanceledException("Wallpaper startup was stopped.");
 
-                processWaitTask = process.WaitForProcesWindow(timeOut, ctsProcessWait.Token, true);
-                this.Handle = await processWaitTask;
+                        starting = true;
+                        try
+                        {
+                            process.Exited += Proc_Exited;
+                            process.OutputDataReceived += Proc_OutputDataReceived;
+                            WallpaperProcessLifetime.Start(process, Watchdog,
+                                child => shutdown = OwnedProcessShutdown.Capture(child));
+                            Pid = process.Id;
+                            process.BeginOutputReadLine();
+                            startupToken = ctsProcessWait.Token;
+                        }
+                        finally
+                        {
+                            starting = false;
+                        }
+                    }
+                }
+                finally
+                {
+                    if (IsExited)
+                        CleanupExited();
+                }
 
-                if (Handle.Equals(IntPtr.Zero))
-                    throw new InvalidOperationException("Process window handle is null.");
+                var handle = await process.WaitForProcesWindow(timeOut, startupToken, true);
+                startupToken.ThrowIfCancellationRequested();
+                if (handle == IntPtr.Zero || stopRequested || IsExited || process.HasExited)
+                    throw new InvalidOperationException("Process window handle is null or startup has stopped.");
+                Handle = handle;
 
                 //Program ready!
                 //TaskView crash fix
@@ -339,33 +414,76 @@ namespace Lively.Core.Wallpapers
                 SetLivelyProperties(LivelyPropertyCopyPath);
                 //Wait a bit for properties to apply.
                 //Todo: check ipc mgs and do this properly.
-                await Task.Delay(69);
+                await Task.Delay(69, startupToken);
+                startupToken.ThrowIfCancellationRequested();
+                if (stopRequested || IsExited || process.HasExited)
+                    throw new InvalidOperationException("mpv exited or stopped during startup.");
 
                 IsLoaded = true;
                 Loaded?.Invoke(this, EventArgs.Empty);
             }
-            catch (Exception)
+            catch (Exception startupError)
             {
-                if (IsExited) {
+                if (IsExited && !stopRequested)
                     throw GetMpvException(exitCode);
-                }
-                else 
-                {
-                    Terminate();
 
-                    throw;
+                try { Terminate(); }
+                catch (Exception shutdownError)
+                {
+                    throw new AggregateException("mpv startup and shutdown failed.", startupError, shutdownError);
                 }
+
+                throw;
             }
         }
 
         private void Proc_Exited(object sender, EventArgs e)
         {
-            Watchdog?.Remove(process);
-            exitCode = process?.ExitCode;
-            Logger.Info($"Mpv{uniqueId}: Process exited with exit code: {exitCode}");
-            process.OutputDataReceived -= Proc_OutputDataReceived;
-            process?.Dispose();
-            IsExited = true;
+            lock (lifetimeGate)
+            {
+                if (IsExited)
+                    return;
+
+                try { exitCode = process.ExitCode; }
+                catch (Exception ex) { Logger.Warn(ex, "Could not read mpv exit code."); }
+                isExited = true;
+                ctsProcessWait.Cancel();
+                Logger.Info($"Mpv{uniqueId}: Process exited with exit code: {exitCode}");
+            }
+
+            CleanupExited();
+        }
+
+        private void CleanupExited()
+        {
+            lock (lifetimeGate)
+            {
+                if (starting || exitCleanupClaimed)
+                    return;
+
+                exitCleanupClaimed = true;
+                if (shutdown != null && (shutdownTask == null || shutdownTask.IsCompleted))
+                {
+                    shutdown.Dispose();
+                    shutdown = null;
+                }
+                // Otherwise the stop caller releases the retained handle after the wait ends.
+            }
+
+            try
+            {
+                Watchdog?.Remove(process);
+            }
+            catch (Exception error)
+            {
+                Logger.Error(error, "mpv watchdog release failed.");
+            }
+            finally
+            {
+                process.Exited -= Proc_Exited;
+                process.OutputDataReceived -= Proc_OutputDataReceived;
+                process.Dispose();
+            }
             Exited?.Invoke(this, EventArgs.Empty);
         }
 
@@ -377,21 +495,9 @@ namespace Lively.Core.Wallpapers
             }
         }
 
-        public void Terminate()
-        {
-            if (IsExited)
-                return;
-
-            try
-            {
-                process.Kill();
-            }
-            catch { }
-        }
-
         private void SendMessage(string msg)
         {
-            if (IsExited)
+            if (stopRequested || IsExited)
                 return;
 
             try
