@@ -23,7 +23,8 @@ namespace Lively.Core.Wallpapers
         private readonly Process process;
         private readonly object lifetimeGate = new();
         private readonly WallpaperLaunchGuard launchGuard = new();
-        private readonly object stdinGate = new();
+        private readonly PlayerInputStream inputStream = new(error =>
+            Logger.Error(error, "Wallpaper input stream disposal failed."));
         private OwnedProcessShutdown shutdown;
         private Task<OwnedShutdownOutcome> shutdownTask;
         private bool starting;
@@ -125,6 +126,7 @@ namespace Lively.Core.Wallpapers
                             WallpaperProcessLifetime.Start(process, Watchdog,
                                 child => shutdown = OwnedProcessShutdown.Capture(child));
                             Pid = process.Id;
+                            inputStream.Attach(process.StandardInput);
                             process.BeginOutputReadLine();
                         }
                         finally
@@ -182,6 +184,7 @@ namespace Lively.Core.Wallpapers
                     return;
 
                 exitCleanupClaimed = true;
+                _ = inputStream.Seal();
                 if (shutdown != null && (shutdownTask == null || shutdownTask.IsCompleted))
                 {
                     shutdown.Dispose();
@@ -267,19 +270,13 @@ namespace Lively.Core.Wallpapers
             if (stopRequested || IsExited)
                 return;
 
-            lock (stdinGate)
+            try
             {
-                if (stopRequested || IsExited)
-                    return;
-
-                try
-                {
-                    process.StandardInput.WriteLine(msg);
-                }
-                catch (Exception e)
-                {
-                    Logger.Error($"Stdin write fail: {e.Message}");
-                }
+                inputStream.TryWriteLine(msg, () => !stopRequested && !IsExited);
+            }
+            catch (Exception e)
+            {
+                Logger.Error($"Stdin write fail: {e.Message}");
             }
         }
 
@@ -310,6 +307,7 @@ namespace Lively.Core.Wallpapers
                         {
                             process.Exited -= Proc_Exited;
                             process.OutputDataReceived -= Proc_OutputDataReceived;
+                            _ = inputStream.Seal();
                         }))
                         exitCleanupClaimed = true;
                     return;
@@ -354,11 +352,8 @@ namespace Lively.Core.Wallpapers
 
         private void SendCloseRequest()
         {
-            lock (stdinGate)
-            {
-                if (!IsExited)
-                    process.StandardInput.WriteLine(JsonConvert.SerializeObject(new LivelyCloseCmd()));
-            }
+            inputStream.TryWriteLine(JsonConvert.SerializeObject(new LivelyCloseCmd()),
+                () => !IsExited);
         }
 
         public void SetVolume(int volume)
