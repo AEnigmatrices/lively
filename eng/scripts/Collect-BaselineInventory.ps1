@@ -9,6 +9,17 @@ param(
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $false
+# Use NuGet's own signed-package content hash implementation from the
+# pinned SDK, not a raw ZIP hash or a hand-written signature-stripper.
+$repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
+$sdkVersion = (Get-Content -Raw -LiteralPath (Join-Path $repoRoot 'global.json') | ConvertFrom-Json).sdk.version
+$dotnet = (Get-Command dotnet -CommandType Application -ErrorAction Stop).Source
+$sdkRoot = Join-Path (Split-Path -Parent $dotnet) "sdk/$sdkVersion"
+foreach ($assemblyName in @('NuGet.Common','NuGet.Versioning','NuGet.Frameworks','NuGet.Configuration','NuGet.Packaging')) {
+    $assemblyPath = (Resolve-Path -LiteralPath (Join-Path $sdkRoot "$assemblyName.dll")).Path
+    $assembly = [Reflection.Assembly]::LoadFrom($assemblyPath)
+    if ($assembly.Location -ne $assemblyPath) { throw "Unexpected SDK assembly location: $assemblyName" }
+}
 $solutionRoot = Split-Path -Parent $Solution
 $solutionText = Get-Content -Raw -LiteralPath $Solution
 $projectPattern = '(?m)^Project\("[^"]+"\)\s*=\s*"([^"]+)",\s*"([^"]+\.csproj)",\s*"(\{[^}]+\})"'
@@ -53,11 +64,28 @@ foreach ($match in [regex]::Matches($solutionText, $projectPattern)) {
             $folder = $locations[0]
             $archives = @(Get-ChildItem -LiteralPath $folder -Filter '*.nupkg' -File)
             $archiveSha256 = $null; $actual = $null; $archiveBytes = $null
+            $contentHash = $null; $sidecarHash = $null; $metadataContentHash = $null
+            $archiveError = $null
             if ($archives.Count -eq 1) {
                 $archiveSha256 = (Get-FileHash -LiteralPath $archives[0].FullName -Algorithm SHA256).Hash.ToLowerInvariant()
                 $archiveBytes = $archives[0].Length
                 $sha = (Get-FileHash -LiteralPath $archives[0].FullName -Algorithm SHA512).Hash
                 $actual = [Convert]::ToBase64String([Convert]::FromHexString($sha))
+                $sidecar = $archives[0].FullName + '.sha512'
+                if (Test-Path -LiteralPath $sidecar -PathType Leaf) {
+                    $sidecarHash = (Get-Content -Raw -LiteralPath $sidecar).Trim()
+                }
+                try {
+                    $reader = [NuGet.Packaging.PackageArchiveReader]::new($archives[0].FullName)
+                    try {
+                        $contentHash = $reader.GetContentHash([Threading.CancellationToken]::None, $null)
+                    }
+                    finally { $reader.Dispose() }
+                }
+                catch {
+                    $archiveError = $_.Exception.GetType().FullName
+                    Write-Warning "Cannot compute NuGet content hash for $key ($archiveError)."
+                }
             }
             $nuspec = @(Get-ChildItem -LiteralPath $folder -Filter '*.nuspec' -File)
             $licenseType = $null; $licenseValue = $null
@@ -70,13 +98,19 @@ foreach ($match in [regex]::Matches($solutionText, $projectPattern)) {
             $metadata = Join-Path $folder '.nupkg.metadata'
             if (Test-Path -LiteralPath $metadata -PathType Leaf) {
                 $meta = Get-Content -Raw -LiteralPath $metadata | ConvertFrom-Json -AsHashtable
+                $metadataContentHash = [string]$meta['contentHash']
                 $source = [string]$meta['source']
                 if ($source -ceq 'https://api.nuget.org/v3/index.json') { $sourceClass = 'nuget.org' }
                 elseif (-not [string]::IsNullOrWhiteSpace($source)) { $sourceClass = 'other-redacted' }
             }
             $nativePackages[$key] = [ordered]@{
                 package=$key; restoreSha512=$expected; archiveSha512=$actual; archiveSha256=$archiveSha256
-                archiveBytes=$archiveBytes; archiveHashMatchesRestore=($null -ne $actual -and $expected -ceq $actual)
+                archiveBytes=$archiveBytes; archiveSidecarSha512=$sidecarHash
+                computedContentSha512=$contentHash; metadataContentSha512=$metadataContentHash
+                rawArchiveMatchesSidecar=($null -ne $actual -and $actual -ceq $sidecarHash)
+                computedContentMatchesRestore=(-not [string]::IsNullOrWhiteSpace($expected) -and $expected -ceq $contentHash)
+                metadataContentMatchesRestore=(-not [string]::IsNullOrWhiteSpace($expected) -and $expected -ceq $metadataContentHash)
+                archiveReadError=$archiveError
                 cacheLocationCount=$locations.Count; recordedSource=$sourceClass
                 licenseType=$licenseType; licenseValue=$licenseValue
                 licenseFiles=@($library.Value['files'] | Where-Object { $_ -match '(?i)(^|/)(license|licence|notice|thirdpartynotices|copying)[^/]*$' })
@@ -106,8 +140,8 @@ $report | ConvertTo-Json -Depth 30 | Set-Content -LiteralPath (Join-Path $LogDir
 Write-Host "Inventory complete: $($results.Count) projects, $($packageKeys.Count) distinct resolved package/version pairs."
 
 $nativeEvidence = [ordered]@{
-    schemaVersion=1; packages=@($nativePackages.Values | Sort-Object { $_.package })
-    scope='Selected native-bearing and build-tool package archives; comparison to restore metadata is consistency evidence, not independent provenance or signature verification. License metadata is not a redistribution audit.'
+    schemaVersion=2; sdkVersion=$sdkVersion; packages=@($nativePackages.Values | Sort-Object { $_.package })
+    scope='Selected native-bearing and build-tool packages. Raw archive SHA-512 compared with .nupkg.sha512; NuGet content SHA-512 recomputed with pinned SDK PackageArchiveReader and compared with restore and metadata hashes. Consistency, not independent provenance or signature-chain verification. License metadata is not a redistribution audit.'
 }
 $nativeEvidence | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath (Join-Path $LogDirectory 'native-package-evidence.json') -Encoding utf8
 Write-Host "Selected native package records: $($nativePackages.Count)"

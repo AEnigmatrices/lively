@@ -43,7 +43,7 @@ function Read-PeHeader([string]$Path) {
 
 $identities = @(Get-Content -Raw -LiteralPath (Join-Path $LogDirectory 'executable-identities.json') | ConvertFrom-Json)
 $packageEvidence = Get-Content -Raw -LiteralPath (Join-Path $LogDirectory 'native-package-evidence.json') | ConvertFrom-Json
-if ($identities.Count -ne 10 -or @($packageEvidence.packages).Count -lt 10) { throw 'Native evidence input coverage insufficient.' }
+if ($identities.Count -ne 10 -or $packageEvidence.schemaVersion -ne 2 -or @($packageEvidence.packages).Count -lt 10) { throw 'Native evidence input coverage insufficient.' }
 $files = [System.Collections.Generic.List[object]]::new()
 $invalid = [System.Collections.Generic.List[string]]::new()
 $entrypoints = [System.Collections.Generic.List[object]]::new()
@@ -75,7 +75,10 @@ foreach ($entry in $identities) {
     }
 }
 $nonX64Native = @($files | Where-Object { -not $_.hasClrDirectory -and $_.architecture -ne 'x64' })
-$hashMismatches = @($packageEvidence.packages | Where-Object { -not $_.archiveHashMatchesRestore } | ForEach-Object { $_.package })
+$hashMismatches = @($packageEvidence.packages | Where-Object {
+    -not $_.rawArchiveMatchesSidecar -or -not $_.computedContentMatchesRestore -or
+    -not $_.metadataContentMatchesRestore -or $null -ne $_.archiveReadError
+} | ForEach-Object { $_.package })
 $manifest = Get-Content -Raw -LiteralPath (Join-Path $root 'eng/asset-trust-manifest.json') | ConvertFrom-Json
 $checks = [ordered]@{
     outputCoverage=$entrypoints.Count -eq 10 -and $files.Count -ge 10
