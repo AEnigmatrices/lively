@@ -155,6 +155,7 @@ try {
     & (Join-Path $PSScriptRoot 'Test-AssetAcquisition.ps1') -LogDirectory $LogDirectory
     & (Join-Path $PSScriptRoot 'Collect-DependencySecurity.ps1') -LogDirectory $LogDirectory
     & (Join-Path $PSScriptRoot 'Collect-NativeOutputEvidence.ps1') -LogDirectory $LogDirectory
+    & (Join-Path $PSScriptRoot 'Test-ManagedGrpcConvergence.ps1') -LogDirectory $LogDirectory
     $utilityNative = Get-Content -Raw -LiteralPath (Join-Path $LogDirectory 'native-output-evidence.json') | ConvertFrom-Json
     foreach ($utility in @(
         @{ project='Lively.Utility.Watchdog'; assembly='AEnigmatrices.Lively.Watchdog' },
