@@ -305,3 +305,5 @@ B8.1b superseding evidence for F115: VLC bounded readiness candidate verified wi
 B8.1c superseding evidence for F115: CefSharp bounded paired-handle readiness verified with 262 contracts at 489d5ac, run 49106695572. WebView2 migration candidate follows; actual renderer and desktop behavior remain open.
 
 B8.1d superseding evidence for F115: all four managed player readiness migrations verified at source/build/contract level, 262 contracts at 5c79b1d, run 49107222690. B8.1e addresses separate native/external window-wait issue; actual runtime acceptance remains open.
+
+B8.1e superseding evidence for F115: all four managed startup migrations and the separate native/external window-wait helper verified at source/build/contract level (271 contracts at 0b22b19, run 49107855600). B8.2a addresses F116/F133/F134 with a retained-handle shutdown foundation; production call-site integration and runtime acceptance remain open.

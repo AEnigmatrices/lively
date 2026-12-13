@@ -27,6 +27,7 @@
     <Compile Include="../../src/Lively/Lively.Utility.Watchdog/WatchdogCommands.cs" Link="WatchdogCommands.cs" />
     <Compile Include="../../src/Lively/Lively/Core/Watchdog/IWatchdogService.cs" Link="IWatchdogService.cs" />
     <Compile Include="../../src/Lively/Lively/Core/Watchdog/WallpaperProcessLifetime.cs" Link="WallpaperProcessLifetime.cs" />
+    <Compile Include="../../src/Lively/Lively/Core/Watchdog/OwnedProcessShutdown.cs" Link="OwnedProcessShutdown.cs" />
     <Compile Include="../../src/Lively/Lively/Core/Wallpapers/PlayerWindowReadiness.cs" Link="PlayerWindowReadiness.cs" />
     <Compile Include="../../src/Lively/Lively.Common/Extensions/ProcessWindowStartup.cs" Link="ProcessWindowStartup.cs" />
     <Compile Include="../../src/Lively/Lively/Services/UiProcessOwnership.cs" Link="UiProcessOwnership.cs" />
