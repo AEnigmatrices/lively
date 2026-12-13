@@ -16,6 +16,41 @@ function Invoke-TestCommand([string[]]$Arguments, [string]$LogName) {
 Push-Location $root
 try {
     & (Join-Path $PSScriptRoot 'Test-ExecutableIdentity.ps1') -LogDirectory $LogDirectory
+    # Verify all three migrated libraries and preserve the legacy consumer target.
+    $libraryInventory = Get-Content -Raw -LiteralPath (Join-Path $LogDirectory 'resolved-inventory.json') | ConvertFrom-Json
+    $libraryExpectations = @(
+        @{ project='Lively.Gallery.Client'; tfms=@('net11.0') },
+        @{ project='Lively.ML'; tfms=@('net11.0') },
+        @{ project='Lively.Common.Services'; tfms=@('net11.0','net472') }
+    )
+    $libraryEvidence = @(foreach ($expected in $libraryExpectations) {
+        $matches = @($libraryInventory.projects | Where-Object { $_.project -ceq $expected.project })
+        if ($matches.Count -ne 1) { throw "Missing or duplicate library inventory: $($expected.project)." }
+        $record = $matches[0]
+        $properties = $record.properties
+        $evaluated = if ($expected.tfms.Count -eq 1) { $properties.TargetFramework } else { $properties.TargetFrameworks }
+        $restored = @($record.targets | ForEach-Object { $_.target })
+        if ($evaluated -cne ($expected.tfms -join ';') -or $properties.OutputType -cne 'Library' -or
+            $properties.AssemblyName -cne $expected.project -or $record.configuration -cne 'Release' -or
+            -not $record.assetsPresent -or $restored.Count -ne $expected.tfms.Count -or
+            @($expected.tfms | Where-Object { $_ -cnotin $restored }).Count -ne 0) {
+            throw "Unexpected evaluated library targets: $($expected.project)."
+        }
+        foreach ($tfm in $expected.tfms) {
+            $relative = "src/Lively/$($expected.project)/bin/Release/$tfm/$($expected.project).dll"
+            $output = Join-Path $root $relative
+            if (-not (Test-Path -LiteralPath $output -PathType Leaf) -or (Get-Item -LiteralPath $output).Length -le 0) {
+                throw "Missing or empty compiled library: $relative."
+            }
+            if ([Reflection.AssemblyName]::GetAssemblyName($output).Name -cne $expected.project) {
+                throw "Compiled library identity mismatch: $relative."
+            }
+            [ordered]@{ project=$expected.project; tfm=$tfm; path=$relative; sha256=(Get-FileHash -LiteralPath $output -Algorithm SHA256).Hash.ToLowerInvariant() }
+        }
+    })
+    if ($libraryEvidence.Count -ne 4) { throw 'Expected four library target output records.' }
+    $libraryEvidence | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $LogDirectory 'modern-library-targets.json') -Encoding utf8
+    Write-Host 'Verified three modern libraries and retained Common.Services net472 output.'
     & (Join-Path $PSScriptRoot 'Test-InstallerIsolation.ps1') -LogDirectory $LogDirectory
     & (Join-Path $PSScriptRoot 'Test-StorePackagingGuard.ps1') -LogDirectory $LogDirectory
     Invoke-TestCommand -Arguments @('restore', $project, '-p:NuGetAudit=true', '-p:NuGetAuditMode=all', '-p:NuGetAuditLevel=low') -LogName 'contract-restore.txt'
