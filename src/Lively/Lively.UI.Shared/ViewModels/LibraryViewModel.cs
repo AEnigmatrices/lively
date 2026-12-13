@@ -271,107 +271,12 @@ namespace Lively.UI.Shared.ViewModels
 
         public async Task WallpaperExport(LibraryModel libraryItem, string saveFile)
         {
-            await Task.Run(() =>
-            {
-                //title ending with '.' can have diff extension (example: parallax.js) or
-                //user made a custom filename with diff extension.
-                if (Path.GetExtension(saveFile) != ".zip")
-                {
-                    saveFile += ".zip";
-                }
-
-                if (libraryItem.LivelyInfo.Type == WallpaperType.videostream
-                    || libraryItem.LivelyInfo.Type == WallpaperType.url)
-                {
-                    //no wallpaper file on disk, only wallpaper metadata.
-                    var tmpDir = Path.Combine(Constants.CommonPaths.TempDir, Path.GetRandomFileName());
-                    try
-                    {
-                        Directory.CreateDirectory(tmpDir);
-                        LivelyInfoModel info = new LivelyInfoModel(libraryItem.LivelyInfo)
-                        {
-                            IsAbsolutePath = false
-                        };
-
-                        //..changing absolute filepaths to relative, FileName is not modified since its url.
-                        if (libraryItem.ThumbnailPath != null)
-                        {
-                            File.Copy(libraryItem.ThumbnailPath, Path.Combine(tmpDir, Path.GetFileName(libraryItem.ThumbnailPath)));
-                            info.Thumbnail = Path.GetFileName(libraryItem.ThumbnailPath);
-                        }
-                        if (libraryItem.PreviewClipPath != null)
-                        {
-                            File.Copy(libraryItem.PreviewClipPath, Path.Combine(tmpDir, Path.GetFileName(libraryItem.PreviewClipPath)));
-                            info.Preview = Path.GetFileName(libraryItem.PreviewClipPath);
-                        }
-
-                        JsonStorage<LivelyInfoModel>.StoreData(Path.Combine(tmpDir, "LivelyInfo.json"), info);
-                        ZipCreate.CreateZip(saveFile, new List<string>() { tmpDir });
-                    }
-                    finally
-                    {
-                        _ = FileUtil.TryDeleteDirectoryAsync(tmpDir, 1000, 2000);
-                    }
-                }
-                else if (libraryItem.LivelyInfo.IsAbsolutePath)
-                {
-                    //livelyinfo.json only contains the absolute filepath of the file; file is in different location.
-                    var tmpDir = Path.Combine(Constants.CommonPaths.TempDir, Path.GetRandomFileName());
-                    try
-                    {
-                        Directory.CreateDirectory(tmpDir);
-                        List<string> files = new List<string>();
-                        if (libraryItem.LivelyInfo.Type == WallpaperType.video ||
-                        libraryItem.LivelyInfo.Type == WallpaperType.gif ||
-                        libraryItem.LivelyInfo.Type == WallpaperType.picture)
-                        {
-                            files.Add(libraryItem.FilePath);
-                        }
-                        else
-                        {
-                            files.AddRange(Directory.GetFiles(Directory.GetParent(libraryItem.FilePath).ToString(), "*.*", SearchOption.AllDirectories));
-                        }
-
-                        LivelyInfoModel info = new LivelyInfoModel(libraryItem.LivelyInfo)
-                        {
-                            IsAbsolutePath = false
-                        };
-                        info.FileName = Path.GetFileName(info.FileName);
-
-                        //..changing absolute filepaths to relative.
-                        if (libraryItem.ThumbnailPath != null)
-                        {
-                            File.Copy(libraryItem.ThumbnailPath, Path.Combine(tmpDir, Path.GetFileName(libraryItem.ThumbnailPath)));
-                            info.Thumbnail = Path.GetFileName(libraryItem.ThumbnailPath);
-                        }
-                        if (libraryItem.PreviewClipPath != null)
-                        {
-                            File.Copy(libraryItem.PreviewClipPath, Path.Combine(tmpDir, Path.GetFileName(libraryItem.PreviewClipPath)));
-                            info.Preview = Path.GetFileName(libraryItem.PreviewClipPath);
-                        }
-
-                        JsonStorage<LivelyInfoModel>.StoreData(Path.Combine(tmpDir, "LivelyInfo.json"), info);
-                        List<string> metaData = new List<string>();
-                        metaData.AddRange(Directory.GetFiles(tmpDir, "*.*", SearchOption.TopDirectoryOnly));
-                        var fileData = new List<ZipCreate.FileData>
-                            {
-                                new ZipCreate.FileData() { Files = metaData, ParentDirectory = tmpDir },
-                                new ZipCreate.FileData() { Files = files, ParentDirectory = Directory.GetParent(libraryItem.FilePath).ToString() }
-                            };
-
-                        ZipCreate.CreateZip(saveFile, fileData);
-                    }
-                    finally
-                    {
-                        _ = FileUtil.TryDeleteDirectoryAsync(tmpDir, 1000, 2000);
-                    }
-                }
-                else
-                {
-                    //installed lively wallpaper.
-                    ZipCreate.CreateZip(saveFile, new List<string>() { Path.GetDirectoryName(libraryItem.FilePath) });
-                }
-            });
+            if (!LibraryItems.Contains(libraryItem))
+                throw new InvalidOperationException("Wallpaper is not a current library entry.");
+            var entry = WallpaperMetadataPolicy.RequireManagedEntry(libraryItem.LivelyInfoFolderPath);
+            if (!string.Equals(Path.GetExtension(saveFile), ".zip", StringComparison.OrdinalIgnoreCase))
+                saveFile += ".zip";
+            await Task.Run(() => ZipCreate.ExportWallpaper(entry, saveFile));
         }
 
         public async Task WallpaperShowOnDisk(LibraryModel libraryItem)

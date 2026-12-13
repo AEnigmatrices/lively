@@ -391,8 +391,7 @@ namespace Lively.UI.WinUI.Services
         {
             return await new ContentDialog()
             {
-                Title = obj.LivelyInfo.IsAbsolutePath ?
-                i18n.GetString("DescriptionDeleteConfirmationLibrary") : i18n.GetString("DescriptionDeleteConfirmation"),
+                Title = "Remove wallpaper from the library? Files and customization data will be retained for recovery.",
                 Content = new LibraryAboutView() { DataContext = new LibraryAboutViewModel(obj) },
                 PrimaryButtonText = i18n.GetString("TextYes"),
                 SecondaryButtonText = i18n.GetString("TextNo"),

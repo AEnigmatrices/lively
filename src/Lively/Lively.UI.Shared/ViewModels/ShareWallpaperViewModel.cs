@@ -37,6 +37,9 @@ namespace Lively.UI.Shared.ViewModels
         [ObservableProperty]
         private LibraryModel model;
 
+        [ObservableProperty]
+        private string exportStatus;
+
         private bool canExportFile = true;
         private RelayCommand _exportFileCommand;
         public RelayCommand ExportFileCommand =>
@@ -59,17 +62,20 @@ namespace Lively.UI.Shared.ViewModels
                 canExportFile = false;
                 ExportFileCommand.NotifyCanExecuteChanged();
 
-                var suggestdFileName = Model.Title;
-                var file = await fileService.PickSaveFileAsync(suggestdFileName, [("Compressed archive", [".zip"])]);
+                ExportStatus = string.Empty;
+                // FileSavePicker can pre-create a target. The native picker
+                // returns a path; export itself exclusively publishes a new file.
+                var file = FileDialogNative.PickSaveFile("Compressed archive\0*.zip\0\0", Model.Title, "zip");
                 if (file != null)
                 {
                     await libraryVm.WallpaperExport(Model, file);
+                    ExportStatus = "Export completed.";
                     FileUtil.OpenFolder(file);
                 }
             }
-            catch (Exception)
+            catch (Exception ex)
             {
-                //TODO
+                ExportStatus = "Export failed. Choose a new ZIP filename outside the source folder. " + ex.Message;
             }
             finally
             {

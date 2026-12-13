@@ -69,6 +69,8 @@
                     </Button>
                 </StackPanel>
             </Grid>
+            <TextBlock Text="Export creates a new ZIP; existing files are not replaced." TextWrapping="Wrap" Margin="4,8,4,0" />
+            <TextBlock Text="{Binding ExportStatus}" TextWrapping="Wrap" Margin="4,4,4,0" />
         </StackPanel>
     </Grid>
 </Page>
