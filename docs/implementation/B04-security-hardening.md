@@ -1,6 +1,6 @@
 # B4 — Security hardening
 
-Status: B3 source/contract completed; B4.1/B4.2 verified, B4.3 staged import and shared metadata verified, startup storage follow-up pending CI.
+Status: B3 source/contract completed; B4.1/B4.2 verified, B4.3 staged import and shared metadata verified, startup storage follow-up production build passed, test-project compilation correction pending CI.
 
 ## Work packages (proposed engineering sequence)
 
@@ -65,3 +65,7 @@ Sixteen new contract cases (159 expected) exercise ordinary nested extraction, r
 ## B4.3 — Startup storage containment
 
 Preflight known fixed fork data/cache directories and settings/layout/default property file leaves before creating directories; reject reparse points or directory/file conflicts. Core invokes the guard after acquiring the instance lease and before explicit logging and service composition. AppInitializer rechecks default library and fixed layout. Unsupported configured root fails rather than silently rewriting settings or relocating data. Core settings RPC checks requested root before other mutations and disables move-existing flag. UI folder relocation controls and copy/delete implementation removed, public refresh only accepts default root. Core single-wallpaper and bulk media creation paths validate root and managed directory before creation (exclusive ownership and remaining cleanup not yet solved). Legacy version-based customization deletion and application-rule/settings resets removed. Automatic startup cache deletion suspended, retaining files until safe owned cleanup is implemented. Automatic wallpaper/theme bundle extraction suspended pending verified input and staged install policy; no bundle version advancement. Local media property defaults copied only if missing, existing files preserved; not a complete verified asset supply chain. Seven new synthetic tests (200 expected) cover fresh layout, existing data/cache preservation, directory collision, symbolic links in library/settings/defaults and non-overwriting default copy. No actual startup/desktop execution. Known-file/ancestor checks are not atomic, cannot exclude hard links, do not cover all dynamic descendants, logger initialization/rotation and other service writes remain to review. Existing invalid custom library may require manual correction or later non-destructive migration. Caches may grow while cleanup suspended; bundled content unavailable until verified. No package release.
+
+## Startup storage initial CI failure and correction
+
+[Run 49058326594](https://github.com/AEnigmatrices/lively/actions/runs/49058326594), commit 4ac18a6bdb5f375453d5d029c733e2bfe5de7d42, job 150903713162: production inventory, restore and compile succeeded; contract project failed compilation with CS1061 at StartupStoragePolicyTests.cs (68,44). DirectoryInfo has no GetFileSystemEntries method. Use Directory.GetFileSystemEntries(outside.FullName).Length instead, retaining the assertion that the redirected destination stays empty. No production source, assertion semantics or test-count gate changed. Tests did not execute. Last verified checkpoint 193/193; replacement CI expected 200 tests.

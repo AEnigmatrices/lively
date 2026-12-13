@@ -65,7 +65,7 @@ public sealed class StartupStoragePolicyTests
             try
             {
                 Assert.ThrowsExactly<InvalidDataException>(() => StartupStoragePolicy.PrepareStorage(data, temp));
-                Assert.AreEqual(0, outside.GetFileSystemEntries().Length);
+                Assert.AreEqual(0, Directory.GetFileSystemEntries(outside.FullName).Length);
                 Assert.IsFalse(Directory.Exists(temp));
             }
             finally { Directory.Delete(link); }
