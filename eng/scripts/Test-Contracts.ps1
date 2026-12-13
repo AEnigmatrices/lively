@@ -15,6 +15,38 @@ function Invoke-TestCommand([string[]]$Arguments, [string]$LogName) {
 
 Push-Location $root
 try {
+    # B5.3: record package and resource outputs before identity/contract assertions.
+    $uiInventory = Get-Content -Raw -LiteralPath (Join-Path $LogDirectory 'resolved-inventory.json') | ConvertFrom-Json
+    $uiRecords = @($uiInventory.projects | Where-Object { $_.project -ceq 'Lively.UI.WinUI' })
+    if ($uiRecords.Count -ne 1) { throw 'Missing or duplicate WinUI inventory.' }
+    $ui = $uiRecords[0]
+    $sdkGraphs = @(foreach ($target in $ui.targets) {
+        $sdkPackages = @($target.packages | ForEach-Object { $_.package } | Where-Object { $_ -match '^Microsoft[.]WindowsAppSDK(?:[.]|/)' } | Sort-Object)
+        [ordered]@{ target=$target.target; packages=$sdkPackages }
+    })
+    $uiOutput = Join-Path $root 'src/Lively/Lively.UI.WinUI/bin/x64/Release/net11.0-windows10.0.22621.0'
+    if (-not (Test-Path -LiteralPath $uiOutput -PathType Container)) { throw 'WinUI compilation output missing.' }
+    $priFiles = @(Get-ChildItem -LiteralPath $uiOutput -Filter '*.pri' -File -Recurse | Sort-Object FullName | ForEach-Object {
+        [ordered]@{ path=[IO.Path]::GetRelativePath($uiOutput, $_.FullName).Replace('\','/'); bytes=$_.Length; sha256=(Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant() }
+    })
+    $priWarnings = @(Get-Content -LiteralPath (Join-Path $LogDirectory 'build.txt') | Where-Object { $_ -match 'PRI263' })
+    $sdkReport = [ordered]@{
+        candidate='2.7.2'; targetFramework=$ui.properties.TargetFramework
+        selfContained=$ui.properties.SelfContained; windowsAppSDKSelfContained=$ui.properties.WindowsAppSDKSelfContained
+        graphs=$sdkGraphs; priFiles=$priFiles; pri263Count=$priWarnings.Count; pri263Warnings=$priWarnings
+        runtimeResourceLoadingVerified=$false; releaseApproved=$false
+    }
+    $sdkReport | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath (Join-Path $LogDirectory 'winui-sdk-resource-evidence.json') -Encoding utf8
+    if ($sdkGraphs.Count -ne 4) { throw 'Expected four WinUI restore target graphs.' }
+    foreach ($graph in $sdkGraphs) {
+        foreach ($required in @('Microsoft.WindowsAppSDK/2.7.2','Microsoft.WindowsAppSDK.Base/2.7.2','Microsoft.WindowsAppSDK.Runtime/2.7.2')) {
+            if ($required -cnotin $graph.packages) { throw "Missing required App SDK package $required in $($graph.target)." }
+        }
+        if (@($graph.packages | Where-Object { $_ -match '^Microsoft[.]WindowsAppSDK/1[.]' }).Count -ne 0) {
+            throw "Historical Windows App SDK umbrella remains in $($graph.target)."
+        }
+    }
+    Write-Host "WinUI App SDK candidate graph verified; $($priFiles.Count) PRI files; $($priWarnings.Count) PRI263 warning lines. Resource loading not verified."
     & (Join-Path $PSScriptRoot 'Test-ExecutableIdentity.ps1') -LogDirectory $LogDirectory
     # Verify all three migrated libraries and preserve the legacy consumer target.
     $libraryInventory = Get-Content -Raw -LiteralPath (Join-Path $LogDirectory 'resolved-inventory.json') | ConvertFrom-Json
