@@ -8,13 +8,13 @@ An independent engineering fork of [Lively Wallpaper](https://github.com/lively-
 
 - Preserve Lively's wallpaper compatibility, separate Core and UI, WPF Core, WinUI 3 frontend and independent rendering players.
 - Keep application implementation in C#; retain existing native rendering engines such as mpv and WebView2.
-- Target Windows 11 x64, supported modern .NET (currently proposed .NET 11) and unpackaged desktop deployment.
+- Target Windows 11 x64, supported modern .NET 11 and unpackaged desktop deployment.
 - Build, test and package remotely through GitHub Actions; no local development environment is required of the owner.
 - Prioritize independent identity, local-first operation, secure content handling and reliable process management.
 
 ## Development
 
-The working branch is `core-separation`. Stage A static investigation is complete; Stage B is in progress; engineering foundation, compatibility characterization and source/contract identity isolation are complete. Security hardening has started. The [B3 checkpoint](https://github.com/AEnigmatrices/lively/actions/runs/48989831795) passed 143 tests and 19 consolidated checks. The original Release x64 solution has successfully restored and compiled in [CI](https://github.com/AEnigmatrices/lively/actions/runs/48960467260), with all 17 projects represented in the build log. The initial [compatibility suite](https://github.com/AEnigmatrices/lively/actions/runs/48973197831) also passes all 81 tests. Security warnings and release gates remain open. No performance or compatibility claims about the fork have been verified.
+The working branch is `core-separation`. Stage A is complete; Stage B is in progress. B1–B5 source/build/contract milestones are complete (5/12). The [B5 checkpoint](https://github.com/AEnigmatrices/lively/actions/runs/49079709587) compiled all 17 production projects, verified seven existing modern .NET 11 project targets and Windows App SDK 2.7.2, passed 247 contract tests and retained all release blocks. Six legacy executables remain to migrate. Desktop runtime compatibility, payload/installer acceptance and performance have not been verified.
 
 See [documentation](docs/README.md), [status](docs/STATUS.md), [roadmap](docs/ROADMAP.md), [agent instructions](AGENTS.md) and [handover](docs/HANDOVER.md).
 

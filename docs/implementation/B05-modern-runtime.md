@@ -1,6 +1,6 @@
 # B5 — Existing modern projects
 
-Status: B5.1, B5.2 and B5.3a/b1 independently verified; B5.3b2 focused native attribution CI pending. Historical evidence: B4.6 commit 9502a42db98d37c1865be72b150458df89a977be, run 49072016699, artifact 16657753795. See [B4 closure](B04-security-hardening.md).
+Status: Complete — source/build/contract checkpoint independently verified; runtime/distribution acceptance remains open. Historical evidence: B4.6 commit 9502a42db98d37c1865be72b150458df89a977be, run 49072016699, artifact 16657753795. See [B4 closure](B04-security-hardening.md).
 
 ## Supported runtime review (2026-12-13)
 
@@ -105,3 +105,23 @@ B5.3b1 verified at ea77174e5d8f544c50a2e7831477bb20ec267734, [run 49078991098](h
 ## B5.3b2 — Workloads native attribution
 
 B5.3b2: read-only focused Workloads binary attribution. In verified output, Microsoft.Windows.Workloads.dll (452,416 bytes, x64), Microsoft.Windows.Workloads.Resources.dll (198,432 bytes, x64), Microsoft.Windows.Workloads.Resources_ec.dll (181,568 bytes, machine 0xaa64, no CLR, SHA-256 ab892ec9e3742b9b41ac4b052abdc6b2d79a17323b9e202ac829b72a6dcedb10) coexist at WinUI output root. The last remains blocked. Inspect PE sections, entrypoint and import/export directory sizes without loading files; compare name/size/SHA-256 against direct entries in restored WinUI NuGet archives using project.assets.json package metadata, recording package-relative paths, target membership, and existing selected archive integrity evidence where available. Bound file candidates and archive entry count; do not extract or execute. Exact byte matches are attribution, not proof of runtime dependency/copy selection, signatures, or permission to redistribute. No match is explicitly inconclusive (e.g. nested package payload), not an approval. All production code/settings and B3/B4 gates unchanged; do not remove or relabel the ARM64 binary. A separate CI diagnostic is required before B5 closure; B11 must verify dependency closure and an explicit payload allowlist. No installer or desktop launch.
+
+## B5.3b2 / B5.4 final closure
+
+B5.3b2/B5.4 final verified source/build checkpoint: ed4f4ef6778507b1f5aa2d4049fdbbcebe648862, [run 49079709587](https://github.com/AEnigmatrices/lively/actions/runs/49079709587), job 150971708140, artifact 16661778357 (1,978,882 bytes; SHA-256 `89f5486a63cc93822a37fdd75b6ed7f452774fbc6c48d994c922dc877529cba9`). Independently downloaded ZIP and recomputed digest and all ten B4 evidence fingerprints; inspected 247 individual TRX outcomes (all Passed), all eleven B4 and seven native checks, 30 package archives with all 90 recorded consistency comparisons true. Selected SDK 11.0.101, MSBuild 18.12.4; runner includes 11.0.1 Core and Desktop runtime patches; actual four modern executable and contract runner runtimeconfigs require framework-dependent .NET 11 (11.0.0 minimum). All three migrated library projects/four DLL targets verified, net472 retained for legacy consumers. 17 production projects, 164 production/48 contract package-version pairs, no observed advisory/audit/resolution warnings. All eleven Windows App SDK packages resolve to 2.7.2 in four graphs; five nonempty PRI files, zero PRI263 warnings. Independently reconciled all 1,216 PE records (456 x64 review, 416 neutral IL review, 342 alternate exclusions, two blocked); all unapproved. Workloads attribution inspected one archive (163 entries, eight candidates). Both x64 Workloads DLLs match unique entries under Microsoft.WindowsAppSDK.AI/2.7.2 `runtimes-framework/win-x64/native/`; the ARM64 Resources_ec DLL has two identical matches under that same x64 directory and `runtimes-framework/win-arm64ec/native/`. Archive SHA-256 `84ebdfff8bc32873fd0227bc2b50b6e8d869b0cf96773d5027fd67faf0952acc`; ARM64 DLL SHA-256 `ab892ec9e3742b9b41ac4b052abdc6b2d79a17323b9e202ac829b72a6dcedb10`. This establishes byte attribution to the x64 package payload, not runtime necessity or redistribution approval. Retain binary untouched and blocked pending B11. VLC architecture remains B6. B5 source/build/contract checkpoint complete (5/12). ADR-002 adopted for managed runtime migration, not release approval. Interactive resource lookup/language switching, runtime process behavior, verified prerequisites, binary provenance/licensing, actual x64 payload closure, publishing/installer and desktop acceptance remain open. No application or installer launched.
+
+Additional B5 artifact entry SHA-256 values independently recomputed (not part of the original ten B4 embedded fingerprints):
+
+| Entry | SHA-256 |
+| --- | --- |
+| resolved-inventory.json | `50aafe20e645a8d44956cfc96b059f6cbaa038a9ea1a1b13ce8feb04833c939d` |
+| modern-library-targets.json | `3e51701a419b2134d0c83607ec172ff279fef489e54889e29e56633fc86f8e12` |
+| contract-runtime.json | `3bdb7bb1fca4975b710c8d1bbd6b88d891faa5e67fc508027aed7b9bc6563708` |
+| runtime-core.json | `0ca6502087e7f0a2cd9f2030b32e031a3c24e27556103d21d77c7eb772cd8ee6` |
+| runtime-ui.json | `0ca6502087e7f0a2cd9f2030b32e031a3c24e27556103d21d77c7eb772cd8ee6` |
+| runtime-commandline.json | `b4093b6787fa30010c6613f838235fba7479da62f8dc96230238d26510f4492f` |
+| runtime-consoleDemo.json | `3bdb7bb1fca4975b710c8d1bbd6b88d891faa5e67fc508027aed7b9bc6563708` |
+| winui-sdk-resource-evidence.json | `b0fd5219cfdb1dee05af5ae4acb3dd6e72cc8e0d7fe82d20961e1326acaf22c9` |
+| winui-workloads-attribution.json | `b17b837a98504dcc58b3a93e2cf71273a410a6350589a9646d75f1b33c085bc5` |
+
+Proceed to [B6](B06-legacy-executables.md).

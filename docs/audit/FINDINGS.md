@@ -268,3 +268,7 @@
 | F262 | A15 | Risk-based coverage policy | B2/B11 | Recorded |
 | F263 | A15 | Interactive desktop acceptance required | B2/B11 | Recorded |
 | F264 | A15 | Diagnostic export can reduce troubleshooting | B2/B11 | Recorded |
+
+## B5 superseding evidence (2026-12-13)
+
+See [B5 closure](../implementation/B05-modern-runtime.md): F022 stale ControlPanel project path corrected; F049/F058 Windows App SDK 2.7.2 and default resources verified at compilation, with no PRI263 warnings. Interactive resources remain B11. F059/F060 ongoing security/native review: Workloads ARM64 companion attributed to the x64 package payload, still blocked pending actual dependency closure and distribution review. F020, F023, F025–F046 and shared/package convergence remain applicable where not explicitly resolved. Historical records above remain unchanged.

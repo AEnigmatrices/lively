@@ -5,7 +5,7 @@ Accepted entries reflect explicit owner constraints; adopted entries are evidenc
 | ADR | Topic | Status |
 | --- | --- | --- |
 | [ADR-001](ADR-001.md) | Application language | Accepted |
-| [ADR-002](ADR-002.md) | Managed runtime | Proposed |
+| [ADR-002](ADR-002.md) | Managed runtime | Adopted for migration |
 | [ADR-003](ADR-003.md) | Process separation | Accepted direction |
 | [ADR-004](ADR-004.md) | UI frameworks | Accepted |
 | [ADR-005](ADR-005.md) | Platform scope | Working scope |
