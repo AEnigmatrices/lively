@@ -321,3 +321,5 @@ B8.2e superseding evidence for F116/F133/F134: CefSharp immediate retained-handl
 B8.2f superseding evidence for F116/F133/F134: mpv retained-handle shutdown integration and bounded quit-pipe contracts verified at source/build/contract scope at 97bddcc, run 49112249021 (286 contracts). Standalone VLC candidate follows; actual renderer shutdown, ordinary IPC and Core lifecycle remain open.
 
 B8.2g superseding evidence for F116/F133/F134: standalone VLC retained-handle shutdown integration compiled and all 286 contracts passed at 20a07fe, run 49116096290. ExtPrograms candidate follows; Core asynchronous removal, lifecycle consolidation and native acceptance remain open.
+
+B8.2h superseding evidence for F116/F133/F134: all seven process-backed shutdown migrations compiled and 286 contracts passed at a98e286, run 49117924412. B8.2i candidate addresses shared launch/cleanup boundary; Core async removal and actual native acceptance remain open.

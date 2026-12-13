@@ -1,8 +1,21 @@
 using System;
 using System.Diagnostics;
+using System.Threading;
 
 namespace Lively.Core.Watchdog
 {
+    // Reject a second ShowAsync on the same wallpaper without stopping its first launch.
+    internal sealed class WallpaperLaunchGuard
+    {
+        private int claimed;
+
+        internal void Claim()
+        {
+            if (Interlocked.Exchange(ref claimed, 1) != 0)
+                throw new InvalidOperationException("Wallpaper instance has already attempted startup.");
+        }
+    }
+
     internal static class WallpaperProcessLifetime
     {
         // No window/IPC readiness wait before transferring the actual handle.
@@ -19,6 +32,7 @@ namespace Lively.Core.Watchdog
             if (!child.Start())
                 throw new InvalidOperationException("Wallpaper process did not start.");
 
+            bool captureAttempted = false;
             try
             {
                 if (!watchdog.Add(child))
@@ -26,10 +40,21 @@ namespace Lively.Core.Watchdog
 
                 // Optional retained shutdown handle is captured before readiness.
                 // If capture fails, the existing registration/cleanup failure path applies.
+                captureAttempted = true;
                 capture?.Invoke(child);
             }
             catch (Exception registrationFailure)
             {
+                // If registration rejected the child before capture, retain its actual
+                // handle for the caller's retry path before attempting immediate cleanup.
+                // A capture failure must not prevent the original cleanup attempt.
+                Exception captureFailure = null;
+                if (!captureAttempted && capture != null)
+                {
+                    try { capture(child); }
+                    catch (Exception error) { captureFailure = error; }
+                }
+
                 try
                 {
                     if (!child.HasExited)
@@ -41,10 +66,33 @@ namespace Lively.Core.Watchdog
                 }
                 catch (Exception cleanupFailure)
                 {
+                    if (captureFailure != null)
+                        throw new AggregateException("Wallpaper registration, capture and cleanup failed.",
+                            registrationFailure, captureFailure, cleanupFailure);
                     throw new AggregateException("Wallpaper registration and cleanup failed.",
                         registrationFailure, cleanupFailure);
                 }
+                if (captureFailure != null)
+                    throw new AggregateException("Wallpaper registration and capture failed.",
+                        registrationFailure, captureFailure);
                 throw;
+            }
+        }
+
+        // Caller serializes against Start and exit cleanup. Id reads association only;
+        // no process is reopened by PID. Associated children remain on the exit path.
+        internal static bool DisposeIfUnstarted(Process child, Action detachHandlers)
+        {
+            try
+            {
+                _ = child.Id;
+                return false;
+            }
+            catch (InvalidOperationException)
+            {
+                detachHandlers();
+                child.Dispose();
+                return true;
             }
         }
     }

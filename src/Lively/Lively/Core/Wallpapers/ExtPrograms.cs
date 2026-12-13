@@ -38,6 +38,7 @@ namespace Lively.Core.Wallpapers
         private readonly CancellationTokenSource ctsProcessWait = new CancellationTokenSource();
         private readonly Process process;
         private readonly object lifetimeGate = new();
+        private readonly WallpaperLaunchGuard launchGuard = new();
         private OwnedProcessShutdown shutdown;
         private Task<OwnedShutdownOutcome> shutdownTask;
         private bool starting;
@@ -102,7 +103,17 @@ namespace Lively.Core.Wallpapers
                 ctsProcessWait.Cancel();
                 owned = shutdown;
                 if (owned == null)
+                {
+                    // A never-launched Process cannot raise Exited. Release its resources
+                    // without dropping an associated live process or its watchdog entry.
+                    if (!starting && !exitCleanupClaimed &&
+                        WallpaperProcessLifetime.DisposeIfUnstarted(process, () =>
+                        {
+                            process.Exited -= Proc_Exited;
+                        }))
+                        exitCleanupClaimed = true;
                     return;
+                }
 
                 // Keep the synchronous IWallpaper contract for current Core removal paths.
                 // The worker does not depend on the dispatcher or the Exited callback.
@@ -185,6 +196,10 @@ namespace Lively.Core.Wallpapers
         {
             if (process is null)
                 return;
+
+            // A Process wrapper and its retained ownership are single-use.
+            // Reject duplicate launch before entering the failure/termination path.
+            launchGuard.Claim();
 
             try
             {
