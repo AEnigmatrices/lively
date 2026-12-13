@@ -7,7 +7,7 @@ $root = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
 $contract = Get-Content -Raw (Join-Path $root 'docs/architecture/installation-identity.json') | ConvertFrom-Json
 $projects = @(
     @{ key='core'; project='Lively'; directory='bin/x64/Release/net11.0-windows10.0.18362.0'; modern=$true; expectedTfm='net11.0'; desktop=$true },
-    @{ key='ui'; project='Lively.UI.WinUI'; directory='bin/x64/Release/net9.0-windows10.0.22621.0'; modern=$true },
+    @{ key='ui'; project='Lively.UI.WinUI'; directory='bin/x64/Release/net11.0-windows10.0.22621.0'; modern=$true; expectedTfm='net11.0' },
     @{ key='watchdog'; project='Lively.Utility.Watchdog'; directory='bin/x64/Release'; modern=$false },
     @{ key='screensaver'; project='Lively.Utility.Screensaver'; directory='bin/x64/Release'; modern=$false },
     @{ key='commandline'; project='Lively.Utility.Commandline'; directory='bin/x64/Release/net11.0'; modern=$true; expectedTfm='net11.0' },
