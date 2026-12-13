@@ -1,6 +1,6 @@
 # B5 — Existing modern projects
 
-Status: initial inventory complete; candidate SDK compatibility not yet tested. Historical evidence: B4.6 commit 9502a42db98d37c1865be72b150458df89a977be, run 49072016699, artifact 16657753795. See [B4 closure](B04-security-hardening.md).
+Status: initial inventory complete; B5.1 candidate SDK pin implemented, CI evidence pending. Historical evidence: B4.6 commit 9502a42db98d37c1865be72b150458df89a977be, run 49072016699, artifact 16657753795. See [B4 closure](B04-security-hardening.md).
 
 ## Supported runtime review (2026-12-13)
 
@@ -33,3 +33,7 @@ WinUI resolved Microsoft.WindowsAppSDK 1.7.250606001, BuildTools 10.0.26100.4948
 4. B5.4: consolidate target and resolved-package evidence, verify no unintended target regressions, keep all acquisition/identity/native distribution denials; document any remaining issues. B6/B7/B11 gates remain open.
 
 No installer compilation, application execution, publishing, public installable artifacts or release. Do not claim candidate compatibility before CI evidence. No new package approvals. No runtime or project target changes in this inventory checkpoint.
+
+## B5.1 candidate SDK trial
+
+Change only global.json SDK version from 9.0.321 to 11.0.101; exact selection and no prerelease preserved. Existing historical TFMs, packages, output paths, full Windows CI workflow and all B3/B4 gates unchanged. Candidate build must be verified before retargeting. Existing runner inventory contains .NET 9 and .NET 8 runtime for historical test/build dependencies. No new application execution or distribution.
