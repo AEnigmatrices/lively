@@ -290,3 +290,5 @@ B7.4b1 superseding evidence: WebView2 unused WPF wrapper removed and WindowsBase
 B7.4b2 first candidate failed the intended absence gate because WinUI still explicitly referenced System.Private.Uri [4.3.2]; no vulnerable resolution observed, no contract execution. Corrected missed declaration; gate retained. See [B7](../implementation/B07-shared-convergence.md) for exact evidence and pending verification.
 
 B7.4b2 superseding evidence: F054/F060 both historical security-pin identities absent in all verified restore graphs and full tests/security gates passed. Central production package management candidate preserves exact pre-refactor version expressions and requires graph fingerprint equality. See [B7](../implementation/B07-shared-convergence.md).
+
+B7.5a/b1 superseding evidence: central production package versions verified without changes to 27 restore graphs; all 18 original NuGet-generated locks verified, exact-byte transfer succeeded. B7.5b2 commits original blobs and requires locked restores; CI pending. See [B7](../implementation/B07-shared-convergence.md).

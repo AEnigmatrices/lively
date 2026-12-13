@@ -125,7 +125,8 @@ try {
     Write-Host 'Verified all 17 production projects and restore graphs use .NET 11; no transitional targets remain.'
     & (Join-Path $PSScriptRoot 'Test-InstallerIsolation.ps1') -LogDirectory $LogDirectory
     & (Join-Path $PSScriptRoot 'Test-StorePackagingGuard.ps1') -LogDirectory $LogDirectory
-    Invoke-TestCommand -Arguments @('restore', $project, '-p:RestorePackagesWithLockFile=true', '-p:NuGetAudit=true', '-p:NuGetAuditMode=all', '-p:NuGetAuditLevel=low') -LogName 'contract-restore.txt'
+    & (Join-Path $PSScriptRoot 'Test-NuGetLockInputs.ps1')
+    Invoke-TestCommand -Arguments @('restore', $project, '-p:RestorePackagesWithLockFile=true', '-p:RestoreLockedMode=true', '-p:NuGetAudit=true', '-p:NuGetAuditMode=all', '-p:NuGetAuditLevel=low') -LogName 'contract-restore.txt'
     & (Join-Path $PSScriptRoot 'Collect-DependencySecurity.ps1') -LogDirectory $LogDirectory -RequireCleanAdvisoryEvidence
     & (Join-Path $PSScriptRoot 'Test-CentralPackageConvergence.ps1') -LogDirectory $LogDirectory
     & (Join-Path $PSScriptRoot 'Collect-NuGetLocks.ps1') -LogDirectory $LogDirectory
@@ -367,6 +368,6 @@ try {
     Write-Host 'Verified CefSharp modern x64 player and subprocess payload, modern Common.Services byte match; subprocess runtime configuration retained for review; distribution denied.'
     & (Join-Path $PSScriptRoot 'Collect-WinUIWorkloadsAttribution.ps1') -LogDirectory $LogDirectory
     & (Join-Path $PSScriptRoot 'Test-B4Security.ps1') -LogDirectory $LogDirectory
-    & (Join-Path $PSScriptRoot 'Export-NuGetLockTransfer.ps1') -LogDirectory $LogDirectory
+    & (Join-Path $PSScriptRoot 'Test-NuGetLockInputs.ps1')
 }
 finally { Pop-Location }

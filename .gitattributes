@@ -1,0 +1,2 @@
+# Preserve exact NuGet-generated lock bytes across checkout settings.
+packages.lock.json -text

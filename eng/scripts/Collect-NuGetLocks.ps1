@@ -1,8 +1,9 @@
-# Capture NuGet-generated lock files only, never synthesize or publish binaries.
+# Capture verified tracked NuGet lock files after successful locked restores.
 [CmdletBinding()]
 param([Parameter(Mandatory)][string]$LogDirectory,[switch]$ProductionOnly)
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
+& (Join-Path $PSScriptRoot 'Test-NuGetLockInputs.ps1')
 $root = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
 $inventory = Get-Content -Raw -LiteralPath (Join-Path $LogDirectory 'resolved-inventory.json') | ConvertFrom-Json
 if ($inventory.projectCount -ne 17) { throw 'Unexpected production project count.' }
@@ -52,6 +53,8 @@ $name = if ($ProductionOnly) { 'production-lock-capture.json' } else { 'nuget-lo
 [ordered]@{
     schemaVersion=1; commit=(& git -C $root rev-parse HEAD | Select-Object -First 1)
     lockCount=$records.Count; locks=$records; generatedByNuGet=$true
-    lockedRestoreVerified=$false; releaseApproved=$false
+    trackedInputsVerified=$true; productionLockedRestoreVerified=$true
+    contractLockedRestoreVerified=(-not $ProductionOnly.IsPresent)
+    lockedRestoreVerified=(-not $ProductionOnly.IsPresent); releaseApproved=$false
 } | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath (Join-Path $LogDirectory $name) -Encoding utf8
-Write-Host "Captured $expected NuGet-generated lock files; locked restore not yet verified."
+Write-Host "Captured $expected byte-identical tracked NuGet lock files after locked restore."
