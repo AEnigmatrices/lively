@@ -7,7 +7,7 @@ Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "Lively", "Lively\Lively.csp
 EndProject
 Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "Lively.Common", "Lively.Common\Lively.Common.csproj", "{FCC8AE2F-3B96-4BC3-ADCA-7A785F4821C6}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Lively.Utility.Watchdog", "Lively.Utility.Watchdog\Lively.Utility.Watchdog.csproj", "{BF10DB31-D594-4619-B058-E7DA3D2898D9}"
+Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "Lively.Utility.Watchdog", "Lively.Utility.Watchdog\Lively.Utility.Watchdog.csproj", "{BF10DB31-D594-4619-B058-E7DA3D2898D9}"
 EndProject
 Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "Lively.Models", "Lively.Models\Lively.Models.csproj", "{1E3D9D5B-A1FD-4915-95F5-9A52D87FCDEC}"
 EndProject
