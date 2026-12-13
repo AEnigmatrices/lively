@@ -367,5 +367,6 @@ try {
     Write-Host 'Verified CefSharp modern x64 player and subprocess payload, modern Common.Services byte match; subprocess runtime configuration retained for review; distribution denied.'
     & (Join-Path $PSScriptRoot 'Collect-WinUIWorkloadsAttribution.ps1') -LogDirectory $LogDirectory
     & (Join-Path $PSScriptRoot 'Test-B4Security.ps1') -LogDirectory $LogDirectory
+    & (Join-Path $PSScriptRoot 'Export-NuGetLockTransfer.ps1') -LogDirectory $LogDirectory
 }
 finally { Pop-Location }

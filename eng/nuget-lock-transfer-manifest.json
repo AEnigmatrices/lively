@@ -1,0 +1,116 @@
+{
+  "schemaVersion": 1,
+  "sourceCommit": "daa3b3d04562bde605f734800b26e4fe6caf05a9",
+  "sourceRun": 49099029444,
+  "sourceArtifact": 16670390488,
+  "locks": [
+    {
+      "path": "src/Lively/Lively/packages.lock.json",
+      "sha256": "5e101e0008767a2cd935af44a5fcaf70f4b4e931ccec8ea2f31c9a470b3a2932",
+      "gitBlobSha1": "8d0bf464e67f80b591c3c076c1fa8bc91d7467f0",
+      "bytes": 10948
+    },
+    {
+      "path": "src/Lively/Lively.Common/packages.lock.json",
+      "sha256": "4e323bc26624f8d735dc7a01e0c50c392abfbca9335ef43df20cecc33fcd2f8f",
+      "gitBlobSha1": "254d176fc2f9b46c1e1ec717f33839e04f1855a9",
+      "bytes": 7036
+    },
+    {
+      "path": "src/Lively/Lively.Utility.Watchdog/packages.lock.json",
+      "sha256": "3d9d5f3c1299d4f2f3ab051dcc0453ca4aedddec4132875a49f244437b4c4b01",
+      "gitBlobSha1": "024c88e65a06003bd58a426f730a60c414bb8a17",
+      "bytes": 94
+    },
+    {
+      "path": "src/Lively/Lively.Models/packages.lock.json",
+      "sha256": "f2aaeb9c7f531c828180822bc9caba04e864d5e126960763460fdc0846532096",
+      "gitBlobSha1": "a3fa64ce2108bdc265054dda2337f94b195171b2",
+      "bytes": 569
+    },
+    {
+      "path": "src/Lively/Lively.Player.Wmf/packages.lock.json",
+      "sha256": "276c8cd070f2144c2d78be74b405892c63df184c49793f71e07c914c155a266a",
+      "gitBlobSha1": "306f0acf9fedafd4434c0d21c94bb52bb0811ad3",
+      "bytes": 5416
+    },
+    {
+      "path": "src/Lively/Lively.Grpc.Common/packages.lock.json",
+      "sha256": "5ecffbba867cbaded55076f44eabdcaffa6b9518a6b8a889650bc97280c7a221",
+      "gitBlobSha1": "b96d0d25b2ff3725e835172d94df7d5b32f80161",
+      "bytes": 805
+    },
+    {
+      "path": "src/Lively/Lively.Utility.ConsoleDemo/packages.lock.json",
+      "sha256": "7832c86ae7a465636eea4c7f880c0f0ae59d3a7f6d6c1a7c8a11eebd11193c42",
+      "gitBlobSha1": "b3a9db07a810832ccaaeaedb072b0deb4d0fea04",
+      "bytes": 9142
+    },
+    {
+      "path": "src/Lively/Lively.Grpc.Client/packages.lock.json",
+      "sha256": "1c3be874d9b15587404307c16da61091c981fb199f020f69ec44f950ececec72",
+      "gitBlobSha1": "358b27d3c4fe1a2ce5725d7f8998d9d22df15db5",
+      "bytes": 8849
+    },
+    {
+      "path": "src/Lively/Lively.UI.WinUI/packages.lock.json",
+      "sha256": "93b474297f22016285296eee3d12d3d61aef96f315d70706e89d66937eab58bb",
+      "gitBlobSha1": "7791999196be966fb4da0423913c75a216f77ddd",
+      "bytes": 36206
+    },
+    {
+      "path": "src/Lively/Lively.Utility.Commandline/packages.lock.json",
+      "sha256": "f170d8771732d306723940194b61d9ddb4dd1e2adb90acc98e0772e9d9af9e72",
+      "gitBlobSha1": "e5f97152130c80a2172ab35f9992557b6d424cc5",
+      "bytes": 10608
+    },
+    {
+      "path": "src/Lively/Lively.Gallery.Client/packages.lock.json",
+      "sha256": "61e61bcef1359203a4288727479e11ceb69f4d41a60cb7bdf8e9ae839044719c",
+      "gitBlobSha1": "869e6ad07638b858b2be10046e851f8ca642f8bd",
+      "bytes": 7777
+    },
+    {
+      "path": "src/Lively/Lively.Common.Services/packages.lock.json",
+      "sha256": "12bfff8e74454c4d3175fc4f8cbe9b68b909b3368c70a6cc93c63c487eb191e5",
+      "gitBlobSha1": "15f3e418c463fc0a3294eb8365f12c8e3122b523",
+      "bytes": 10059
+    },
+    {
+      "path": "src/Lively/Lively.ML/packages.lock.json",
+      "sha256": "881396bcd8c16141458357070bb54e8d4c11ad6237298b01b01ad00870b419ff",
+      "gitBlobSha1": "d3540717b99503fc9bdbe376e50a28cf321f6108",
+      "bytes": 1512
+    },
+    {
+      "path": "src/Lively/Lively.Utility.Screensaver/packages.lock.json",
+      "sha256": "9dd486a1385793703c01ad1ffae39fcc1f1aca2730cfec973b3b1f3c8d45c70c",
+      "gitBlobSha1": "8270731130999bcfe7403d4ee7b8b18669dba054",
+      "bytes": 116
+    },
+    {
+      "path": "src/Lively/Lively.Player.CefSharp/packages.lock.json",
+      "sha256": "434ecd12807649bc04c85940f39edeb2b1c906c3fd88cde6b505a17685679f0c",
+      "gitBlobSha1": "6fc643484b10a178e0ae94ab13f1232d5efdbb97",
+      "bytes": 10145
+    },
+    {
+      "path": "src/Lively/Lively.Player.WebView2/packages.lock.json",
+      "sha256": "894bd576643f2acf50613fe1b812052663205da6c55118fddc0451d82031d375",
+      "gitBlobSha1": "78beacfc7119a782bea0be284d87e5414b8ea156",
+      "bytes": 8851
+    },
+    {
+      "path": "src/Lively/Lively.Player.Vlc/packages.lock.json",
+      "sha256": "e2410656d315a3700bf9a80137575019cf8bd9bb251658418a6e6a9862f97aca",
+      "gitBlobSha1": "7e133b968c69653197ff57d99da41f06fca90478",
+      "bytes": 6215
+    },
+    {
+      "path": "tests/Lively.Tests.Contracts/packages.lock.json",
+      "sha256": "5fb865961d317013b707ea7e32ec8cd1cf1e6f6a7ff025574661ccf13e13214d",
+      "gitBlobSha1": "5ceabffd248ae8dcb62f1c27b4350ddce37b0488",
+      "bytes": 14532
+    }
+  ]
+}
