@@ -139,6 +139,17 @@ try {
         }
         Write-Host "Verified $($utility.project) x64 apphost and managed assembly; distribution denied."
     }
+    $wmfFiles = @($utilityNative.files | Where-Object { $_.project -ceq 'Lively.Player.Wmf' })
+    foreach ($required in @('AEnigmatrices.Lively.Player.Wmf.exe','AEnigmatrices.Lively.Player.Wmf.dll')) {
+        $entry = @($wmfFiles | Where-Object { $_.path -ceq $required })
+        if ($entry.Count -ne 1 -or $entry[0].machine -cne '0x8664' -or $entry[0].architectureDisposition -cne 'x64-header-review-required' -or $entry[0].distributionApproved -ne $false) {
+            throw "Unexpected WMF executable or managed assembly architecture: $required."
+        }
+    }
+    $wmfRootBlocked = @($wmfFiles | Where-Object { $_.path -notmatch '/' -and $_.architectureDisposition -match '^(block-|exclude-)' })
+    $wmfProjection = @($wmfFiles | Where-Object { [IO.Path]::GetFileName($_.path) -in @('Microsoft.Windows.SDK.NET.dll','WinRT.Runtime.dll') })
+    if ($wmfRootBlocked.Count -ne 0 -or $wmfProjection.Count -ne 0) { throw 'Unexpected WMF root architecture or implicit Windows SDK projection.' }
+    Write-Host 'Verified WMF x64 apphost and managed assembly, no root blocked architecture or implicit WinRT projections; distribution denied.'
     & (Join-Path $PSScriptRoot 'Collect-WinUIWorkloadsAttribution.ps1') -LogDirectory $LogDirectory
     & (Join-Path $PSScriptRoot 'Test-B4Security.ps1') -LogDirectory $LogDirectory
 }
