@@ -311,3 +311,5 @@ B8.1e superseding evidence for F115: all four managed startup migrations and the
 B8.2a superseding evidence for F116/F133/F134: retained-handle shutdown foundation verified at c6ab869, run 49108963554 (279 contracts); LibVLC candidate integrates first graceful path. Other players, Core async removal and actual runtime remain open.
 
 B8.2b superseding evidence for F116/F133/F134: LibVLC retained-handle shutdown and bounded close-delivery primitive verified at source/build/contract scope at 36060ea, run 49109689932 (283 contracts). WebView2 candidate follows; native renderer behavior and Core async removal remain open.
+
+B8.2c superseding evidence for F116/F133/F134: WebView2 retained-handle shutdown integration compiled and 283 contracts passed at 64cbe20, run 49110324762. WMF candidate follows; renderer shutdown and Core async removal remain open.
