@@ -92,9 +92,12 @@ namespace Lively.RPC
             bool isSuccess = false;
             IWallpaper wallpaper = null;
             WallpaperErrorResponse error = null;
-            string wallpaperDirectory = Path.Combine(userSettings.Settings.WallpaperDir, Constants.CommonPartialPaths.WallpaperInstallTempDir, Path.GetRandomFileName());
+            string wallpaperDirectory = null;
             try
             {
+                var root = StartupStoragePolicy.RequireDefaultLibrary(userSettings.Settings.WallpaperDir);
+                wallpaperDirectory = WallpaperMetadataPolicy.RequireManagedEntry(Path.Combine(root,
+                    Constants.CommonPartialPaths.WallpaperInstallTempDir, Path.GetRandomFileName()));
                 runner.SetBusyUI(true);
                 _ = wallpaperLibraryFactory.CreateWallpaperPackage(request.FilePath, wallpaperDirectory, (WallpaperType)request.Category);
                 var model = wallpaperLibraryFactory.CreateFromDirectory(WallpaperMetadataPolicy.RequireManagedEntry(wallpaperDirectory));

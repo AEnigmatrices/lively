@@ -1,7 +1,7 @@
 ﻿using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Lively.Common;
-using Lively.Common.Helpers.Files;
+using Lively.Common.Helpers.Archive;
 using Lively.Common.Services;
 using Lively.Grpc.Client;
 using Lively.Models;
@@ -53,7 +53,6 @@ namespace Lively.UI.Shared.ViewModels
             GlobalWallpaperVolume = userSettings.Settings.AudioVolumeGlobal;
             IsAudioOnlyOnDesktop = userSettings.Settings.AudioOnlyOnDesktop;
             IsReducedMotion = userSettings.Settings.UIMode != LivelyGUIState.normal;
-            MoveExistingWallpaperNewDir = userSettings.Settings.WallpaperDirMoveExistingWallpaperNewDir;
             SelectedDisplayAudioOutputIndex = (int)userSettings.Settings.DisplayAudioOutput;
             UpdateAudioOutputScreens();
 
@@ -209,120 +208,20 @@ namespace Lively.UI.Shared.ViewModels
         [ObservableProperty]
         private string wallpaperDirectory;
 
-        private bool _moveExistingWallpaperNewDir;
-        public bool MoveExistingWallpaperNewDir
-        {
-            get => _moveExistingWallpaperNewDir;
-            set
-            {
-                if (userSettings.Settings.WallpaperDirMoveExistingWallpaperNewDir != value)
-                {
-                    userSettings.Settings.WallpaperDirMoveExistingWallpaperNewDir = value;
-                    UpdateSettingsConfigFile();
-                }
-                SetProperty(ref _moveExistingWallpaperNewDir, value);
-            }
-        }
-
-        [ObservableProperty]
-        private bool wallpaperDirectoryChangeOngoing;
-
         [RelayCommand]
         private async Task OpenWallpaperDirectory()
         {
             await fileService.OpenFolderAsync(userSettings.Settings.WallpaperDir);
         }
 
-        [RelayCommand(CanExecute = nameof(CanExecuteDirectoryChange))]
-        private async Task WallpaperDirectoryChange()
+        // Keep the public entry point for existing callers, but no copy,
+        // relocation, or deletion is supported by the initial fork.
+        public Task WallpaperDirectoryChange(string newDir)
         {
-            var folder = await fileService.PickFolderAsync(["*"]);
-            if (folder is null)
-                return;
-
-            await WallpaperDirectoryChange(folder);
-        }
-
-        private bool CanExecuteDirectoryChange() => !WallpaperDirectoryChangeOngoing;
-
-        public async Task WallpaperDirectoryChange(string newDir)
-        {
-            bool isDestEmptyDir = false;
-            if (string.Equals(newDir, userSettings.Settings.WallpaperDir, StringComparison.OrdinalIgnoreCase))
-            {
-                // Refresh request.
-                libraryVm.UpdateWallpaperDirectory(userSettings.Settings.WallpaperDir);
-                return;
-            }
-
-            try
-            {
-                var parentDir = Directory.GetParent(newDir).ToString();
-                if (parentDir != null)
-                {
-                    if (Directory.Exists(Path.Combine(parentDir, Constants.CommonPartialPaths.WallpaperInstallDir)) &&
-                        Directory.Exists(Path.Combine(parentDir, Constants.CommonPartialPaths.WallpaperSettingsDir)))
-                    {
-                        //User selected wrong directory, lively needs the SaveData folder also(root).
-                        newDir = parentDir;
-                    }
-                }
-
-                WallpaperDirectoryChangeOngoing = true;
-                WallpaperDirectoryChangeCommand.NotifyCanExecuteChanged();
-                //create destination directory's if not exist.
-                Directory.CreateDirectory(Path.Combine(newDir, Constants.CommonPartialPaths.WallpaperInstallDir));
-                Directory.CreateDirectory(Path.Combine(newDir, Constants.CommonPartialPaths.WallpaperInstallTempDir));
-                Directory.CreateDirectory(Path.Combine(newDir, Constants.CommonPartialPaths.WallpaperSettingsDir));
-
-                if (userSettings.Settings.WallpaperDirMoveExistingWallpaperNewDir)
-                {
-                    await Task.Run(() =>
-                    {
-                        FileUtil.DirectoryCopy(Path.Combine(WallpaperDirectory, Constants.CommonPartialPaths.WallpaperInstallDir),
-                            Path.Combine(newDir, Constants.CommonPartialPaths.WallpaperInstallDir), true);
-                        FileUtil.DirectoryCopy(Path.Combine(WallpaperDirectory, Constants.CommonPartialPaths.WallpaperInstallTempDir),
-                            Path.Combine(newDir, Constants.CommonPartialPaths.WallpaperInstallTempDir), true);
-                        FileUtil.DirectoryCopy(Path.Combine(WallpaperDirectory, Constants.CommonPartialPaths.WallpaperSettingsDir),
-                            Path.Combine(newDir, Constants.CommonPartialPaths.WallpaperSettingsDir), true);
-                    });
-                }
-                else
-                {
-                    isDestEmptyDir = true;
-                }
-            }
-            catch (Exception)
-            {
-                //TODO: log
-                return;
-            }
-            finally
-            {
-                WallpaperDirectoryChangeOngoing = false;
-                WallpaperDirectoryChangeCommand.NotifyCanExecuteChanged();
-            }
-
-            //exit all running wp's immediately
-            await desktopCore.CloseAllWallpapers();
-
-            var previousDirectory = userSettings.Settings.WallpaperDir;
-            userSettings.Settings.WallpaperDir = newDir;
-            UpdateSettingsConfigFile();
-            WallpaperDirectory = userSettings.Settings.WallpaperDir;
-            libraryVm.UpdateWallpaperDirectory(newDir);
-
-            if (!isDestEmptyDir)
-            {
-                //not deleting the root folder, what if the user selects a folder that is not used by Lively alone!
-                var result1 = await FileUtil.TryDeleteDirectoryAsync(Path.Combine(previousDirectory, Constants.CommonPartialPaths.WallpaperInstallDir), 1000, 3000);
-                var result2 = await FileUtil.TryDeleteDirectoryAsync(Path.Combine(previousDirectory, Constants.CommonPartialPaths.WallpaperInstallTempDir), 0, 1000);
-                var result3 = await FileUtil.TryDeleteDirectoryAsync(Path.Combine(previousDirectory, Constants.CommonPartialPaths.WallpaperSettingsDir), 0, 1000);
-                if (!(result1 && result2 && result3))
-                {
-                    //TODO: Dialogue
-                }
-            }
+            var root = StartupStoragePolicy.RequireDefaultLibrary(newDir);
+            StartupStoragePolicy.RequireDefaultLibrary(userSettings.Settings.WallpaperDir);
+            libraryVm.UpdateWallpaperDirectory(root);
+            return Task.CompletedTask;
         }
 
         public void OnClose()

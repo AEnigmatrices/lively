@@ -3,6 +3,7 @@ using GrpcDotNetNamedPipes;
 using Lively.Commandline;
 using Lively.Common;
 using Lively.Common.Factories;
+using Lively.Common.Helpers.Archive;
 using Lively.Common.Helpers;
 using Lively.Common.Helpers.Pinvoke;
 using Lively.Common.Services;
@@ -116,6 +117,17 @@ namespace Lively
 
                 if (opts.ShowExclusive != null)
                     IsExclusiveScreensaverMode = opts.ShowExclusive == true && !PackageUtil.IsRunningAsPackaged;
+            }
+
+            try
+            {
+                StartupStoragePolicy.PrepareForkStorage();
+            }
+            catch (Exception e)
+            {
+                _ = MessageBox.Show($"Fork storage validation failed:\n{e.Message}", "Lively Wallpaper (personal fork)");
+                QuitApp();
+                return;
             }
 
             SetupUnhandledExceptionLogging();

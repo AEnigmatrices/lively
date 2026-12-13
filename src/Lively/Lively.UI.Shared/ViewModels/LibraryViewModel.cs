@@ -535,9 +535,9 @@ namespace Lively.UI.Shared.ViewModels
                             file = outPath;
                         }
 
-                        var wallpaperDirectory = Path.Combine(userSettings.Settings.WallpaperDir,
-                            Constants.CommonPartialPaths.WallpaperInstallTempDir,
-                            Path.GetRandomFileName());
+                        var root = StartupStoragePolicy.RequireDefaultLibrary(userSettings.Settings.WallpaperDir);
+                        var wallpaperDirectory = WallpaperMetadataPolicy.RequireManagedEntry(Path.Combine(root,
+                            Constants.CommonPartialPaths.WallpaperInstallTempDir, Path.GetRandomFileName()));
 
 
                         var metadata = await wallpaperLibraryFactory.CreateMediaWallpaperPackageAsync(file, wallpaperDirectory, true);

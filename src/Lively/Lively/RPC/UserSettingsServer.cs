@@ -1,6 +1,8 @@
 ﻿using Google.Protobuf.WellKnownTypes;
 using Grpc.Core;
 using Lively.Common.Services;
+using Lively.Common.Helpers.Archive;
+using System;
 using Lively.Core;
 using Lively.Core.Display;
 using Lively.Extensions;
@@ -85,6 +87,12 @@ namespace Lively.RPC
 
         public override Task<Empty> SetSettings(SettingsDataModel req, ServerCallContext context)
         {
+            string libraryRoot;
+            try { libraryRoot = StartupStoragePolicy.RequireDefaultLibrary(req.WallpaperDir); }
+            catch (Exception)
+            {
+                throw new RpcException(new Status(StatusCode.InvalidArgument, "Only the default fork library is supported."));
+            }
             bool restartRequired = (Models.Enums.AppTheme)req.ApplicationTheme != userSettings.Settings.ApplicationTheme;// || req.Language != userSettings.Settings.Language;
             if (req.Startup != userSettings.Settings.Startup)
             {
@@ -167,8 +175,8 @@ namespace Lively.RPC
             userSettings.Settings.MouseInputMovAlways = req.MouseInputMovAlways;
             userSettings.Settings.TileSize = req.TileSize;
             userSettings.Settings.UIMode = (LivelyGUIState)((int)req.LivelyGuiRendering);
-            userSettings.Settings.WallpaperDir = req.WallpaperDir;
-            userSettings.Settings.WallpaperDirMoveExistingWallpaperNewDir = req.WallpaperDirMoveExistingWallpaperNewDir;
+            userSettings.Settings.WallpaperDir = libraryRoot;
+            userSettings.Settings.WallpaperDirMoveExistingWallpaperNewDir = false;
             //userSettings.Settings.SysTrayIcon = req.SysTrayIcon;
             userSettings.Settings.WebDebugPort = req.WebDebugPort;
             userSettings.Settings.AutoDetectOnlineStreams = req.AutoDetectOnlineStreams;
