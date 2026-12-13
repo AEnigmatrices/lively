@@ -4,7 +4,7 @@
     <OutputType>WinExe</OutputType>
     <AssemblyName>AEnigmatrices.Lively.Core</AssemblyName>
     <RootNamespace>Lively</RootNamespace>
-    <TargetFramework>net9.0-windows10.0.18362.0</TargetFramework>
+    <TargetFramework>net11.0-windows10.0.18362.0</TargetFramework>
     <UseWPF>true</UseWPF>
     <StartupObject></StartupObject>
     <ApplicationIcon>appicon.ico</ApplicationIcon>

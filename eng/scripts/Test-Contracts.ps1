@@ -20,6 +20,17 @@ try {
     & (Join-Path $PSScriptRoot 'Test-StorePackagingGuard.ps1') -LogDirectory $LogDirectory
     Invoke-TestCommand -Arguments @('restore', $project, '-p:NuGetAudit=true', '-p:NuGetAuditMode=all', '-p:NuGetAuditLevel=low') -LogName 'contract-restore.txt'
     Invoke-TestCommand -Arguments @('build', $project, '--no-restore', '--configuration', 'Release') -LogName 'contract-build.txt'
+    $runtimeConfigPath = Join-Path $root 'tests/Lively.Tests.Contracts/bin/Release/net11.0/Lively.Tests.Contracts.runtimeconfig.json'
+    $runtimeConfig = Get-Content -Raw -LiteralPath $runtimeConfigPath | ConvertFrom-Json -AsHashtable
+    $runtimeOptions = $runtimeConfig['runtimeOptions']
+    if ($null -eq $runtimeOptions -or $runtimeOptions['tfm'] -cne 'net11.0' -or
+        $runtimeOptions.ContainsKey('includedFrameworks') -or $null -eq $runtimeOptions['framework'] -or
+        $runtimeOptions['framework']['name'] -cne 'Microsoft.NETCore.App' -or
+        $runtimeOptions['framework']['version'] -notmatch '^11[.]\d+[.]\d+$') {
+        throw 'Contract runner is not configured for framework-dependent .NET 11.'
+    }
+    $runtimeConfig | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath (Join-Path $LogDirectory 'contract-runtime.json') -Encoding utf8
+    Write-Host 'Verified contract runner net11.0 runtime configuration.'
     Invoke-TestCommand -Arguments @('run', '--project', $project, '--no-build', '--no-restore', '--configuration', 'Release', '--', '--minimum-expected-tests', '247', '--report-trx', '--results-directory', $results) -LogName 'contract-test.txt'
     $reports = @(Get-ChildItem -LiteralPath $results -Filter '*.trx' -File)
     if ($reports.Count -ne 1) { throw "Expected one TRX report; found $($reports.Count)." }

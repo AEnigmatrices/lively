@@ -6,7 +6,7 @@ $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
 $contract = Get-Content -Raw (Join-Path $root 'docs/architecture/installation-identity.json') | ConvertFrom-Json
 $projects = @(
-    @{ key='core'; project='Lively'; directory='bin/x64/Release/net9.0-windows10.0.18362.0'; modern=$true },
+    @{ key='core'; project='Lively'; directory='bin/x64/Release/net11.0-windows10.0.18362.0'; modern=$true; expectedTfm='net11.0'; desktop=$true },
     @{ key='ui'; project='Lively.UI.WinUI'; directory='bin/x64/Release/net9.0-windows10.0.22621.0'; modern=$true },
     @{ key='watchdog'; project='Lively.Utility.Watchdog'; directory='bin/x64/Release'; modern=$false },
     @{ key='screensaver'; project='Lively.Utility.Screensaver'; directory='bin/x64/Release'; modern=$false },
@@ -40,16 +40,32 @@ $evidence = foreach ($entry in $projects) {
         if ($null -eq $options -or $options['tfm'] -cne $entry.expectedTfm) {
             throw "Runtime configuration TFM mismatch: $name (expected $($entry.expectedTfm))."
         }
-        $framework = $options['framework']
-        if ($null -eq $framework -or $framework['name'] -cne 'Microsoft.NETCore.App' -or
-            $framework['version'] -notmatch '^11[.]\d+[.]\d+$' -or $options.ContainsKey('includedFrameworks')) {
-            throw "Expected framework-dependent .NET 11 runtime configuration: $name."
+        if ($entry.ContainsKey('desktop') -and $entry.desktop) {
+            $frameworks = @($options['frameworks'])
+            if ($frameworks.Count -ne 2 -or $options.ContainsKey('framework') -or
+                $options.ContainsKey('includedFrameworks')) {
+                throw "Expected two framework-dependent desktop runtime references: $name."
+            }
+            foreach ($frameworkName in @('Microsoft.NETCore.App', 'Microsoft.WindowsDesktop.App')) {
+                $matched = @($frameworks | Where-Object { $_['name'] -ceq $frameworkName })
+                if ($matched.Count -ne 1 -or $matched[0]['version'] -notmatch '^11[.]\d+[.]\d+$') {
+                    throw "Expected .NET 11 desktop runtime reference $frameworkName for $name."
+                }
+            }
+            $record['runtimeFrameworks'] = $frameworks
+        }
+        else {
+            $framework = $options['framework']
+            if ($null -eq $framework -or $framework['name'] -cne 'Microsoft.NETCore.App' -or
+                $framework['version'] -notmatch '^11[.]\d+[.]\d+$' -or $options.ContainsKey('includedFrameworks')) {
+                throw "Expected framework-dependent .NET 11 runtime configuration: $name."
+            }
+            $record['runtimeFramework'] = $framework['name']
+            $record['runtimeFrameworkVersion'] = $framework['version']
         }
         $record['runtimeTfm'] = $options['tfm']
-        $record['runtimeFramework'] = $framework['name']
-        $record['runtimeFrameworkVersion'] = $framework['version']
     }
     $record
     Write-Host "Verified executable identity: $name"
 }
-@($evidence) | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath (Join-Path $LogDirectory 'executable-identities.json') -Encoding utf8
+@($evidence) | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath (Join-Path $LogDirectory 'executable-identities.json') -Encoding utf8

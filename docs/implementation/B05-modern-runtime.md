@@ -1,6 +1,6 @@
 # B5 — Existing modern projects
 
-Status: B5.1 independently verified; B5.2a utility retargeting implemented, CI evidence pending. Historical evidence: B4.6 commit 9502a42db98d37c1865be72b150458df89a977be, run 49072016699, artifact 16657753795. See [B4 closure](B04-security-hardening.md).
+Status: B5.1 and B5.2a independently verified; B5.2b Core and contract runner retargeting implemented, CI pending. Historical evidence: B4.6 commit 9502a42db98d37c1865be72b150458df89a977be, run 49072016699, artifact 16657753795. See [B4 closure](B04-security-hardening.md).
 
 ## Supported runtime review (2026-12-13)
 
@@ -53,3 +53,11 @@ B5.2a: retarget Commandline and ConsoleDemo from net8.0 to net11.0 together (bot
 ## B5.2a syntax correction
 
 B5.2a initial run [49074746301](https://github.com/AEnigmatrices/lively/actions/runs/49074746301) at 4994fb6, job 150956045717, failed the early engineering PowerShell syntax gate in Test-ExecutableIdentity.ps1 (unterminated string at line 59, cascading parse errors). The automated edit treated the regex end-anchor followed by a quote as a JavaScript replacement-string suffix token and duplicated the original script tail. Repaired by literal slicing/concatenation, checked single report write and intact regex. Production restore/build and tests were skipped, not passed; no evidence of utility target incompatibility yet. No changes to project targets, security policy, runtime assertions or other gates. Replacement CI pending.
+
+## B5.2a final verified evidence
+
+B5.2a verified at c569cc26205a0bd1643c1b42c439452d11f20ba0, [run 49074986047](https://github.com/AEnigmatrices/lively/actions/runs/49074986047), job 150956805833, artifact 16659743097, 1,962,901 bytes, SHA-256 `17233d03aadfa79b1244b2ee67daf85e0527286299500b769bb2b212624f692e`. Independently matched ZIP digest, all ten embedded evidence fingerprints and 247 individual TRX Passed outcomes. Both CLI and ConsoleDemo actual output sets preserve names and confirm net11.0, framework-dependent Microsoft.NETCore.App 11.0.0 runtimeconfig minimum; this is not the installed patch version. 17 production projects, 173 production/97 contract pairs, zero observed advisories, 19 B3/15 acquisition/seven native/11 B4 checks, all 57 package consistency comparisons across 19 packages. Independently counted 1,234 PE records (448 x64 review, 444 neutral IL review, 340 alternate exclusion, two blocked); all denied distribution. No runtime execution of application; no release approval.
+
+## B5.2b — Core and contract runner (consumer-first)
+
+B5.2b: advance WPF Core and contract test executable to .NET 11 before their referenced libraries. Rationale: Core can consume existing Common.Services net9.0; the tests can consume existing Gallery net8.0. Consumer-first sequencing avoids incompatible project references when the library targets are changed later. Retain Core Windows target platform 10.0.18362.0 and CETCompat setting, all package versions, source logic and legacy targets. Update actual Core output identity path and require net11.0 framework-dependent runtimeconfig with Microsoft.NETCore.App and Microsoft.WindowsDesktop.App 11.x. Retarget the unchanged 247-case harness and explicitly verify its emitted runtimeconfig before running; record it in diagnostics. Preserve all existing B3/B4 gates; no application execution. Verify full CI and artifact before further retargeting. Next: WinUI consumer target separately, then Gallery/ML and modern Common.Services leg; coordinate supported WinUI SDK packages/resource fixes after target evidence.
