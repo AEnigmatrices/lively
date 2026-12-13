@@ -32,12 +32,18 @@ namespace Lively.Core.Wallpapers
 
         public string LivelyPropertyCopyPath => null;
 
-        public bool IsExited { get; private set; }
+        public bool IsExited => isExited;
 
         private static readonly NLog.Logger Logger = NLog.LogManager.GetCurrentClassLogger();
         private readonly CancellationTokenSource ctsProcessWait = new CancellationTokenSource();
-        private Task<IntPtr> processWaitTask;
         private readonly Process process;
+        private readonly object lifetimeGate = new();
+        private OwnedProcessShutdown shutdown;
+        private Task<OwnedShutdownOutcome> shutdownTask;
+        private bool starting;
+        private bool exitCleanupClaimed;
+        private volatile bool stopRequested;
+        private volatile bool isExited;
         public Process OwnedProcess => process;
         public IWatchdogService Watchdog { private get; set; }
         private static int globalCount;
@@ -83,18 +89,50 @@ namespace Lively.Core.Wallpapers
             uniqueId = globalCount++;
         }
 
-        public async void Close()
+        // Preserve the existing immediate-stop policy for external executables.
+        public void Close() => Terminate();
+
+        public void Terminate()
         {
-            if (IsExited)
-                return;
+            Task<OwnedShutdownOutcome> pending;
+            OwnedProcessShutdown owned;
+            lock (lifetimeGate)
+            {
+                stopRequested = true;
+                ctsProcessWait.Cancel();
+                owned = shutdown;
+                if (owned == null)
+                    return;
 
-            ctsProcessWait.TaskWaitCancel();
-            while(!processWaitTask.IsTaskWaitCompleted())
-                await Task.Delay(1);
+                // Keep the synchronous IWallpaper contract for current Core removal paths.
+                // The worker does not depend on the dispatcher or the Exited callback.
+                pending = shutdownTask = owned.StopAsync(
+                    0, OwnedProcessShutdown.ForceWaitMilliseconds);
+            }
 
-            //Not reliable, app may refuse to close(open dialogue window.. etc)
-            //Proc.CloseMainWindow();
-            Terminate();
+            try
+            {
+                var outcome = pending.GetAwaiter().GetResult();
+                Logger.Info($"Program{uniqueId}: Shutdown outcome: {outcome}");
+            }
+            catch (Exception error)
+            {
+                Logger.Error(error, "external program owned process shutdown failed.");
+                throw;
+            }
+            finally
+            {
+                lock (lifetimeGate)
+                {
+                    // A failure retains the handle for retry unless exit has independently been observed.
+                    if (ReferenceEquals(shutdown, owned) && ReferenceEquals(shutdownTask, pending)
+                        && (pending.IsCompletedSuccessfully || IsExited))
+                    {
+                        shutdown = null;
+                        owned.Dispose();
+                    }
+                }
+            }
         }
 
         public void Pause()
@@ -150,27 +188,59 @@ namespace Lively.Core.Wallpapers
 
             try
             {
-                process.Exited += Proc_Exited;
-                WallpaperProcessLifetime.Start(process, Watchdog);
-                Pid = process.Id;
-                processWaitTask = process.WaitForProcessOrGameWindow(Category, timeOut, ctsProcessWait.Token, true);
-                this.Handle = await processWaitTask;
-                if (Handle.Equals(IntPtr.Zero))
+                CancellationToken startupToken;
+                try
                 {
+                    lock (lifetimeGate)
+                    {
+                        if (stopRequested)
+                            throw new OperationCanceledException("Wallpaper startup was stopped.");
+
+                        starting = true;
+                        try
+                        {
+                            process.Exited += Proc_Exited;
+                            WallpaperProcessLifetime.Start(process, Watchdog,
+                                child => shutdown = OwnedProcessShutdown.Capture(child));
+                            Pid = process.Id;
+                            startupToken = ctsProcessWait.Token;
+                        }
+                        finally
+                        {
+                            starting = false;
+                        }
+                    }
+                }
+                finally
+                {
+                    if (IsExited)
+                        CleanupExited();
+                }
+
+                var handle = await process.WaitForProcessOrGameWindow(Category, timeOut, startupToken, true);
+                startupToken.ThrowIfCancellationRequested();
+                if (handle == IntPtr.Zero || stopRequested || IsExited || process.HasExited)
                     throw new InvalidOperationException(Properties.Resources.LivelyExceptionGeneral);
-                }
-                else
-                {
-                    //Program ready!
-                    //TaskView crash fix
-                    WindowUtil.BorderlessWinStyle(Handle);
-                    WindowUtil.RemoveWindowFromTaskbar(Handle);
-                }
+                Handle = handle;
+
+                //Program ready!
+                //TaskView crash fix
+                WindowUtil.BorderlessWinStyle(Handle);
+                WindowUtil.RemoveWindowFromTaskbar(Handle);
+
+                startupToken.ThrowIfCancellationRequested();
+                if (stopRequested || IsExited || process.HasExited)
+                    throw new InvalidOperationException(Properties.Resources.LivelyExceptionGeneral);
+
                 Loaded?.Invoke(this, EventArgs.Empty);
             }
-            catch (Exception)
+            catch (Exception startupError)
             {
-                Terminate();
+                try { Terminate(); }
+                catch (Exception shutdownError)
+                {
+                    throw new AggregateException("external program startup and shutdown failed.", startupError, shutdownError);
+                }
 
                 throw;
             }
@@ -178,27 +248,59 @@ namespace Lively.Core.Wallpapers
 
         private void Proc_Exited(object sender, EventArgs e)
         {
-            Watchdog?.Remove(process);
-            Logger.Info($"Program{uniqueId}: Process exited with exit code: {process?.ExitCode}");
-            process?.Dispose();
-            IsExited = true;
-            Exited?.Invoke(this, EventArgs.Empty);
+            lock (lifetimeGate)
+            {
+                if (IsExited)
+                    return;
+
+                int? exitCode = null;
+                try { exitCode = process.ExitCode; }
+                catch (Exception ex) { Logger.Warn(ex, "Could not read external program exit code."); }
+                isExited = true;
+                ctsProcessWait.Cancel();
+                Logger.Info($"Program{uniqueId}: Process exited with exit code: {exitCode}");
+            }
+
+            CleanupExited();
         }
 
-        public void Terminate()
+        private void CleanupExited()
         {
-            if (IsExited)
-                return;
+            lock (lifetimeGate)
+            {
+                if (starting || exitCleanupClaimed)
+                    return;
+
+                exitCleanupClaimed = true;
+                if (shutdown != null && (shutdownTask == null || shutdownTask.IsCompleted))
+                {
+                    shutdown.Dispose();
+                    shutdown = null;
+                }
+                // Otherwise the stop caller releases the retained handle after the wait ends.
+            }
 
             try
             {
-                process.Kill();
+                Watchdog?.Remove(process);
             }
-            catch { }
+            catch (Exception error)
+            {
+                Logger.Error(error, "external program watchdog release failed.");
+            }
+            finally
+            {
+                process.Exited -= Proc_Exited;
+                process.Dispose();
+            }
+            Exited?.Invoke(this, EventArgs.Empty);
         }
 
         public void SetVolume(int volume)
         {
+            if (stopRequested || IsExited)
+                return;
+
             try
             {
                 VolumeMixerUtil.SetApplicationVolume(process.Id, volume);
