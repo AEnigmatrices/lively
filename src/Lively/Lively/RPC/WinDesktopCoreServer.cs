@@ -93,11 +93,11 @@ namespace Lively.RPC
             IWallpaper wallpaper = null;
             WallpaperErrorResponse error = null;
             string wallpaperDirectory = null;
+            string libraryRoot = null;
             try
             {
-                var root = StartupStoragePolicy.RequireDefaultLibrary(userSettings.Settings.WallpaperDir);
-                wallpaperDirectory = WallpaperMetadataPolicy.RequireManagedEntry(Path.Combine(root,
-                    Constants.CommonPartialPaths.WallpaperInstallTempDir, Path.GetRandomFileName()));
+                libraryRoot = StartupStoragePolicy.RequireDefaultLibrary(userSettings.Settings.WallpaperDir);
+                wallpaperDirectory = ManagedWallpaperStorage.AllocateLinkedEntry(libraryRoot);
                 runner.SetBusyUI(true);
                 _ = wallpaperLibraryFactory.CreateWallpaperPackage(request.FilePath, wallpaperDirectory, (WallpaperType)request.Category);
                 var model = wallpaperLibraryFactory.CreateFromDirectory(WallpaperMetadataPolicy.RequireManagedEntry(wallpaperDirectory));
@@ -125,25 +125,20 @@ namespace Lively.RPC
                 runner.SetBusyUI(false);
                 if (wallpaper != null)
                 {
-                    var propertyCopyPath = wallpaper.LivelyPropertyCopyPath;
                     wallpaper.Close();
                     wallpaper.Dispose();
+                }
 
-                    if (!isSuccess)
+                if (!isSuccess && wallpaperDirectory != null)
+                {
+                    try
                     {
-                        try
-                        {
-                            await FileUtil.TryDeleteDirectoryAsync(wallpaperDirectory, 500, 0);
-                            if (propertyCopyPath != null)
-                            {
-                                var propertiesDirectory = Directory.GetParent(Path.GetDirectoryName(propertyCopyPath)).FullName;
-                                await FileUtil.TryDeleteDirectoryAsync(propertiesDirectory, 0, 500);
-                            }
-                        }
-                        catch (Exception ex)
-                        {
-                            Logger.Error(ex);
-                        }
+                        var retained = await Task.Run(() => ManagedWallpaperStorage.RetireEntry(libraryRoot, wallpaperDirectory));
+                        Logger.Info($"Incomplete wallpaper entry retained at: {retained}");
+                    }
+                    catch (Exception ex)
+                    {
+                        Logger.Error(ex);
                     }
                 }
             }

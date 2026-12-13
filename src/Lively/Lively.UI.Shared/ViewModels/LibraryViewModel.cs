@@ -240,73 +240,33 @@ namespace Lively.UI.Shared.ViewModels
         #region public methods
 
         /// <summary>
-        /// Stop if running and delete wallpaper from library and disk.<br>
+        /// Stop if running and move wallpaper to retained recovery storage.<br>
         /// (To be called from UI thread.)</br>
         /// </summary>
         /// <param name="obj"></param>
         /// <returns></returns>
         public async Task WallpaperDelete(LibraryModel obj, bool unsubscribe = true)
         {
-            try
+            if (obj.IsDownloading && unsubscribe)
             {
-                if (obj.IsDownloading && unsubscribe)
-                {
-                    CancelDownload(obj.LivelyInfo.Id);
-                    return;
-                }
-
-                //close if running.
-                await desktopCore.CloseWallpaper(obj);
-                //delete wp folder.      
-                var success = await FileUtil.TryDeleteDirectoryAsync(obj.LivelyInfoFolderPath, 1000, 4000);
-
-                if (success)
-                {
-                    if (SelectedItem == obj)
-                    {
-                        SelectedItem = null;
-                    }
-                    //remove from library.
-                    LibraryItems.Remove(obj);
-                    WallpaperDeleted?.Invoke(this, obj.LivelyInfo.Id);
-                    try
-                    {
-                        if (!string.IsNullOrEmpty(obj.LivelyPropertyPath))
-                        {
-                            //Delete LivelyProperties.json backup folder.
-                            string[] wpdataDir = Directory.GetDirectories(Path.Combine(userSettings.Settings.WallpaperDir, Constants.CommonPartialPaths.WallpaperSettingsDir));
-                            var wpFolderName = new DirectoryInfo(obj.LivelyInfoFolderPath).Name;
-                            for (int i = 0; i < wpdataDir.Length; i++)
-                            {
-                                var item = new DirectoryInfo(wpdataDir[i]).Name;
-                                if (wpFolderName.Equals(item, StringComparison.Ordinal))
-                                {
-                                    _ = FileUtil.TryDeleteDirectoryAsync(wpdataDir[i], 100, 1000);
-                                    break;
-                                }
-                            }
-                        }
-                    }
-                    catch (Exception e)
-                    {
-                        Logger.Error(e.ToString());
-                    }
-                }
+                CancelDownload(obj.LivelyInfo.Id);
+                return;
             }
-            finally
-            {
-                if (unsubscribe && !string.IsNullOrEmpty(obj.LivelyInfo.Id) && galleryClient.IsLoggedIn)
-                {
-                    try
-                    {
-                        await galleryClient.UnsubscribeFromWallpaperAsync(obj.LivelyInfo.Id);
-                    }
-                    catch (Exception e)
-                    {
-                        Logger.Error($"Failed to unsubscribe wallpaper: {e}");
-                    }
-                }
-            }
+
+            // A removal request must target an actual managed library item.
+            if (!LibraryItems.Contains(obj))
+                throw new InvalidOperationException("Wallpaper is not a current library entry.");
+            var root = StartupStoragePolicy.RequireDefaultLibrary(userSettings.Settings.WallpaperDir);
+            var entry = WallpaperMetadataPolicy.RequireManagedEntry(obj.LivelyInfoFolderPath);
+            await desktopCore.CloseWallpaper(obj);
+            var retained = await Task.Run(() => ManagedWallpaperStorage.RetireEntry(root, entry));
+            Logger.Info($"Wallpaper removed from library and retained at: {retained}");
+
+            if (SelectedItem == obj)
+                SelectedItem = null;
+            LibraryItems.Remove(obj);
+            WallpaperDeleted?.Invoke(this, obj.LivelyInfo.Id);
+            // Preserve associated customization data; no Gallery operations.
         }
 
         public async Task WallpaperExport(LibraryModel libraryItem, string saveFile)
@@ -536,13 +496,19 @@ namespace Lively.UI.Shared.ViewModels
                         }
 
                         var root = StartupStoragePolicy.RequireDefaultLibrary(userSettings.Settings.WallpaperDir);
-                        var wallpaperDirectory = WallpaperMetadataPolicy.RequireManagedEntry(Path.Combine(root,
-                            Constants.CommonPartialPaths.WallpaperInstallTempDir, Path.GetRandomFileName()));
-
-
-                        var metadata = await wallpaperLibraryFactory.CreateMediaWallpaperPackageAsync(file, wallpaperDirectory, true);
-                        if (metadata != null)
-                            AddWallpaperFolder(wallpaperDirectory);
+                        var wallpaperDirectory = ManagedWallpaperStorage.AllocateLinkedEntry(root);
+                        bool registered = false;
+                        try
+                        {
+                            var metadata = await wallpaperLibraryFactory.CreateMediaWallpaperPackageAsync(file, wallpaperDirectory, true);
+                            if (metadata != null)
+                                registered = AddWallpaperFolder(wallpaperDirectory) != null;
+                        }
+                        finally
+                        {
+                            if (!registered)
+                                Logger.Info($"Incomplete media entry retained at: {ManagedWallpaperStorage.RetireEntry(root, wallpaperDirectory)}");
+                        }
                     }
                 }
                 catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)

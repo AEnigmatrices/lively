@@ -12,7 +12,7 @@ namespace Lively.Common.Helpers.Archive
         {
             "logs", "UI", "Themes", "temp", "Cef", "Mpv", "WebView2", "Screenshots",
             "Library/wallpapers", "Library/SaveData/wptmp", "Library/SaveData/wpdata",
-            "Library/SaveData/archive-staging"
+            "Library/SaveData/archive-staging", "Library/SaveData/removed"
         };
         private static readonly string[] TemporaryDirectories = { "themes", "CEF" };
         private static readonly string[] KnownFiles =

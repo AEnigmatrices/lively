@@ -1,6 +1,6 @@
 # B4 — Security hardening
 
-Status: B3 source/contract completed; B4.1/B4.2 verified, B4.3 staged import and shared metadata verified, startup storage follow-up production build passed, test-project compilation correction pending CI.
+Status: B3 source/contract completed; B4.1/B4.2 verified, B4.3 staged import and shared metadata verified, startup storage follow-up verified; managed entry allocation/removal follow-up pending CI.
 
 ## Work packages (proposed engineering sequence)
 
@@ -69,3 +69,13 @@ Preflight known fixed fork data/cache directories and settings/layout/default pr
 ## Startup storage initial CI failure and correction
 
 [Run 49058326594](https://github.com/AEnigmatrices/lively/actions/runs/49058326594), commit 4ac18a6bdb5f375453d5d029c733e2bfe5de7d42, job 150903713162: production inventory, restore and compile succeeded; contract project failed compilation with CS1061 at StartupStoragePolicyTests.cs (68,44). DirectoryInfo has no GetFileSystemEntries method. Use Directory.GetFileSystemEntries(outside.FullName).Length instead, retaining the assertion that the redirected destination stays empty. No production source, assertion semantics or test-count gate changed. Tests did not execute. Last verified checkpoint 193/193; replacement CI expected 200 tests.
+
+## Startup storage replacement CI evidence
+
+[Run 49058843965](https://github.com/AEnigmatrices/lively/actions/runs/49058843965), commit 301f46065e80fa1d8bede47c09dca499cabc887a, job 150905365760, artifact 16652559558, 1,719,791 bytes, SHA-256 `5ca448b9223b84fe919dc48309f41a9ef902cab72bf4e24c1ad13c332e7cdb48` independently verified; run.txt matched, 200/200 TRX Passed, 19/19 B3 checks true, ten executable identity sets and twenty installer checks.
+
+## B4.3 — Managed entry allocation and non-destructive retirement
+
+- ManagedWallpaperStorage allocates fresh linked-entry directories exclusively via CreateDirectoryW beneath checked wptmp. Core explicit creation and bulk media creation use validated default library roots and this helper. Failed/canceled Core creation and unsuccessful media registration attempt retirement of allocated entries, not recursive deletion. Core preview property copy cleanup removed. Existing factory creation/preview and project conversion still require separate write boundary work; media entries may be visible before completion. Failure retirement can itself fail; no automatic fallback deletion.
+- UI removal requires current library membership, checked direct managed entry and default library, closes wallpaper, then moves directory to SaveData/removed/{installed-or-linked-GUID}/{original-leaf}. Only update UI after move succeeds. Preserve contents, original leaf and associated customization directory, with no recursive deletion or traversal of entry contents. No Gallery unsubscribe. Preflight root/parent and recovery attributes, exclusive recovery container, missing destination, no overwrite or copy fallback. Nested links are retained, not followed. No automatic recovery purge or restore UI; data will accumulate, and user-facing deletion wording should be aligned with retained-removal policy. Move may fail if files are open; empty recovery containers may remain. No guarantee against concurrent swaps, no authentication of entry ownership or hard-link policy. Startup checks the recovery parent as part of known layout.
+- Seven additional synthetic cases (207 expected): distinct allocation, installed and linked retention, arbitrary/nested path refusal, redirected entry, recovery parent and allocation parent. No real user files or desktop launch. Remaining B4.3: project directory conversion (recursive copy), preview metadata writes and export scratch paths; B9 atomic persistence, restoration and deliberate retention/purge policy. No installable output.
