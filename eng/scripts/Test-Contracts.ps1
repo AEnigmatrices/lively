@@ -65,7 +65,8 @@ try {
         @{ project='Lively.ML'; tfms=@('net11.0') },
         @{ project='Lively.Common.Services'; tfms=@('net11.0') },
         @{ project='Lively.Grpc.Client'; tfms=@('net11.0') },
-        @{ project='Lively.Common'; tfms=@('net11.0') }
+        @{ project='Lively.Common'; tfms=@('net11.0') },
+        @{ project='Lively.Models'; tfms=@('net11.0') }
     )
     $libraryEvidence = @(foreach ($expected in $libraryExpectations) {
         $matches = @($libraryInventory.projects | Where-Object { $_.project -ceq $expected.project })
@@ -92,11 +93,11 @@ try {
             [ordered]@{ project=$expected.project; tfm=$tfm; path=$relative; sha256=(Get-FileHash -LiteralPath $output -Algorithm SHA256).Hash.ToLowerInvariant() }
         }
     })
-    if ($libraryEvidence.Count -ne 5) { throw 'Expected five library target output records.' }
+    if ($libraryEvidence.Count -ne 6) { throw 'Expected six library target output records.' }
     $libraryEvidence | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $LogDirectory 'modern-library-targets.json') -Encoding utf8
-    Write-Host 'Verified five modern libraries with a single net11.0 output each.'
+    Write-Host 'Verified six modern libraries with a single net11.0 output each.'
     # B7.1: ensure the retired target is not present in any production graph.
-    $standardLibraries = @('Lively.Models','Lively.Grpc.Common')
+    $standardLibraries = @('Lively.Grpc.Common')
     $productionTargets = @(foreach ($record in $libraryInventory.projects) {
         $properties = $record.properties
         $tfm = $properties.TargetFramework
@@ -116,15 +117,15 @@ try {
     if ($productionTargets.Count -ne 17 -or
         @($productionTargets | Where-Object { $_['outputType'] -cin @('Exe','WinExe') }).Count -ne 10 -or
         @($productionTargets | Where-Object { $_['outputType'] -ceq 'Library' }).Count -ne 7 -or
-        @($productionTargets | Where-Object { $_['tfm'] -ceq 'netstandard2.0' }).Count -ne 2 -or
+        @($productionTargets | Where-Object { $_['tfm'] -ceq 'netstandard2.0' }).Count -ne 1 -or
         @($standardLibraries | Where-Object { $_ -cnotin @($productionTargets | ForEach-Object { $_['project'] }) }).Count -ne 0) {
         throw 'Unexpected production target convergence inventory.'
     }
     [ordered]@{
         schemaVersion=1; productionProjects=$productionTargets; frameworkTargetCount=0
-        modernProjectCount=15; transitionalNetStandardCount=2; releaseApproved=$false
+        modernProjectCount=16; transitionalNetStandardCount=1; releaseApproved=$false
     } | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath (Join-Path $LogDirectory 'shared-target-convergence.json') -Encoding utf8
-    Write-Host 'Verified no production .NET Framework target or restore graph; two netstandard2.0 libraries remain transitional.'
+    Write-Host 'Verified no production .NET Framework target or restore graph; only Grpc.Common remains netstandard2.0.'
     & (Join-Path $PSScriptRoot 'Test-InstallerIsolation.ps1') -LogDirectory $LogDirectory
     & (Join-Path $PSScriptRoot 'Test-StorePackagingGuard.ps1') -LogDirectory $LogDirectory
     Invoke-TestCommand -Arguments @('restore', $project, '-p:NuGetAudit=true', '-p:NuGetAuditMode=all', '-p:NuGetAuditLevel=low') -LogName 'contract-restore.txt'
