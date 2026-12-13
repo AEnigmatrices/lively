@@ -13,6 +13,7 @@ $solutionRoot = Split-Path -Parent $Solution
 $solutionText = Get-Content -Raw -LiteralPath $Solution
 $projectPattern = '(?m)^Project\("[^"]+"\)\s*=\s*"([^"]+)",\s*"([^"]+\.csproj)",\s*"(\{[^}]+\})"'
 $results = @()
+$nativePackages = [System.Collections.Generic.Dictionary[string,object]]::new([StringComparer]::OrdinalIgnoreCase)
 $packageKeys = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
 foreach ($match in [regex]::Matches($solutionText, $projectPattern)) {
     $name = $match.Groups[1].Value
@@ -39,6 +40,70 @@ foreach ($match in [regex]::Matches($solutionText, $projectPattern)) {
     $targets = @()
     if (Test-Path -LiteralPath $assetsPath -PathType Leaf) {
         $assets = Get-Content -Raw -LiteralPath $assetsPath | ConvertFrom-Json -AsHashtable
+        foreach ($library in $assets.libraries.GetEnumerator()) {
+            if ($library.Value['type'] -ne 'package' -or $library.Key -notmatch '^(Magick\.NET|CefSharp\.|chromiumembeddedframework\.|VideoLAN\.LibVLC|LibVLCSharp|Microsoft\.ML\.OnnxRuntime|Microsoft\.Web\.WebView2|Microsoft\.WindowsAppSDK|Microsoft\.Windows\.SDK\.BuildTools|Microsoft\.Graphics\.Win2D|Grpc\.Core/|Grpc\.Tools/)') { continue }
+            $key = $library.Key
+            $expected = [string]$library.Value['sha512']
+            if ($nativePackages.ContainsKey($key)) {
+                if ($nativePackages[$key].restoreSha512 -cne $expected) { throw "Conflicting restore hash for $key" }
+                continue
+            }
+            $locations = @($assets.packageFolders.Keys | ForEach-Object { Join-Path $_ ([string]$library.Value['path']) } | Where-Object { Test-Path -LiteralPath $_ -PathType Container })
+            if ($locations.Count -eq 0) { throw "Restored native package missing: $key" }
+            $folder = $locations[0]
+            $archives = @(Get-ChildItem -LiteralPath $folder -Filter '*.nupkg' -File)
+            $archiveSha256 = $null; $actual = $null; $archiveBytes = $null
+            if ($archives.Count -eq 1) {
+                $archiveSha256 = (Get-FileHash -LiteralPath $archives[0].FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+                $archiveBytes = $archives[0].Length
+                $sha = (Get-FileHash -LiteralPath $archives[0].FullName -Algorithm SHA512).Hash
+                $actual = [Convert]::ToBase64String([Convert]::FromHexString($sha))
+            }
+            $nuspec = @(Get-ChildItem -LiteralPath $folder -Filter '*.nuspec' -File)
+            $licenseType = $null; $licenseValue = $null
+            if ($nuspec.Count -eq 1) {
+                [xml]$spec = Get-Content -Raw -LiteralPath $nuspec[0].FullName
+                $license = $spec.SelectSingleNode("//*[local-name()='metadata']/*[local-name()='license']")
+                if ($null -ne $license) { $licenseType = $license.GetAttribute('type'); $licenseValue = $license.InnerText }
+            }
+            $sourceClass = 'unrecorded'
+            $metadata = Join-Path $folder '.nupkg.metadata'
+            if (Test-Path -LiteralPath $metadata -PathType Leaf) {
+                $meta = Get-Content -Raw -LiteralPath $metadata | ConvertFrom-Json -AsHashtable
+                $source = [string]$meta['source']
+                if ($source -ceq 'https://api.nuget.org/v3/index.json') { $sourceClass = 'nuget.org' }
+                elseif (-not [string]::IsNullOrWhiteSpace($source)) { $sourceClass = 'other-redacted' }
+            }
+            $nativePackages[$key] = [ordered]@{
+                package=$key; restoreSha512=$expected; archiveSha512=$actual; archiveSha256=$archiveSha256
+                archiveBytes=$archiveBytes; archiveHashMatchesRestore=($null -ne $actual -and $expected -ceq $actual)
+                cacheLocationCount=$locations.Count; recordedSource=$sourceClass
+                licenseType=$licenseType; licenseValue=$licenseValue
+                licenseFiles=@($library.Value['files'] | Where-Object { $_ -match '(?i)(^|/)(license|licence|notice|thirdpartynotices|copying)[^/]*
+            $packages = @()
+            foreach ($library in $target.Value.GetEnumerator()) {
+                if ($library.Value['type'] -ne 'package') { continue }
+                $null = $packageKeys.Add($library.Key)
+                $deps = $library.Value['dependencies']
+                if ($null -eq $deps) { $deps = @{} }
+                $packages += [ordered]@{ package = $library.Key; dependencies = $deps }
+            }
+            $targets += [ordered]@{ target = $target.Key; packages = @($packages | Sort-Object { $_.package }) }
+        }
+    }
+    # Exclude absolute paths and source URLs from the public inventory.
+    $null = $properties.Remove('ProjectAssetsFile')
+    $null = $properties.Remove('MSBuildProjectExtensionsPath')
+    $results += [ordered]@{ project = $name; path = $relativePath; configuration = $configuration; properties = $properties; assetsPresent = (Test-Path -LiteralPath $assetsPath -PathType Leaf); targets = $targets }
+    Write-Host "Inventory: $name | $configuration/$platform | TFM=$($properties.TargetFramework)$($properties.TargetFrameworks)$($properties.TargetFrameworkVersion) | PlatformTarget=$($properties.PlatformTarget) | targets=$($targets.Count)"
+}
+if ($results.Count -eq 0) { throw 'No C# projects found in solution.' }
+$report = [ordered]@{ configuration = 'Release'; solutionPlatform = 'x64'; projectCount = $results.Count; distinctPackageVersions = $packageKeys.Count; projects = $results }
+$report | ConvertTo-Json -Depth 30 | Set-Content -LiteralPath (Join-Path $LogDirectory 'resolved-inventory.json') -Encoding utf8
+Write-Host "Inventory complete: $($results.Count) projects, $($packageKeys.Count) distinct resolved package/version pairs."
+ })
+            }
+        }
         foreach ($target in $assets.targets.GetEnumerator()) {
             $packages = @()
             foreach ($library in $target.Value.GetEnumerator()) {
@@ -61,3 +126,10 @@ if ($results.Count -eq 0) { throw 'No C# projects found in solution.' }
 $report = [ordered]@{ configuration = 'Release'; solutionPlatform = 'x64'; projectCount = $results.Count; distinctPackageVersions = $packageKeys.Count; projects = $results }
 $report | ConvertTo-Json -Depth 30 | Set-Content -LiteralPath (Join-Path $LogDirectory 'resolved-inventory.json') -Encoding utf8
 Write-Host "Inventory complete: $($results.Count) projects, $($packageKeys.Count) distinct resolved package/version pairs."
+
+$nativeEvidence = [ordered]@{
+    schemaVersion=1; packages=@($nativePackages.Values | Sort-Object { $_.package })
+    scope='Selected native-bearing and build-tool package archives; comparison to restore metadata is consistency evidence, not independent provenance or signature verification. License metadata is not a redistribution audit.'
+}
+$nativeEvidence | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath (Join-Path $LogDirectory 'native-package-evidence.json') -Encoding utf8
+Write-Host "Selected native package records: $($nativePackages.Count)"
