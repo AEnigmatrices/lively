@@ -37,3 +37,7 @@ No installer compilation, application execution, publishing, public installable 
 ## B5.1 candidate SDK trial
 
 Change only global.json SDK version from 9.0.321 to 11.0.101; exact selection and no prerelease preserved. Existing historical TFMs, packages, output paths, full Windows CI workflow and all B3/B4 gates unchanged. Candidate build must be verified before retargeting. Existing runner inventory contains .NET 9 and .NET 8 runtime for historical test/build dependencies. No new application execution or distribution.
+
+## B5.1 initial failure and correction
+
+B5.1 initial SDK trial at 2fc7709, [run 49073513663](https://github.com/AEnigmatrices/lively/actions/runs/49073513663), job 150952234695: SDK installation, full production restore/compilation, 247/247 individual TRX outcomes, 19 B3 and 15 acquisition checks passed; dependency gate failed before native/consolidated B4 checks. Downloaded artifact 16659347170 (1,812,712 bytes; SHA-256 `8b958851492864d22bd559560e0ccc55d9a8a0aa350ddddc601987d4502b5d5e`) matches uploaded digest. Compared with B4 inventory: exactly one additional production package/version pair (174 vs 173), System.Private.Uri/4.3.0, solely in Lively.Utility.Commandline net8.0/win-x64; two high and one moderate NU190x advisories. Existing WinUI and VLC graphs retain 4.3.2. Apply a project-local exact [4.3.2] transitional pin to CLI; unchanged SDK, TFMs, other packages and all checks. Verify replacement CI, package graph and diagnostics before B5.2. Reevaluate transitional pin at B7. No release approval.
