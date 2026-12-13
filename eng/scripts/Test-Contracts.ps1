@@ -207,6 +207,24 @@ try {
             throw "Unexpected WebView2 SDK resolution in $($graph.target)."
         }
     }
+    # B7.4b1: resolve the WindowsBase conflict by removing the unused WPF wrapper,
+    # not by suppressing the build diagnostic or changing the browser SDK.
+    $assemblyConflicts = @(Get-Content -LiteralPath (Join-Path $LogDirectory 'build.txt') | Where-Object { $_ -match '\bMSB3277:' })
+    $unusedWebViewWpf = @($webViewFiles | Where-Object { [IO.Path]::GetFileName($_.path) -ieq 'Microsoft.Web.WebView2.Wpf.dll' })
+    $requiredWrappers = @('Microsoft.Web.WebView2.Core.dll','Microsoft.Web.WebView2.WinForms.dll')
+    $retainedWrappers = @($webViewFiles | Where-Object { $_.path -cin $requiredWrappers -and $_.hasClrDirectory -and -not $_.distributionApproved })
+    $wrapperChecks = [ordered]@{
+        assemblyConflictsAbsent=($assemblyConflicts.Count -eq 0)
+        unusedWpfWrapperAbsent=($unusedWebViewWpf.Count -eq 0)
+        requiredWrappersPresent=($retainedWrappers.Count -eq 2 -and @($requiredWrappers | Where-Object { $_ -cnotin $retainedWrappers.path }).Count -eq 0)
+    }
+    [ordered]@{
+        checks=$wrapperChecks; sdk='1.0.3595.46'; msb3277Count=$assemblyConflicts.Count
+        msb3277Warnings=$assemblyConflicts; unusedWpfWrapper=$unusedWebViewWpf; retainedWrappers=$retainedWrappers
+        x64Loaders=$loaders; actualRenderingVerified=$false; releaseApproved=$false
+    } | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath (Join-Path $LogDirectory 'webview2-wrapper-convergence.json') -Encoding utf8
+    if (@($wrapperChecks.Values | Where-Object { -not $_ }).Count -ne 0) { throw 'WebView2 wrapper or assembly conflict gate failed.' }
+    Write-Host 'Verified unused WebView2 WPF wrapper absent and zero MSB3277 warning lines.'
     Write-Host 'Verified WebView2 x64 apphost/assembly/loader, modern Common.Services byte match, unchanged browser SDK and no implicit WinRT projections; distribution denied.'
     $vlcFiles = @($utilityNative.files | Where-Object { $_.project -ceq 'Lively.Player.Vlc' })
     foreach ($required in @('AEnigmatrices.Lively.Player.Vlc.exe','AEnigmatrices.Lively.Player.Vlc.dll','libvlc/win-x64/libvlc.dll','libvlc/win-x64/libvlccore.dll')) {
