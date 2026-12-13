@@ -2,7 +2,7 @@
 
   <PropertyGroup>
     <OutputType>Library</OutputType>
-    <TargetFrameworks>net11.0;net472</TargetFrameworks>
+    <TargetFramework>net11.0</TargetFramework>
     <LangVersion>9.0</LangVersion>
   </PropertyGroup>
 

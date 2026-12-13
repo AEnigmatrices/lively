@@ -14,7 +14,7 @@ An independent engineering fork of [Lively Wallpaper](https://github.com/lively-
 
 ## Development
 
-The working branch is `core-separation`. Stage A is complete; Stage B is in progress. B1–B5 source/build/contract milestones are complete (5/12). The [B5 checkpoint](https://github.com/AEnigmatrices/lively/actions/runs/49079709587) compiled all 17 production projects, verified seven existing modern .NET 11 project targets and Windows App SDK 2.7.2, passed 247 contract tests and retained all release blocks. Six legacy executables remain to migrate. Desktop runtime compatibility, payload/installer acceptance and performance have not been verified.
+The working branch is `core-separation`. Stage A is complete; Stage B is in progress. B1–B6 source/build/contract milestones are complete (6/12). The [B6 checkpoint](https://github.com/AEnigmatrices/lively/actions/runs/49087878943) compiled all 17 production projects, verified all ten maintained executable .NET 11 runtime configurations, passed 247 contract tests and retained all release blocks. All six legacy executables have been migrated. B7 shared-library convergence is in progress. Actual desktop/runtime compatibility, payload/installer acceptance and performance have not been verified.
 
 See [documentation](docs/README.md), [status](docs/STATUS.md), [roadmap](docs/ROADMAP.md), [agent instructions](AGENTS.md) and [handover](docs/HANDOVER.md).
 

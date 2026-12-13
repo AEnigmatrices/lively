@@ -1,6 +1,6 @@
 # B6 — Legacy executables
 
-Status: all six legacy executable migrations independently verified at compilation/contract level; B6.6b subprocess runtime policy CI pending. Baseline: B5 closure at ed4f4ef6778507b1f5aa2d4049fdbbcebe648862, run 49079709587, artifact 16661778357. See [B5 closure](B05-modern-runtime.md), [historical A4](../audit/A04-legacy-apis.md) and [roadmap](../ROADMAP.md).
+Status: complete — independently verified source/build/contract checkpoint; runtime and distribution acceptance remain open. Baseline: B5 closure at ed4f4ef6778507b1f5aa2d4049fdbbcebe648862, run 49079709587, artifact 16661778357. See [B5 closure](B05-modern-runtime.md), [historical A4](../audit/A04-legacy-apis.md) and [roadmap](../ROADMAP.md).
 
 ## Evaluated Release x64 inventory and proposed order
 
@@ -78,3 +78,22 @@ B6.6 package-layout correction independently verified at 85385263b5caf5070cca3d4
 ## B6.6b — subprocess runtime policy
 
 B6.6b subprocess runtime policy candidate: retain vendor executable, compiled net6.0 metadata, configProperties and separate process. In fork build output only, replace vendor runtimeconfig with tracked BrowserSubprocess.runtimepolicy.json requesting Microsoft.NETCore.App 11.0.0 and LatestPatch (https://learn.microsoft.com/dotnet/core/versions/selection). Keep tfm net6.0 truthful to the original vendor build; not a .NET 6 installation prerequisite under the new framework reference. MSBuild AfterTargets=Build validates the existing output config hash against the reviewed vendor hash or already-applied policy hash for repeat builds, then copies the policy. No package cache or vendor binary mutation; no global environment override; no self-hosting. CI retains original archive integrity/layout check and original SHA-256, independently parses vendor config and verifies output hash equals tracked policy, and compares semantics with only the two intended runtime-selection changes allowed. LatestPatch ordinarily selects a serviced 11.0.x runtime rather than rolling down or across majors; host environment/CLI overrides, actual host resolution and mixed-mode compatibility remain runtime acceptance work. Build target only; publish output must be independently verified in B11 before any release. No application or native renderer executed, no release approval. Full CI pending.
+
+## B6 final closure
+
+B6 final source/build/contract checkpoint independently verified at 82d6b13150dfe5e7ae9a8dd5665c1582a6b14de8, [run 49087878943](https://github.com/AEnigmatrices/lively/actions/runs/49087878943), job 150997481461, artifact 16665163622 (2,110,632 bytes; SHA-256 `29213ba40d8185e2dbad40e96087384f8c6bfbf056a8a457fe2d90f7d509a705`). Recomputed ZIP digest and all ten embedded B4 evidence hashes; inspected all 247 individual TRX outcomes (Passed), all eleven B4 and seven native checks, all 87 package consistency comparisons across 29 selected archives. 17 production projects, 152 production/48 contract package-version pairs; zero observed advisories/audit/resolution warnings and zero PRI263. Ten maintained executable runtimeconfigs require framework-dependent .NET 11; six formerly Framework 4.7.2 executables individually verified. 845 PE records (465 x64 review, 359 neutral IL, 20 alternate exclusions, one blocked WinUI Workloads companion); all unapproved. CefSharp Common.NETCore 158.0.70 archive SHA-256 `2fde0d631014ba0e697a01998e8d036de696f687b56e6b0d5c2a6f3afb04a9a4`; original subprocess runtimeconfig hash `ec90df72c69bb4788924ac4569085efbfab3bec675ba756e7c8b9ee62fcaf4da`, fork config hash `7f3ee1f316dd012364730e13b00cfc9531971d740037a237ebc7371178a4b295` exactly matches tracked policy. Verified original net6.0 metadata/configProperties retained and framework floor 11.0.0/LatestPatch changed; vendor archive and binaries unchanged; separate deps intentionally absent. Runtime selection not executed or verified; host overrides, mixed-mode compatibility, process startup/IPC, native dependencies, actual playback/DPI and publishing/installer/desktop acceptance remain B8–B11 gates. B6 complete at source/build/contract level (6/12 milestones). No release or execution approval.
+
+Additional artifact SHA-256 fingerprints (recomputed independently):
+
+| Entry | SHA-256 |
+| --- | --- |
+| resolved-inventory.json | `948509702fb14d6c710b9456aa1c1d82e0c33286418a4a5ce07d3cac824a8462` |
+| cef-subprocess-package-evidence.json | `68aeb627302351887bae282762dadf3c0cc92bb02e27b487547679f88a3d3c27` |
+| runtime-cef-subprocess.json | `7f3ee1f316dd012364730e13b00cfc9531971d740037a237ebc7371178a4b295` |
+| winui-sdk-resource-evidence.json | `b0fd5219cfdb1dee05af5ae4acb3dd6e72cc8e0d7fe82d20961e1326acaf22c9` |
+| winui-workloads-attribution.json | `3ffb4c3354535701e85ad73443197f5c68a2d54ed65914892f7b7cc5ba6aa308` |
+| modern-library-targets.json | `9958b5bef78c9e5b71c9c2b6c5e08a32b4c38af7e4ba5afeeccc901c5b1caa66` |
+| contract-runtime.json | `3bdb7bb1fca4975b710c8d1bbd6b88d891faa5e67fc508027aed7b9bc6563708` |
+| b4-security-checkpoint.json | `f0a1488ea5558170a69a58e731c434165f8cee861565875297ada4f7620f96af` |
+
+Proceed to [B7](B07-shared-convergence.md).

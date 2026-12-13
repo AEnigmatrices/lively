@@ -272,3 +272,7 @@
 ## B5 superseding evidence (2026-12-13)
 
 See [B5 closure](../implementation/B05-modern-runtime.md): F022 stale ControlPanel project path corrected; F049/F058 Windows App SDK 2.7.2 and default resources verified at compilation, with no PRI263 warnings. Interactive resources remain B11. F059/F060 ongoing security/native review: Workloads ARM64 companion attributed to the x64 package payload, still blocked pending actual dependency closure and distribution review. F020, F023, F025–F046 and shared/package convergence remain applicable where not explicitly resolved. Historical records above remain unchanged.
+
+## B6 superseding evidence (2026-12-13)
+
+See [B6 closure](../implementation/B06-legacy-executables.md): F018 VLC x64 mapping and native output corrected and verified; F043 coordinated modern CefSharp packages verified, subprocess .NET 11 runtime policy verified at build output only; F044 last legacy executable consumer migrated, Common.Services net472 retirement pending B7.1. F021 legacy startup/DPI/assembly/settings handling migrated with original source/metadata preserved except explicit DPI and delegate corrections; actual UI/runtime behavior remains acceptance work. F035/F036 legacy compilation and obsolete System.Deployment references addressed in migrated projects. F045 runtime launch semantics, F065/F066 external prerequisites and optional renderer selection remain open. Historical records above remain unchanged.
