@@ -78,6 +78,19 @@ try {
         'System.Text.RegularExpressions/4.3.1' -cnotin $testCompatibility) {
         throw "Unexpected legacy compatibility package resolution: production=$($productionCompatibility -join ', '); contracts=$($testCompatibility -join ', ')"
     }
+    # Browser wrapper and Chromium native runtime must resolve as the
+    # upstream package's coordinated release set, not independent upgrades.
+    $cefRequired = @('CefSharp.Common/158.0.70', 'CefSharp.WinForms/158.0.70',
+        'chromiumembeddedframework.runtime.win-x64/158.0.7')
+    $cefAllowed = $cefRequired + @('chromiumembeddedframework.runtime.win-x86/158.0.7',
+        'chromiumembeddedframework.runtime.win-arm64/158.0.7')
+    $cefPackages = @($packages | Where-Object { $_ -match '^(CefSharp[.]|chromiumembeddedframework[.])' })
+    $cefTestPackages = @($testPackages | Where-Object { $_ -match '^(CefSharp[.]|chromiumembeddedframework[.])' })
+    if (@($cefRequired | Where-Object { $_ -notin $cefPackages }).Count -ne 0 -or
+        @($cefPackages | Where-Object { $_ -notin $cefAllowed }).Count -ne 0 -or
+        $cefTestPackages.Count -ne 0) {
+        throw "Unexpected CefSharp/Chromium resolution: production=$($cefPackages -join ', '); contracts=$($cefTestPackages -join ', ')"
+    }
     $counts = [ordered]@{}
     foreach ($severity in @('low','moderate','high','critical')) {
         $counts[$severity] = @($result.advisories | Where-Object { $_.severity -eq $severity }).Count
@@ -101,6 +114,7 @@ try {
         productionProjectsWithoutAssets=@($inventory.projects | Where-Object { -not $_.assetsPresent } | ForEach-Object { $_.project })
         magickResolution=@{ expected=$expectedMagick; production=$productionMagick; contracts=$testMagick }
         compatibilityResolution=@{ expected=$compatibilityPins; production=$productionCompatibility; contracts=$testCompatibility }
+        cefResolution=@{ required=$cefRequired; allowed=$cefAllowed; production=$cefPackages; contracts=$cefTestPackages }
         contractPackageVersionCount=$testPackages.Count
         advisoryCounts=$counts; affectedPackages=$affected; advisories=@($result.advisories)
         auditWarningCodes=@($result.auditWarnings); resolutionWarningCodes=@($result.resolutionWarnings)
