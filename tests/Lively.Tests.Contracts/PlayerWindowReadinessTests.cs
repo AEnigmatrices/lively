@@ -142,4 +142,50 @@ public sealed class PlayerWindowReadinessTests
         await Assert.ThrowsExactlyAsync<ArgumentOutOfRangeException>(() => readiness.WaitAsync(Timeout.InfiniteTimeSpan));
         Assert.IsFalse(readiness.IsCompleted);
     }
+
+    [TestMethod]
+    public async Task BrowserHandlesArePublishedTogetherAndCannotBeReplaced()
+    {
+        var readiness = new PlayerWindowReadiness();
+        var input = new IntPtr(456);
+        var wait = readiness.WaitAsync(Guard);
+        Assert.IsTrue(readiness.TrySetHandles(Window, input));
+        await wait.WaitAsync(Guard);
+        Assert.AreEqual(Window, readiness.Handle);
+        Assert.AreEqual(input, readiness.InputHandle);
+        Assert.IsFalse(readiness.TrySetHandles(new IntPtr(789), new IntPtr(987)));
+        Assert.AreEqual(Window, readiness.Handle);
+        Assert.AreEqual(input, readiness.InputHandle);
+    }
+
+    [TestMethod]
+    public async Task BrowserMissingInputHandleRejectsBothHandles()
+    {
+        var readiness = new PlayerWindowReadiness();
+        Assert.IsTrue(readiness.TrySetHandles(Window, IntPtr.Zero));
+        await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => readiness.WaitAsync(Guard).WaitAsync(Guard));
+        Assert.AreEqual(IntPtr.Zero, readiness.Handle);
+        Assert.AreEqual(IntPtr.Zero, readiness.InputHandle);
+        Assert.IsFalse(readiness.TrySetHandles(Window, new IntPtr(456)));
+    }
+
+    [TestMethod]
+    public async Task BrowserMissingWindowHandleRejectsBothHandles()
+    {
+        var readiness = new PlayerWindowReadiness();
+        Assert.IsTrue(readiness.TrySetHandles(IntPtr.Zero, new IntPtr(456)));
+        await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => readiness.WaitAsync(Guard).WaitAsync(Guard));
+        Assert.AreEqual(IntPtr.Zero, readiness.Handle);
+        Assert.AreEqual(IntPtr.Zero, readiness.InputHandle);
+    }
+
+    [TestMethod]
+    public async Task BrowserLateDiscoveryCannotPublishHandlesAfterTimeout()
+    {
+        var readiness = new PlayerWindowReadiness();
+        await Assert.ThrowsExactlyAsync<TimeoutException>(() => readiness.WaitAsync(TimeSpan.Zero).WaitAsync(Guard));
+        Assert.IsFalse(readiness.TrySetHandles(Window, new IntPtr(456)));
+        Assert.AreEqual(IntPtr.Zero, readiness.Handle);
+        Assert.AreEqual(IntPtr.Zero, readiness.InputHandle);
+    }
 }

@@ -11,21 +11,28 @@ namespace Lively.Core.Wallpapers
     {
         internal static readonly TimeSpan StartupTimeout = TimeSpan.FromSeconds(30);
 
-        private readonly record struct Outcome(IntPtr Handle, Exception? Error);
+        private readonly record struct Outcome(IntPtr Handle, IntPtr InputHandle, Exception? Error);
         private readonly TaskCompletionSource<Outcome> completion = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
         internal bool IsCompleted => completion.Task.IsCompleted;
         internal IntPtr Handle => completion.Task.IsCompletedSuccessfully ? completion.Task.Result.Handle : IntPtr.Zero;
+        internal IntPtr InputHandle => completion.Task.IsCompletedSuccessfully ? completion.Task.Result.InputHandle : IntPtr.Zero;
         internal bool IsReady => Handle != IntPtr.Zero;
 
         internal bool TrySetHandle(IntPtr handle) => handle == IntPtr.Zero
             ? TryFail(new InvalidOperationException("Wallpaper player reported an empty window handle."))
-            : completion.TrySetResult(new Outcome(handle, null));
+            : completion.TrySetResult(new Outcome(handle, IntPtr.Zero, null));
+
+        // Browser players must publish both handles in the same terminal outcome.
+        internal bool TrySetHandles(IntPtr handle, IntPtr inputHandle) =>
+            handle == IntPtr.Zero || inputHandle == IntPtr.Zero
+                ? TryFail(new InvalidOperationException("Browser input/window handle NULL."))
+                : completion.TrySetResult(new Outcome(handle, inputHandle, null));
 
         internal bool TryFail(Exception error)
         {
             ArgumentNullException.ThrowIfNull(error);
-            return completion.TrySetResult(new Outcome(IntPtr.Zero, error));
+            return completion.TrySetResult(new Outcome(IntPtr.Zero, IntPtr.Zero, error));
         }
 
         internal async Task WaitAsync(TimeSpan timeout, CancellationToken cancellationToken = default)
