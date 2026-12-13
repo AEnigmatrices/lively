@@ -66,6 +66,18 @@ try {
             throw "Unexpected Magick.NET resolution in $($graph.name): $($graph.packages -join ', ')"
         }
     }
+    # Retain the full contract graph inventory for this targeted version gate.
+    $testPackages = @($testAssets.targets.Values | ForEach-Object { $_.GetEnumerator() } |
+        Where-Object { $_.Value['type'] -eq 'package' } | ForEach-Object { $_.Key } | Sort-Object -Unique)
+    $compatibilityPins = @('System.Private.Uri/4.3.2', 'System.Text.RegularExpressions/4.3.1')
+    $productionCompatibility = @($packages | Where-Object { $_ -match '^(System\.Private\.Uri|System\.Text\.RegularExpressions)/' })
+    $testCompatibility = @($testPackages | Where-Object { $_ -match '^(System\.Private\.Uri|System\.Text\.RegularExpressions)/' })
+    $unexpectedCompatibility = @(@($productionCompatibility + $testCompatibility) | Where-Object { $_ -cnotin $compatibilityPins } | Sort-Object -Unique)
+    if ($unexpectedCompatibility.Count -ne 0 -or
+        @($compatibilityPins | Where-Object { $_ -cnotin $productionCompatibility }).Count -ne 0 -or
+        'System.Text.RegularExpressions/4.3.1' -cnotin $testCompatibility) {
+        throw "Unexpected legacy compatibility package resolution: production=$($productionCompatibility -join ', '); contracts=$($testCompatibility -join ', ')"
+    }
     $counts = [ordered]@{}
     foreach ($severity in @('low','moderate','high','critical')) {
         $counts[$severity] = @($result.advisories | Where-Object { $_.severity -eq $severity }).Count
@@ -88,6 +100,8 @@ try {
         productionProjectCount=$inventory.projectCount; productionPackageVersionCount=$packages.Count
         productionProjectsWithoutAssets=@($inventory.projects | Where-Object { -not $_.assetsPresent } | ForEach-Object { $_.project })
         magickResolution=@{ expected=$expectedMagick; production=$productionMagick; contracts=$testMagick }
+        compatibilityResolution=@{ expected=$compatibilityPins; production=$productionCompatibility; contracts=$testCompatibility }
+        contractPackageVersionCount=$testPackages.Count
         advisoryCounts=$counts; affectedPackages=$affected; advisories=@($result.advisories)
         auditWarningCodes=@($result.auditWarnings); resolutionWarningCodes=@($result.resolutionWarnings)
         unparsedAdvisoryWarningLines=$result.unparsed
