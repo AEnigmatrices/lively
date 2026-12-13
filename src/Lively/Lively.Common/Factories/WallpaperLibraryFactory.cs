@@ -120,8 +120,8 @@ namespace Lively.Common.Factories
                 Arguments = arguments,
             };
 
-            Directory.CreateDirectory(destDirectory);
-            JsonStorage<LivelyInfoModel>.StoreData(Path.Combine(destDirectory, "LivelyInfo.json"), metadata);
+            ArchivePathPolicy.CreateDirectory(destDirectory);
+            WallpaperFileTransfer.WriteMetadata(destDirectory, metadata, false);
             return metadata;
         }
 
@@ -132,7 +132,9 @@ namespace Lively.Common.Factories
                 return null;
 
             var title = Path.GetFileNameWithoutExtension(filePath);
-            var thumbnailPath = Path.Combine(destDirectory, Path.GetRandomFileName() + ".jpg");
+            ArchivePathPolicy.CreateDirectory(destDirectory);
+            filePath = WallpaperMetadataPolicy.ResolveExternalFile(filePath);
+            var thumbnailPath = WallpaperFileTransfer.NewAssetPath(destDirectory, ".jpg");
             var metadata = new LivelyInfoModel()
             {
                 Title = title,
@@ -145,12 +147,11 @@ namespace Lively.Common.Factories
                 Arguments = string.Empty,
             };
 
-            Directory.CreateDirectory(destDirectory);
-            // Create thumbnail, 512x512 quality is not guaranteed depending on file format and system codecs.
+            // Create thumbnail using a new file, not a pre-existing path.
             using var thumbnail = ThumbnailUtil.GetThumbnail(filePath, 512, 512, ThumbnailUtil.ThumbnailOptions.None);
-            thumbnail.Save(thumbnailPath, ImageFormat.Jpeg);
-            // Update metadata file.
-            JsonStorage<LivelyInfoModel>.StoreData(Path.Combine(destDirectory, "LivelyInfo.json"), metadata);
+            using (var output = new FileStream(thumbnailPath, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+                thumbnail.Save(output, ImageFormat.Jpeg);
+            WallpaperFileTransfer.WriteMetadata(destDirectory, metadata, false);
 
             if (copyFileToDest)
                 await ConvertAbsoluteToRelativePathAsync(metadata, destDirectory);
@@ -163,6 +164,10 @@ namespace Lively.Common.Factories
             if (!metadata.IsAbsolutePath)
                 return;
 
+            folderPath = ArchivePathPolicy.GetRoot(folderPath);
+            WallpaperMetadataPolicy.ValidateTypeAndSource(metadata);
+            if (!WallpaperMetadataPolicy.IsOnline(metadata.Type))
+                WallpaperMetadataPolicy.ResolveExternalFile(metadata.FileName);
             switch (metadata.Type)
             {
                 case WallpaperType.video:
@@ -171,8 +176,7 @@ namespace Lively.Common.Factories
                     {
                         // Copy media file to destination.
                         var sourcePath = metadata.FileName;
-                        var destinationPath = Path.Combine(folderPath, Path.GetFileName(sourcePath));
-                        await Task.Run(() => File.Copy(sourcePath, destinationPath, false));
+                        await Task.Run(() => WallpaperFileTransfer.CopySingleFile(sourcePath, folderPath));
                         // Change fullpath to relative.
                         metadata.FileName = Path.GetFileName(sourcePath);
                     }
@@ -187,7 +191,7 @@ namespace Lively.Common.Factories
                     {
                         // Copy the entire directory containing the file.
                         var sourceDir = Path.GetDirectoryName(metadata.FileName);
-                        await Task.Run(() => FileUtil.DirectoryCopy(sourceDir, folderPath, true));
+                        await Task.Run(() => WallpaperFileTransfer.CopyProject(sourceDir, folderPath));
                         // Change fullpath to relative.
                         metadata.FileName = Path.GetFileName(metadata.FileName);
                     }
@@ -201,12 +205,14 @@ namespace Lively.Common.Factories
             }
 
             // Change fullpath to relative.
-            metadata.Thumbnail = File.Exists(metadata.Thumbnail) ? Path.GetFileName(metadata.Thumbnail) : null;
-            metadata.Preview = File.Exists(metadata.Preview) ? Path.GetFileName(metadata.Preview) : null;
+            var thumbnail = WallpaperMetadataPolicy.ResolveLocalFile(folderPath, Path.GetFileName(metadata.Thumbnail), false);
+            var preview = WallpaperMetadataPolicy.ResolveLocalFile(folderPath, Path.GetFileName(metadata.Preview), false);
+            metadata.Thumbnail = File.Exists(thumbnail) ? Path.GetFileName(thumbnail) : null;
+            metadata.Preview = File.Exists(preview) ? Path.GetFileName(preview) : null;
             metadata.IsAbsolutePath = false;
 
             // Update wallpaper metadata file.
-            JsonStorage<LivelyInfoModel>.StoreData(Path.Combine(folderPath, "LivelyInfo.json"), metadata);
+            WallpaperFileTransfer.WriteMetadata(folderPath, metadata, true);
         }
     }
 }
