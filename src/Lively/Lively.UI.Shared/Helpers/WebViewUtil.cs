@@ -27,22 +27,9 @@ namespace Lively.UI.Shared.Helpers
             }
         }
 
-        public static async Task<bool> InstallWebView2(IDownloadService downloader)
-        {
-            if (PackageUtil.IsRunningAsPackaged)
-                return false;
-
-            try
-            {
-                var filePath = Path.Combine(Constants.CommonPaths.TempDir, "MicrosoftEdgeWebview2Setup.exe");
-                await downloader.DownloadFile(new Uri(DownloadUrl), filePath);
-                await Process.Start(filePath, "/silent /install").WaitForExitAsync();
-                return true;
-            }
-            catch
-            {
-                return false;
-            }
-        }
+        // Existing callers may offer the official vendor download page, but
+        // the fork never downloads or executes an unapproved bootstrapper.
+        public static Task<bool> InstallWebView2(IDownloadService downloader) =>
+            Task.FromResult(false);
     }
 }

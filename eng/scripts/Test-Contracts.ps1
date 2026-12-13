@@ -18,7 +18,7 @@ try {
     & (Join-Path $PSScriptRoot 'Test-ExecutableIdentity.ps1') -LogDirectory $LogDirectory
     & (Join-Path $PSScriptRoot 'Test-InstallerIsolation.ps1') -LogDirectory $LogDirectory
     & (Join-Path $PSScriptRoot 'Test-StorePackagingGuard.ps1') -LogDirectory $LogDirectory
-    Invoke-TestCommand -Arguments @('restore', $project) -LogName 'contract-restore.txt'
+    Invoke-TestCommand -Arguments @('restore', $project, '-p:NuGetAudit=true', '-p:NuGetAuditMode=all', '-p:NuGetAuditLevel=low') -LogName 'contract-restore.txt'
     Invoke-TestCommand -Arguments @('build', $project, '--no-restore', '--configuration', 'Release') -LogName 'contract-build.txt'
     Invoke-TestCommand -Arguments @('run', '--project', $project, '--no-build', '--no-restore', '--configuration', 'Release', '--', '--minimum-expected-tests', '244', '--report-trx', '--results-directory', $results) -LogName 'contract-test.txt'
     $reports = @(Get-ChildItem -LiteralPath $results -Filter '*.trx' -File)
@@ -35,5 +35,6 @@ try {
     }
     & (Join-Path $PSScriptRoot 'Test-B3Isolation.ps1') -LogDirectory $LogDirectory
     & (Join-Path $PSScriptRoot 'Test-AssetAcquisition.ps1') -LogDirectory $LogDirectory
+    & (Join-Path $PSScriptRoot 'Collect-DependencySecurity.ps1') -LogDirectory $LogDirectory
 }
 finally { Pop-Location }

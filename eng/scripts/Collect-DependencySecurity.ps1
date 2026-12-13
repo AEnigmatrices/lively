@@ -1,0 +1,92 @@
+# Collect restore-warning evidence; diagnostic builds remain diagnostic.
+# This report is NOT a complete supply-chain audit or release approval.
+[CmdletBinding()]
+param(
+    [Parameter(Mandatory)][string]$LogDirectory,
+    [switch]$RequireCleanAdvisoryEvidence
+)
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+$PSNativeCommandUseErrorActionPreference = $false
+$root = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
+
+function Read-Advisories([string[]]$Lines) {
+    $pattern = "warning\s+(NU190[1-4]):\s+Package '([^']+)' ([^\s]+) has a known (low|moderate|high|critical) severity vulnerability,\s+(https://[^\s]+)"
+    $rows = [System.Collections.Generic.List[object]]::new()
+    $unparsed = 0
+    $auditWarnings = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+    $resolutionWarnings = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+    foreach ($line in $Lines) {
+        if ($line -match $pattern) {
+            $rows.Add([ordered]@{ code=$Matches[1]; package=$Matches[2]; version=$Matches[3]; severity=$Matches[4].ToLowerInvariant(); advisory=$Matches[5] })
+        }
+        elseif ($line -match '(?:warning|error)\s+NU190[1-4]:') {
+            $unparsed++
+        }
+        if ($line -match '(?:warning|error)\s+(NU1900|NU1905):') { $null = $auditWarnings.Add($Matches[1]) }
+        if ($line -match '(?:warning|error)\s+(NU1603|NU1605|NU1608|NU1701):') { $null = $resolutionWarnings.Add($Matches[1]) }
+    }
+    $unique = @($rows | Sort-Object -Property { "$($_.package)/$($_.version)/$($_.code)/$($_.advisory)" } -Unique)
+    [pscustomobject]@{
+        advisories=$unique; unparsed=$unparsed
+        auditWarnings=@($auditWarnings | Sort-Object)
+        resolutionWarnings=@($resolutionWarnings | Sort-Object)
+    }
+}
+
+# Exercise parser, deduplication and adverse conditions before consuming logs.
+$sample = "warning NU1903: Package 'Synthetic' 1.0.0 has a known high severity vulnerability, https://example.invalid/advisory"
+$control = Read-Advisories @($sample, $sample, 'warning NU1900: unavailable', 'warning NU1605: downgrade', 'warning NU1902: unrecognized format')
+if ($control.advisories.Count -ne 1 -or $control.advisories[0].severity -cne 'high' -or
+    $control.unparsed -ne 1 -or 'NU1900' -notin $control.auditWarnings -or 'NU1605' -notin $control.resolutionWarnings) {
+    throw 'Dependency advisory parser self-check failed.'
+}
+
+Push-Location $root
+try {
+    $inventory = Get-Content -Raw -LiteralPath (Join-Path $LogDirectory 'resolved-inventory.json') | ConvertFrom-Json
+    $logs = @('restore.txt','contract-restore.txt')
+    $lines = foreach ($name in $logs) {
+        $path = Join-Path $LogDirectory $name
+        if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { throw "Missing restore evidence: $name" }
+        Get-Content -LiteralPath $path
+    }
+    $result = Read-Advisories @($lines)
+    $packages = @($inventory.projects | ForEach-Object { $_.targets } | ForEach-Object { $_.packages } | ForEach-Object { $_.package } | Sort-Object -Unique)
+    if ($packages.Count -ne $inventory.distinctPackageVersions -or $inventory.projectCount -ne 17) { throw 'Resolved package inventory inconsistent.' }
+    $counts = [ordered]@{}
+    foreach ($severity in @('low','moderate','high','critical')) {
+        $counts[$severity] = @($result.advisories | Where-Object { $_.severity -eq $severity }).Count
+    }
+    $affected = @($result.advisories | Group-Object -Property { "$($_.package)/$($_.version)" } | ForEach-Object {
+        $key = $_.Name
+        $consumers = @($inventory.projects | Where-Object {
+            $key -in @($_.targets | ForEach-Object { $_.packages } | ForEach-Object { $_.package })
+        } | ForEach-Object { $_.project } | Sort-Object -Unique)
+        [ordered]@{ packageVersion=$key; advisoryCount=$_.Count; productionConsumers=$consumers }
+    })
+    $blockers = [System.Collections.Generic.List[string]]::new()
+    if ($counts.high + $counts.critical -gt 0) { $blockers.Add('High or critical NuGet advisories observed.') }
+    if ($result.auditWarnings.Count -gt 0 -or $result.unparsed -gt 0) { $blockers.Add('Audit source or advisory parsing evidence incomplete.') }
+    if ($result.resolutionWarnings.Count -gt 0) { $blockers.Add('Dependency resolution or compatibility warnings observed.') }
+    $commit = (& git rev-parse HEAD | Select-Object -First 1)
+    if ($LASTEXITCODE -ne 0) { throw 'Cannot resolve current commit.' }
+    $report = [ordered]@{
+        schemaVersion=1; commit=$commit; auditRequested='all/low'; evidenceFiles=$logs
+        productionProjectCount=$inventory.projectCount; productionPackageVersionCount=$packages.Count
+        productionProjectsWithoutAssets=@($inventory.projects | Where-Object { -not $_.assetsPresent } | ForEach-Object { $_.project })
+        advisoryCounts=$counts; affectedPackages=$affected; advisories=@($result.advisories)
+        auditWarningCodes=@($result.auditWarnings); resolutionWarningCodes=@($result.resolutionWarnings)
+        unparsedAdvisoryWarningLines=$result.unparsed
+        observedReleaseBlockers=@($blockers.ToArray())
+        releaseApproved=$false
+        scope='Observed restore-warning diagnostics only. Audit source freshness, all project-level suppression/effective settings, test graph inventory, native binaries, framework support, and distribution approval require independent evidence. No warnings is not proof of safety.'
+    }
+    $report | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath (Join-Path $LogDirectory 'dependency-security.json') -Encoding utf8
+    Write-Host "Dependency evidence: $($packages.Count) production package/version pairs; low=$($counts.low), moderate=$($counts.moderate), high=$($counts.high), critical=$($counts.critical). Release not approved."
+    if ($blockers.Count -gt 0) {
+        Write-Warning ($blockers -join ' ')
+        if ($RequireCleanAdvisoryEvidence) { throw 'Observed dependency security blockers remain.' }
+    }
+}
+finally { Pop-Location }

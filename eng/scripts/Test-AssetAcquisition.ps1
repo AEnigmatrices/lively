@@ -48,6 +48,8 @@ try {
     $bundle = Read-Source 'src/Lively/Lively.Common/Helpers/Archive/ZipExtract.cs'
     $initializer = Read-Source 'src/Lively/Lively/AppInitializer.cs'
     $verified = Read-Source 'src/Lively/Lively.Common/Helpers/Archive/VerifiedAssetDownloader.cs'
+    $webView = Read-Source 'src/Lively/Lively.UI.Shared/Helpers/WebViewUtil.cs'
+    $diskCache = Read-Source 'src/Lively/Lively.UI.WinUI/Services/DiskCacheService.cs'
     $installer = Read-Source 'src/installer/Script_x64.iss'
     $legacyInstaller = Read-Source 'src/installer/Script.iss'
     # A case-insensitive substring match on LoadModel also matches
@@ -71,6 +73,8 @@ try {
         releaseDiscovery = $release.Contains('Mutable release discovery is disabled') -and $release -notmatch 'new\s+GitHubClient|Repository\.Release' -and $release.Contains('StringComparison.Ordinal)')
         bundleBoundary = $bundle.Contains('Automatic bundles require a reviewed asset manifest') -and $initializer -notmatch 'ExtractAssetBundle\s*\(|ZipExtractFile\s*\('
         verifiedPrimitiveInternal = $verified.Contains('internal static class VerifiedAssetDownloader') -and $verified.Contains('AllowAutoRedirect = false') -and $verified.Contains('AutomaticDecompression = DecompressionMethods.None')
+        webViewBootstrapperBoundary = $webView.Contains('Task.FromResult(false);') -and $webView -notmatch 'Process\.Start\s*\(|\.DownloadFile\s*\(|File\.|Directory\.'
+        diskCacheBoundary = $diskCache.Contains('Gallery disk cache is disabled in this fork.') -and $diskCache.Contains('public void RemoveExpired() { }') -and $diskCache -notmatch '\.CreateClient\s*\(|\.GetByteArrayAsync\s*\(|File\.|Directory\.|DirectoryInfo'
         noKnownAcquisitionCallers = $unexpected.Count -eq 0
         installersBlocked = $installer -match '(?m)^#error ' -and $legacyInstaller -match '(?m)^#error '
         inventoryPositiveControls = $sourceFiles.Count -gt 100 -and @($references | Where-Object { $_.path -eq 'src/Lively/Lively.Common/Helpers/Archive/VerifiedAssetDownloader.cs' -and $_.category -eq 'httpTransport' }).Count -gt 0 -and @($references | Where-Object { $_.path -eq 'src/installer/Script_x64.iss' -and $_.category -eq 'buildAcquisition' }).Count -gt 0
