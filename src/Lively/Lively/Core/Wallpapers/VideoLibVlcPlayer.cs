@@ -23,7 +23,7 @@ namespace Lively.Core.Wallpapers
     public class VideoLibVlcPlayer : IWallpaper, IProcessBackedWallpaper
     {
         private static readonly NLog.Logger Logger = NLog.LogManager.GetCurrentClassLogger();
-        private readonly TaskCompletionSource<Exception> tcsProcessWait = new();
+        private readonly PlayerWindowReadiness windowReadiness = new();
         private readonly TaskCompletionSource contentReadyTcs = new();
         private bool IsContentReady => contentReadyTcs.Task.IsCompleted;
         private readonly Process process;
@@ -32,7 +32,6 @@ namespace Lively.Core.Wallpapers
         private static int globalCount;
         private readonly int uniqueId;
         private int currentVolume = 0;
-        private bool isInitialized;
         private bool isMuted;
 
         public event EventHandler Exited;
@@ -46,7 +45,7 @@ namespace Lively.Core.Wallpapers
 
         public LibraryModel Model { get; }
 
-        public IntPtr Handle { get; private set; }
+        public IntPtr Handle => windowReadiness.Handle;
 
         public IntPtr InputHandle { get; private set; }
 
@@ -99,6 +98,7 @@ namespace Lively.Core.Wallpapers
 
         public void Close()
         {
+            windowReadiness.TryFail(new OperationCanceledException("Wallpaper startup was stopped."));
             if (IsExited)
                 return;
 
@@ -107,6 +107,7 @@ namespace Lively.Core.Wallpapers
 
         public void Terminate()
         {
+            windowReadiness.TryFail(new OperationCanceledException("Wallpaper startup was stopped."));
             if (IsExited)
                 return;
 
@@ -140,9 +141,9 @@ namespace Lively.Core.Wallpapers
                 Pid = process.Id;
                 process.BeginOutputReadLine();
 
-                await tcsProcessWait.Task;
-                if (tcsProcessWait.Task.Result is not null)
-                    throw tcsProcessWait.Task.Result;
+                await windowReadiness.WaitAsync(PlayerWindowReadiness.StartupTimeout);
+                if (IsExited || process.HasExited)
+                    throw new InvalidOperationException(Properties.Resources.LivelyExceptionGeneral);
             }
             catch (Exception)
             {
@@ -154,26 +155,28 @@ namespace Lively.Core.Wallpapers
 
         private void Proc_Exited(object sender, EventArgs e)
         {
+            IsExited = true;
+            // 87 = ERROR_INVALID_PARAMETER. Preserve the existing specialized startup error.
+            // Signal readiness before cleanup, even if reading the exit code fails.
+            int? exitCode = null;
+            try { exitCode = process.ExitCode; }
+            catch (Exception ex) { Logger.Warn(ex, "Could not read VLC exit code."); }
+            windowReadiness.TryFail(exitCode == 87
+                ? new WallpaperPluginException("Error initializing. Unknown options are passed.")
+                : new InvalidOperationException(Properties.Resources.LivelyExceptionGeneral));
+            Logger.Info($"libVlc{uniqueId}: Process exited with exit code: {exitCode}");
             Watchdog?.Remove(process);
-            Logger.Info($"libVlc{uniqueId}: Process exited with exit code: {process?.ExitCode}");
-            if (!isInitialized)
-            {
-                // 87 = ERROR_INVALID_PARAMETER
-                // Ref: <https://learn.microsoft.com/en-us/windows/win32/debug/system-error-codes--0-499->
-                if (process is not null && process.ExitCode == 87)
-                    tcsProcessWait.TrySetResult(new WallpaperPluginException("Error initializing. Unknown options are passed."));
-                else
-                    tcsProcessWait.TrySetResult(new InvalidOperationException(Properties.Resources.LivelyExceptionGeneral));
-            }
             process.OutputDataReceived -= Proc_OutputDataReceived;
             process?.Dispose();
-            IsExited = true;
             Exited?.Invoke(this, EventArgs.Empty);
         }
 
         private async void Proc_OutputDataReceived(object sender, DataReceivedEventArgs e)
         {
-            //When the redirected stream is closed, a null line is sent to the event handler.
+            // EOF can precede Exited. Let Exited preserve its specialized error code;
+            // if the child stays alive without stdout, the readiness deadline still fails startup.
+            if (e.Data is null)
+                return;
             if (!string.IsNullOrEmpty(e.Data))
             {
                 IpcMessage obj = null;
@@ -216,26 +219,17 @@ namespace Lively.Core.Wallpapers
                 switch (obj.Type)
                 {
                     case MessageType.msg_hwnd:
-                        if (!isInitialized)
+                        try
                         {
-                            Exception error = null;
-                            try
-                            {
-                                Handle = new IntPtr(((LivelyMessageHwnd)obj).Hwnd);
-                            }
-                            catch (Exception ie)
-                            {
-                                error = ie;
-                            }
-                            finally
-                            {
-                                isInitialized = true;
-                                tcsProcessWait.TrySetResult(error);
-                            }
+                            windowReadiness.TrySetHandle(new IntPtr(((LivelyMessageHwnd)obj).Hwnd));
+                        }
+                        catch (Exception ie)
+                        {
+                            windowReadiness.TryFail(ie);
                         }
                         break;
                     case MessageType.msg_wploaded:
-                        if (!IsLoaded)
+                        if (!IsExited && !IsLoaded && (!windowReadiness.IsCompleted || windowReadiness.IsReady))
                         {
                             IsLoaded = true;
                             Loaded?.Invoke(this, EventArgs.Empty);

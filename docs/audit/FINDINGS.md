@@ -296,3 +296,6 @@ B7.5a/b1 superseding evidence: central production package versions verified with
 ## B7 consolidated superseding evidence
 
 F025–F034, F051/F052/F054/F055/F060/F095: all 17 production projects now .NET 11, native gRPC transport eliminated, six retired package identities absent, central production package versions and 18 authentic tracked lock files verified under locked restores, 247 contracts passed. See [B7 closure](../implementation/B07-shared-convergence.md). No blanket closure of remaining package upgrade, provenance, deployment graph or runtime findings. F094–F134 and F176–F200 revalidate selectively in [B8](../implementation/B08-process-reliability.md), including prior B3 owned-handle fixes; no assertion all historical defects still exist.
+
+
+B8.1a superseding evidence for F115: WMF window readiness now bounded, eleven linked readiness tests passed (258 total) at f132553, run 49105046522. VLC migration candidate follows; CefSharp/WebView2 and runtime behavior remain open. See [B8](../implementation/B08-process-reliability.md).
