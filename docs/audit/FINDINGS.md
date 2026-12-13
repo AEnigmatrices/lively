@@ -301,3 +301,5 @@ F025–F034, F051/F052/F054/F055/F060/F095: all 17 production projects now .NET 
 B8.1a superseding evidence for F115: WMF window readiness now bounded, eleven linked readiness tests passed (258 total) at f132553, run 49105046522. VLC migration candidate follows; CefSharp/WebView2 and runtime behavior remain open. See [B8](../implementation/B08-process-reliability.md).
 
 B8.1b superseding evidence for F115: VLC bounded readiness candidate verified with 258 contracts at 03b7f6d, run 49105702397. CefSharp paired-handle candidate follows; WebView2 and actual runtime behavior remain open.
+
+B8.1c superseding evidence for F115: CefSharp bounded paired-handle readiness verified with 262 contracts at 489d5ac, run 49106695572. WebView2 migration candidate follows; actual renderer and desktop behavior remain open.

@@ -23,7 +23,7 @@ namespace Lively.Core.Wallpapers
     public class WebWebView2 : IWallpaper, IProcessBackedWallpaper
     {
         private static readonly NLog.Logger Logger = NLog.LogManager.GetCurrentClassLogger();
-        private readonly TaskCompletionSource<Exception> tcsProcessWait = new();
+        private readonly PlayerWindowReadiness windowReadiness = new();
         private readonly TaskCompletionSource contentReadyTcs = new();
         private bool IsContentReady => contentReadyTcs.Task.IsCompleted;
         private readonly Process process;
@@ -32,7 +32,6 @@ namespace Lively.Core.Wallpapers
         private static int globalCount;
         private readonly int uniqueId;
         private int currentVolume = 0;
-        private bool isInitialized;
         private bool isMuted;
 
         public event EventHandler Exited;
@@ -44,9 +43,9 @@ namespace Lively.Core.Wallpapers
 
         public LibraryModel Model { get; }
 
-        public IntPtr Handle { get; private set; }
+        public IntPtr Handle => windowReadiness.Handle;
 
-        public IntPtr InputHandle { get; private set; }
+        public IntPtr InputHandle => windowReadiness.InputHandle;
 
         public int? Pid { get; private set; } = null;
 
@@ -113,6 +112,7 @@ namespace Lively.Core.Wallpapers
 
         public void Close()
         {
+            windowReadiness.TryFail(new OperationCanceledException("Wallpaper startup was stopped."));
             if (IsExited)
                 return;
 
@@ -191,9 +191,9 @@ namespace Lively.Core.Wallpapers
                 Pid = process.Id;
                 process.BeginOutputReadLine();
 
-                await tcsProcessWait.Task;
-                if (tcsProcessWait.Task.Result is not null)
-                    throw tcsProcessWait.Task.Result;
+                await windowReadiness.WaitAsync(PlayerWindowReadiness.StartupTimeout);
+                if (IsExited || process.HasExited)
+                    throw new InvalidOperationException(Properties.Resources.LivelyExceptionGeneral);
             }
             catch (Exception)
             {
@@ -205,29 +205,31 @@ namespace Lively.Core.Wallpapers
 
         private void Proc_Exited(object sender, EventArgs e)
         {
-            Watchdog?.Remove(process);
-            Logger.Info($"Wv2{uniqueId}: Process exited with exit code: {process?.ExitCode}");
-            if (!isInitialized)
+            IsExited = true;
+            // Preserve missing-runtime (2) and invalid-parameter (87) startup errors.
+            int? exitCode = null;
+            try { exitCode = process.ExitCode; }
+            catch (Exception ex) { Logger.Warn(ex, "Could not read WebView2 exit code."); }
+            Exception startupError = exitCode switch
             {
-                // 2 = ERROR_FILE_NOT_FOUND
-                // 87 = ERROR_INVALID_PARAMETER
-                // Ref: <https://learn.microsoft.com/en-us/windows/win32/debug/system-error-codes--0-499->
-                if (process is not null && process.ExitCode == 2)
-                    tcsProcessWait.TrySetResult(new WallpaperWebView2NotFoundException());
-                else if (process is not null && process.ExitCode == 87)
-                    tcsProcessWait.TrySetResult(new WallpaperPluginException("Error initializing. Unknown options are passed."));
-                else
-                    tcsProcessWait.TrySetResult(new InvalidOperationException(Properties.Resources.LivelyExceptionGeneral));
-            }
+                2 => new WallpaperWebView2NotFoundException(),
+                87 => new WallpaperPluginException("Error initializing. Unknown options are passed."),
+                _ => new InvalidOperationException(Properties.Resources.LivelyExceptionGeneral)
+            };
+            windowReadiness.TryFail(startupError);
+            Logger.Info($"Wv2{uniqueId}: Process exited with exit code: {exitCode}");
+            Watchdog?.Remove(process);
             process.OutputDataReceived -= Proc_OutputDataReceived;
             process?.Dispose();
-            IsExited = true;
             Exited?.Invoke(this, EventArgs.Empty);
         }
 
         private async void Proc_OutputDataReceived(object sender, DataReceivedEventArgs e)
         {
-            //When the redirected stream is closed, a null line is sent to the event handler.
+            // EOF can precede Exited; preserve specialized startup errors.
+            // If the child stays alive without stdout, the window deadline resolves startup.
+            if (e.Data is null)
+                return;
             if (!string.IsNullOrEmpty(e.Data))
             {
                 IpcMessage obj = null;
@@ -270,40 +272,30 @@ namespace Lively.Core.Wallpapers
                 switch (obj.Type)
                 {
                     case MessageType.msg_hwnd:
-                        if (!isInitialized)
+                        if (!windowReadiness.IsCompleted && !IsExited)
                         {
-                            Exception error = null;
                             try
                             {
-                                //CefBrowserWindow
+                                // Preserve WebView2's two-level browser child-window discovery.
                                 var handle = new IntPtr(((LivelyMessageHwnd)obj).Hwnd);
-                                //WindowsForms10.Window.8.app.0.141b42a_r9_ad1
-                                var chrome_WidgetWin_0 = NativeMethods.FindWindowEx(handle, IntPtr.Zero, "Chrome_WidgetWin_0", null);
-                                if (!chrome_WidgetWin_0.Equals(IntPtr.Zero))
-                                {
-                                    this.InputHandle = NativeMethods.FindWindowEx(chrome_WidgetWin_0, IntPtr.Zero, "Chrome_WidgetWin_1", null);
-                                }
-                                Handle = process.GetProcessWindow(true);
+                                if (handle == IntPtr.Zero)
+                                    throw new InvalidOperationException("Browser reported an empty window handle.");
 
-                                if (IntPtr.Equals(Handle, IntPtr.Zero) || IntPtr.Equals(InputHandle, IntPtr.Zero))
-                                    throw new Exception("Browser input/window handle NULL.");
-
-                                // We are doing this player side.
-                                // WindowUtil.RemoveWindowFromTaskbar(Handle);
+                                var chromeWidgetWindow = NativeMethods.FindWindowEx(handle, IntPtr.Zero, "Chrome_WidgetWin_0", null);
+                                var inputHandle = chromeWidgetWindow != IntPtr.Zero
+                                    ? NativeMethods.FindWindowEx(chromeWidgetWindow, IntPtr.Zero, "Chrome_WidgetWin_1", null)
+                                    : IntPtr.Zero;
+                                var windowHandle = process.GetProcessWindow(true);
+                                windowReadiness.TrySetHandles(windowHandle, inputHandle);
                             }
                             catch (Exception ie)
                             {
-                                error = ie;
-                            }
-                            finally
-                            {
-                                isInitialized = true;
-                                tcsProcessWait.TrySetResult(error);
+                                windowReadiness.TryFail(ie);
                             }
                         }
                         break;
                     case MessageType.msg_wploaded:
-                        if (!IsLoaded)
+                        if (!IsExited && !IsLoaded && (!windowReadiness.IsCompleted || windowReadiness.IsReady))
                         {
                             IsLoaded = true;
                             Loaded?.Invoke(this, EventArgs.Empty);
@@ -322,6 +314,7 @@ namespace Lively.Core.Wallpapers
 
         public void Terminate()
         {
+            windowReadiness.TryFail(new OperationCanceledException("Wallpaper startup was stopped."));
             if (IsExited)
                 return;
 

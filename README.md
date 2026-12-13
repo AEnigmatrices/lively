@@ -14,7 +14,7 @@ An independent engineering fork of [Lively Wallpaper](https://github.com/lively-
 
 ## Development
 
-The working branch is `core-separation`. Stage A is complete; Stage B is in progress. B1–B7 source/build/contract milestones are complete (7/12). The [B7 checkpoint](https://github.com/AEnigmatrices/lively/actions/runs/49101955663) compiled all 17 production projects on .NET 11, verified 18 tracked NuGet locks under locked restores, passed 247 contract tests, eliminated the redundant native gRPC runtime and retained all release blocks. B8 process and service reliability is in progress (WMF and VLC readiness verified with 258 contracts; CefSharp candidate pending CI). Actual desktop/runtime compatibility, payload/installer acceptance and performance have not been verified.
+The working branch is `core-separation`. Stage A is complete; Stage B is in progress. B1–B7 source/build/contract milestones are complete (7/12). The [B7 checkpoint](https://github.com/AEnigmatrices/lively/actions/runs/49101955663) compiled all 17 production projects on .NET 11, verified 18 tracked NuGet locks under locked restores, passed 247 contract tests, eliminated the redundant native gRPC runtime and retained all release blocks. B8 process and service reliability is in progress (WMF, VLC and CefSharp readiness verified with 262 contracts; WebView2 candidate pending CI). Actual desktop/runtime compatibility, payload/installer acceptance and performance have not been verified.
 
 See [documentation](docs/README.md), [status](docs/STATUS.md), [roadmap](docs/ROADMAP.md), [agent instructions](AGENTS.md) and [handover](docs/HANDOVER.md).
 
