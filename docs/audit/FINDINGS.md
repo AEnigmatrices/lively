@@ -292,3 +292,7 @@ B7.4b2 first candidate failed the intended absence gate because WinUI still expl
 B7.4b2 superseding evidence: F054/F060 both historical security-pin identities absent in all verified restore graphs and full tests/security gates passed. Central production package management candidate preserves exact pre-refactor version expressions and requires graph fingerprint equality. See [B7](../implementation/B07-shared-convergence.md).
 
 B7.5a/b1 superseding evidence: central production package versions verified without changes to 27 restore graphs; all 18 original NuGet-generated locks verified, exact-byte transfer succeeded. B7.5b2 commits original blobs and requires locked restores; CI pending. See [B7](../implementation/B07-shared-convergence.md).
+
+## B7 consolidated superseding evidence
+
+F025–F034, F051/F052/F054/F055/F060/F095: all 17 production projects now .NET 11, native gRPC transport eliminated, six retired package identities absent, central production package versions and 18 authentic tracked lock files verified under locked restores, 247 contracts passed. See [B7 closure](../implementation/B07-shared-convergence.md). No blanket closure of remaining package upgrade, provenance, deployment graph or runtime findings. F094–F134 and F176–F200 revalidate selectively in [B8](../implementation/B08-process-reliability.md), including prior B3 owned-handle fixes; no assertion all historical defects still exist.
