@@ -19,8 +19,7 @@ namespace Lively.Core.Wallpapers
     public class VideoWmfProcess : IWallpaper, IProcessBackedWallpaper
     {
         private static readonly NLog.Logger Logger = NLog.LogManager.GetCurrentClassLogger();
-        private readonly TaskCompletionSource<Exception> tcsProcessWait = new();
-        private bool isInitialized;
+        private readonly PlayerWindowReadiness windowReadiness = new();
         private readonly Process process;
         public Process OwnedProcess => process;
         public IWatchdogService Watchdog { private get; set; }
@@ -36,7 +35,7 @@ namespace Lively.Core.Wallpapers
 
         public LibraryModel Model { get; }
 
-        public IntPtr Handle { get; private set; }
+        public IntPtr Handle => windowReadiness.Handle;
 
         public IntPtr InputHandle { get; private set; }
 
@@ -103,9 +102,9 @@ namespace Lively.Core.Wallpapers
                 Pid = process.Id;
                 process.BeginOutputReadLine();
 
-                await tcsProcessWait.Task;
-                if (tcsProcessWait.Task.Result is not null)
-                    throw tcsProcessWait.Task.Result;
+                await windowReadiness.WaitAsync(PlayerWindowReadiness.StartupTimeout);
+                if (IsExited || process.HasExited)
+                    throw new InvalidOperationException(Properties.Resources.LivelyExceptionGeneral);
             }
             catch (Exception)
             {
@@ -117,25 +116,27 @@ namespace Lively.Core.Wallpapers
 
         private void Proc_Exited(object sender, EventArgs e)
         {
+            // Signal before watchdog cleanup/disposal so startup cannot depend on either.
+            windowReadiness.TryFail(new InvalidOperationException(Properties.Resources.LivelyExceptionGeneral));
+            IsExited = true;
             Watchdog?.Remove(process);
-            if (!isInitialized)
-            {
-                //Exited with no error and without even firing OutputDataReceived; probably some external factor.
-                tcsProcessWait.TrySetResult(new InvalidOperationException(Properties.Resources.LivelyExceptionGeneral));
-            }
             process.OutputDataReceived -= Proc_OutputDataReceived;
             process?.Dispose();
-            IsExited = true;
             Exited?.Invoke(this, EventArgs.Empty);
         }
 
         private void Proc_OutputDataReceived(object sender, DataReceivedEventArgs e)
         {
-            //When the redirected stream is closed, a null line is sent to the event handler.
+            // EOF is terminal for window readiness; blank lines are not EOF.
+            if (e.Data is null)
+            {
+                windowReadiness.TryFail(new InvalidOperationException(Properties.Resources.LivelyExceptionGeneral));
+                return;
+            }
             if (!string.IsNullOrEmpty(e.Data))
             {
                 Logger.Info($"Wmf{uniqueId}: {e.Data}");
-                if (!isInitialized || !IsLoaded)
+                if (!IsExited && (!windowReadiness.IsCompleted || (windowReadiness.IsReady && !IsLoaded)))
                 {
                     IpcMessage obj;
                     try
@@ -148,21 +149,18 @@ namespace Lively.Core.Wallpapers
                         return;
                     }
 
+                    if (obj is null)
+                        return;
+
                     if (obj.Type == MessageType.msg_hwnd)
                     {
-                        Exception error = null;
                         try
                         {
-                            Handle = new IntPtr(((LivelyMessageHwnd)obj).Hwnd);
+                            windowReadiness.TrySetHandle(new IntPtr(((LivelyMessageHwnd)obj).Hwnd));
                         }
                         catch (Exception ie)
                         {
-                            error = ie;
-                        }
-                        finally
-                        {
-                            isInitialized = true;
-                            tcsProcessWait.TrySetResult(error);
+                            windowReadiness.TryFail(ie);
                         }
                     }
                     else if (obj.Type == MessageType.msg_wploaded)
@@ -196,6 +194,7 @@ namespace Lively.Core.Wallpapers
 
         public void Terminate()
         {
+            windowReadiness.TryFail(new OperationCanceledException("Wallpaper startup was stopped."));
             if (IsExited)
                 return;
 

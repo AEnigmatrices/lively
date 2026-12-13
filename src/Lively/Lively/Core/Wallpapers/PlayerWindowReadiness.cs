@@ -1,0 +1,52 @@
+#nullable enable
+using System;
+using System.Threading;
+using System.Threading.Tasks;
+
+namespace Lively.Core.Wallpapers
+{
+    // One window-startup attempt. First terminal signal wins; failure never publishes a handle.
+    // A result value (rather than a faulted background task) also permits exit before the waiter starts.
+    internal sealed class PlayerWindowReadiness
+    {
+        internal static readonly TimeSpan StartupTimeout = TimeSpan.FromSeconds(30);
+
+        private readonly record struct Outcome(IntPtr Handle, Exception? Error);
+        private readonly TaskCompletionSource<Outcome> completion = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        internal bool IsCompleted => completion.Task.IsCompleted;
+        internal IntPtr Handle => completion.Task.IsCompletedSuccessfully ? completion.Task.Result.Handle : IntPtr.Zero;
+        internal bool IsReady => Handle != IntPtr.Zero;
+
+        internal bool TrySetHandle(IntPtr handle) => handle == IntPtr.Zero
+            ? TryFail(new InvalidOperationException("Wallpaper player reported an empty window handle."))
+            : completion.TrySetResult(new Outcome(handle, null));
+
+        internal bool TryFail(Exception error)
+        {
+            ArgumentNullException.ThrowIfNull(error);
+            return completion.TrySetResult(new Outcome(IntPtr.Zero, error));
+        }
+
+        internal async Task WaitAsync(TimeSpan timeout, CancellationToken cancellationToken = default)
+        {
+            if (timeout < TimeSpan.Zero || timeout > TimeSpan.FromMilliseconds(uint.MaxValue - 1))
+                throw new ArgumentOutOfRangeException(nameof(timeout), "A finite startup timeout is required.");
+
+            using var deadline = new CancellationTokenSource();
+            using var cancellation = cancellationToken.Register(() =>
+                TryFail(new OperationCanceledException(cancellationToken)));
+            using var expiry = deadline.Token.Register(() =>
+                TryFail(new TimeoutException("Wallpaper player window readiness timed out.")));
+
+            if (timeout == TimeSpan.Zero)
+                deadline.Cancel();
+            else
+                deadline.CancelAfter(timeout);
+
+            var outcome = await completion.Task.ConfigureAwait(false);
+            if (outcome.Error is not null)
+                throw outcome.Error;
+        }
+    }
+}
