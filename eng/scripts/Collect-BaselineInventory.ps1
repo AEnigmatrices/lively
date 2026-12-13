@@ -36,7 +36,7 @@ foreach ($match in [regex]::Matches($solutionText, $projectPattern)) {
     $platform = $mapping.Groups[2].Value.Trim()
     if ($platform -eq 'Any CPU') { $platform = 'AnyCPU' }
     $project = Join-Path $solutionRoot $relativePath
-    $raw = & $MSBuild $project /nologo /nr:false "/p:Configuration=$configuration" "/p:Platform=$platform" '-getProperty:TargetFramework,TargetFrameworks,TargetFrameworkVersion,Platform,PlatformTarget,Prefer32Bit,OutputType,AssemblyName,OutputPath,RuntimeIdentifier,RuntimeIdentifiers,SelfContained,WindowsAppSDKSelfContained,ProjectAssetsFile,MSBuildProjectExtensionsPath' 2>&1
+    $raw = & $MSBuild $project /nologo /nr:false "/p:Configuration=$configuration" "/p:Platform=$platform" '-getProperty:TargetFramework,TargetFrameworks,TargetFrameworkVersion,Platform,PlatformTarget,Prefer32Bit,OutputType,AssemblyName,OutputPath,RuntimeIdentifier,RuntimeIdentifiers,SelfContained,WindowsAppSDKSelfContained,ManagePackageVersionsCentrally,CentralPackageTransitivePinningEnabled,CentralPackageVersionOverrideEnabled,ProjectAssetsFile,MSBuildProjectExtensionsPath' 2>&1
     if ($LASTEXITCODE -ne 0) { throw "Property evaluation failed for $name : $($raw -join ' ')" }
     $properties = ($raw -join [Environment]::NewLine | ConvertFrom-Json -AsHashtable).Properties
     $assetsPath = $properties.ProjectAssetsFile

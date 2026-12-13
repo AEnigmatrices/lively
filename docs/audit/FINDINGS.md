@@ -288,3 +288,5 @@ B7.4a superseding evidence: F054 four framework-provided references removed, no 
 B7.4b1 superseding evidence: WebView2 unused WPF wrapper removed and WindowsBase MSB3277 conflict eliminated without suppression; actual rendering remains B11. F054/F060: two historical security pins candidate for retirement only under a stricter full absence gate and continued advisory audit; see [B7](../implementation/B07-shared-convergence.md). Verification pending.
 
 B7.4b2 first candidate failed the intended absence gate because WinUI still explicitly referenced System.Private.Uri [4.3.2]; no vulnerable resolution observed, no contract execution. Corrected missed declaration; gate retained. See [B7](../implementation/B07-shared-convergence.md) for exact evidence and pending verification.
+
+B7.4b2 superseding evidence: F054/F060 both historical security-pin identities absent in all verified restore graphs and full tests/security gates passed. Central production package management candidate preserves exact pre-refactor version expressions and requires graph fingerprint equality. See [B7](../implementation/B07-shared-convergence.md).

@@ -57,8 +57,8 @@
     <ProjectReference Include="..\Lively.Common.Services\Lively.Common.Services.csproj" />
     <ProjectReference Include="..\Lively.Common\Lively.Common.csproj" />
     <ProjectReference Include="..\Lively.Models\Lively.Models.csproj" />
-    <PackageReference Include="CefSharp.WinForms.NETCore" Version="[158.0.70]" />
-    <PackageReference Include="CommandLineParser" Version="2.9.1" />
+    <PackageReference Include="CefSharp.WinForms.NETCore" />
+    <PackageReference Include="CommandLineParser" />
   </ItemGroup>
   <!-- Keep the vendor package immutable; constrain only the fork's build output. -->
   <Target Name="ApplyForkBrowserSubprocessRuntimePolicy" AfterTargets="Build" Condition="'$(DesignTimeBuild)' != 'true'">

@@ -56,7 +56,7 @@
   <ItemGroup>
     <ProjectReference Include="..\Lively.Common\Lively.Common.csproj" />
     <ProjectReference Include="..\Lively.Models\Lively.Models.csproj" />
-    <PackageReference Include="LibVLCSharp.WinForms" Version="3.9.4" />
-    <PackageReference Include="VideoLAN.LibVLC.Windows" Version="3.0.21" />
+    <PackageReference Include="LibVLCSharp.WinForms" />
+    <PackageReference Include="VideoLAN.LibVLC.Windows" />
   </ItemGroup>
 </Project>
