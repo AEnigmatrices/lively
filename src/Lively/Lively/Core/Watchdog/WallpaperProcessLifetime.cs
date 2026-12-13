@@ -16,6 +16,56 @@ namespace Lively.Core.Watchdog
         }
     }
 
+    // Both the native Process.Exited event and a successful retained-handle wait
+    // can observe the same exit. Claim before reading ExitCode, which can reenter.
+    internal sealed class WallpaperExitGuard
+    {
+        private int claimed;
+        internal bool TryClaim() => Interlocked.Exchange(ref claimed, 1) == 0;
+    }
+
+    // Lazily owns a cancellation source for one native startup operation.
+    // Dispose only when the consumer has finished, never while it is awaiting.
+    internal sealed class WallpaperStartupCancellation
+    {
+        private readonly object gate = new();
+        private CancellationTokenSource source;
+        private bool stopped;
+        private bool completed;
+
+        internal CancellationToken Begin()
+        {
+            lock (gate)
+            {
+                if (completed || source != null)
+                    throw new InvalidOperationException("Startup cancellation already used.");
+                if (stopped)
+                    throw new OperationCanceledException("Wallpaper startup was stopped.");
+                source = new CancellationTokenSource();
+                return source.Token;
+            }
+        }
+
+        internal void Cancel()
+        {
+            lock (gate)
+            {
+                stopped = true;
+                source?.Cancel();
+            }
+        }
+
+        internal void Complete()
+        {
+            lock (gate)
+            {
+                completed = true;
+                source?.Dispose();
+                source = null;
+            }
+        }
+    }
+
     internal static class WallpaperProcessLifetime
     {
         // No window/IPC readiness wait before transferring the actual handle.

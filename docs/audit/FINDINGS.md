@@ -325,3 +325,5 @@ B8.2g superseding evidence for F116/F133/F134: standalone VLC retained-handle sh
 B8.2h superseding evidence for F116/F133/F134: all seven process-backed shutdown migrations compiled and 286 contracts passed at a98e286, run 49117924412. B8.2i candidate addresses shared launch/cleanup boundary; Core async removal and actual native acceptance remain open.
 
 B8.2i superseding evidence for F116/F133/F134: cross-player launch and failed-start protection verified at e017097, run 49118814909 (293 contracts). B8.2j candidate addresses pending output subscription cleanup and bounded screenshot response waits; explicit resource and native acceptance remain open.
+
+B8.2j superseding evidence for F116/F133/F134: bounded screenshot/output request contracts verified at 04fb372, run 49128009443 (300 contracts). B8.2k candidate addresses confirmed exit observation and native startup cancellation resources; actual renderer and Core asynchronous acceptance remain open.

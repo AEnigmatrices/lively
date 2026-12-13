@@ -203,4 +203,61 @@ public sealed class WallpaperProcessLifetimeTests
         }
         finally { StopIfStarted(child); }
     }
+
+    [TestMethod]
+    public void ExitObservationClaimsOnlyOnceEvenOnReentry()
+    {
+        var guard = new WallpaperExitGuard();
+        Assert.IsTrue(guard.TryClaim());
+        Assert.IsFalse(guard.TryClaim());
+    }
+
+    [TestMethod]
+    public async Task NativeEventAndHandleConfirmationHaveOneExitObserver()
+    {
+        var guard = new WallpaperExitGuard();
+        var claims = await Task.WhenAll(Enumerable.Range(0, 8)
+            .Select(_ => Task.Run(guard.TryClaim))).WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.AreEqual(1, claims.Count(claim => claim));
+    }
+
+    [TestMethod]
+    public void StartupCancellationBeforeBeginPreventsAllocation()
+    {
+        var startup = new WallpaperStartupCancellation();
+        startup.Cancel();
+        Assert.ThrowsExactly<OperationCanceledException>(() => startup.Begin());
+        startup.Complete();
+        startup.Cancel();
+    }
+
+    [TestMethod]
+    public void StartupCancellationRemainsUsableUntilConsumerCompletes()
+    {
+        var startup = new WallpaperStartupCancellation();
+        var token = startup.Begin();
+        int notifications = 0;
+        using (token.Register(() => notifications++))
+        {
+            startup.Cancel();
+            startup.Cancel();
+            Assert.IsTrue(token.IsCancellationRequested);
+            Assert.AreEqual(1, notifications);
+        }
+        startup.Complete();
+        startup.Complete();
+        startup.Cancel();
+        Assert.ThrowsExactly<InvalidOperationException>(() => startup.Begin());
+    }
+
+    [TestMethod]
+    public void CompletedStartupDoesNotCancelAnAlreadyFinishedConsumer()
+    {
+        var startup = new WallpaperStartupCancellation();
+        var token = startup.Begin();
+        startup.Complete();
+        startup.Cancel();
+        Assert.IsFalse(token.IsCancellationRequested);
+        Assert.ThrowsExactly<InvalidOperationException>(() => startup.Begin());
+    }
 }

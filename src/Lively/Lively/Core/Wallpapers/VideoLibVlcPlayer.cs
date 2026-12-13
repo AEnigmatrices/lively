@@ -35,6 +35,7 @@ namespace Lively.Core.Wallpapers
         private Task<OwnedShutdownOutcome> shutdownTask;
         private bool starting;
         private bool exitCleanupClaimed;
+        private readonly WallpaperExitGuard exitObservation = new();
         private volatile bool stopRequested;
         private volatile bool isExited;
         public Process OwnedProcess => process;
@@ -147,6 +148,9 @@ namespace Lively.Core.Wallpapers
             {
                 var outcome = pending.GetAwaiter().GetResult();
                 Logger.Info($"libVlc{uniqueId}: Shutdown outcome: {outcome}");
+                // A signalled retained handle proves exit even if Process.Exited is delayed.
+                Proc_Exited(process, EventArgs.Empty);
+                CleanupExited();
             }
             catch (Exception error)
             {
@@ -248,7 +252,7 @@ namespace Lively.Core.Wallpapers
         {
             lock (lifetimeGate)
             {
-                if (IsExited)
+                if (!exitObservation.TryClaim())
                     return;
 
                 // Preserve exit code 87 before cleanup disposes the Process.
@@ -270,7 +274,7 @@ namespace Lively.Core.Wallpapers
         {
             lock (lifetimeGate)
             {
-                if (starting || exitCleanupClaimed)
+                if (!IsExited || starting || exitCleanupClaimed)
                     return;
 
                 exitCleanupClaimed = true;
@@ -292,11 +296,19 @@ namespace Lively.Core.Wallpapers
             }
             finally
             {
-                process.Exited -= Proc_Exited;
-                process.OutputDataReceived -= Proc_OutputDataReceived;
-                process.Dispose();
+                try
+                {
+                    process.Exited -= Proc_Exited;
+                    process.OutputDataReceived -= Proc_OutputDataReceived;
+                    process.Dispose();
+                }
+                catch (Exception error)
+                {
+                    Logger.Error(error, "Wallpaper process resource cleanup failed.");
+                }
             }
-            Exited?.Invoke(this, EventArgs.Empty);
+            try { Exited?.Invoke(this, EventArgs.Empty); }
+            catch (Exception error) { Logger.Error(error, "Wallpaper exit subscriber failed."); }
         }
 
         private async void Proc_OutputDataReceived(object sender, DataReceivedEventArgs e)

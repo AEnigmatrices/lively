@@ -35,7 +35,7 @@ namespace Lively.Core.Wallpapers
         public bool IsExited => isExited;
 
         private static readonly NLog.Logger Logger = NLog.LogManager.GetCurrentClassLogger();
-        private readonly CancellationTokenSource ctsProcessWait = new CancellationTokenSource();
+        private readonly WallpaperStartupCancellation startupCancellation = new();
         private readonly Process process;
         private readonly object lifetimeGate = new();
         private readonly WallpaperLaunchGuard launchGuard = new();
@@ -43,6 +43,7 @@ namespace Lively.Core.Wallpapers
         private Task<OwnedShutdownOutcome> shutdownTask;
         private bool starting;
         private bool exitCleanupClaimed;
+        private readonly WallpaperExitGuard exitObservation = new();
         private volatile bool stopRequested;
         private volatile bool isExited;
         public Process OwnedProcess => process;
@@ -100,7 +101,7 @@ namespace Lively.Core.Wallpapers
             lock (lifetimeGate)
             {
                 stopRequested = true;
-                ctsProcessWait.Cancel();
+                startupCancellation.Cancel();
                 owned = shutdown;
                 if (owned == null)
                 {
@@ -125,6 +126,9 @@ namespace Lively.Core.Wallpapers
             {
                 var outcome = pending.GetAwaiter().GetResult();
                 Logger.Info($"Program{uniqueId}: Shutdown outcome: {outcome}");
+                // A signalled retained handle proves exit even if Process.Exited is delayed.
+                Proc_Exited(process, EventArgs.Empty);
+                CleanupExited();
             }
             catch (Exception error)
             {
@@ -214,11 +218,11 @@ namespace Lively.Core.Wallpapers
                         starting = true;
                         try
                         {
+                            startupToken = startupCancellation.Begin();
                             process.Exited += Proc_Exited;
                             WallpaperProcessLifetime.Start(process, Watchdog,
                                 child => shutdown = OwnedProcessShutdown.Capture(child));
                             Pid = process.Id;
-                            startupToken = ctsProcessWait.Token;
                         }
                         finally
                         {
@@ -259,20 +263,25 @@ namespace Lively.Core.Wallpapers
 
                 throw;
             }
+            finally
+            {
+                // Window discovery and any startup delay have finished before disposal.
+                startupCancellation.Complete();
+            }
         }
 
         private void Proc_Exited(object sender, EventArgs e)
         {
             lock (lifetimeGate)
             {
-                if (IsExited)
+                if (!exitObservation.TryClaim())
                     return;
 
                 int? exitCode = null;
                 try { exitCode = process.ExitCode; }
                 catch (Exception ex) { Logger.Warn(ex, "Could not read external program exit code."); }
                 isExited = true;
-                ctsProcessWait.Cancel();
+                startupCancellation.Cancel();
                 Logger.Info($"Program{uniqueId}: Process exited with exit code: {exitCode}");
             }
 
@@ -283,7 +292,7 @@ namespace Lively.Core.Wallpapers
         {
             lock (lifetimeGate)
             {
-                if (starting || exitCleanupClaimed)
+                if (!IsExited || starting || exitCleanupClaimed)
                     return;
 
                 exitCleanupClaimed = true;
@@ -305,10 +314,18 @@ namespace Lively.Core.Wallpapers
             }
             finally
             {
-                process.Exited -= Proc_Exited;
-                process.Dispose();
+                try
+                {
+                    process.Exited -= Proc_Exited;
+                    process.Dispose();
+                }
+                catch (Exception error)
+                {
+                    Logger.Error(error, "Wallpaper process resource cleanup failed.");
+                }
             }
-            Exited?.Invoke(this, EventArgs.Empty);
+            try { Exited?.Invoke(this, EventArgs.Empty); }
+            catch (Exception error) { Logger.Error(error, "Wallpaper exit subscriber failed."); }
         }
 
         public void SetVolume(int volume)
