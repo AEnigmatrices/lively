@@ -13,7 +13,7 @@ $projects = @(
     @{ key='commandline'; project='Lively.Utility.Commandline'; directory='bin/x64/Release/net11.0'; modern=$true; expectedTfm='net11.0' },
     @{ key='consoleDemo'; project='Lively.Utility.ConsoleDemo'; directory='bin/x64/Release/net11.0'; modern=$true; expectedTfm='net11.0' },
     @{ key='cef'; project='Lively.Player.CefSharp'; directory='bin/x64/Release'; modern=$false },
-    @{ key='webview2'; project='Lively.Player.WebView2'; directory='bin/x64/Release'; modern=$false },
+    @{ key='webview2'; project='Lively.Player.WebView2'; directory='bin/x64/Release/net11.0-windows'; modern=$true; expectedTfm='net11.0'; desktop=$true; guiHost=$true },
     @{ key='wmf'; project='Lively.Player.Wmf'; directory='bin/x64/Release/net11.0-windows'; modern=$true; expectedTfm='net11.0'; desktop=$true; guiHost=$true },
     @{ key='libvlc'; project='Lively.Player.Vlc'; directory='bin/Release'; modern=$false }
 )

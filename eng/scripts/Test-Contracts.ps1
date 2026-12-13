@@ -150,6 +150,33 @@ try {
     $wmfProjection = @($wmfFiles | Where-Object { [IO.Path]::GetFileName($_.path) -in @('Microsoft.Windows.SDK.NET.dll','WinRT.Runtime.dll') })
     if ($wmfRootBlocked.Count -ne 0 -or $wmfProjection.Count -ne 0) { throw 'Unexpected WMF root architecture or implicit Windows SDK projection.' }
     Write-Host 'Verified WMF x64 apphost and managed assembly, no root blocked architecture or implicit WinRT projections; distribution denied.'
+    $webViewFiles = @($utilityNative.files | Where-Object { $_.project -ceq 'Lively.Player.WebView2' })
+    foreach ($required in @('AEnigmatrices.Lively.Player.WebView2.exe','AEnigmatrices.Lively.Player.WebView2.dll')) {
+        $entry = @($webViewFiles | Where-Object { $_.path -ceq $required })
+        if ($entry.Count -ne 1 -or $entry[0].machine -cne '0x8664' -or $entry[0].architectureDisposition -cne 'x64-header-review-required' -or $entry[0].distributionApproved -ne $false) {
+            throw "Unexpected WebView2 executable or managed assembly architecture: $required."
+        }
+    }
+    $webViewRootBlocked = @($webViewFiles | Where-Object { $_.path -notmatch '/' -and $_.architectureDisposition -match '^(block-|exclude-)' })
+    $webViewProjection = @($webViewFiles | Where-Object { [IO.Path]::GetFileName($_.path) -in @('Microsoft.Windows.SDK.NET.dll','WinRT.Runtime.dll') })
+    $loaders = @($webViewFiles | Where-Object { [IO.Path]::GetFileName($_.path) -ceq 'WebView2Loader.dll' -and $_.architectureDisposition -eq 'x64-header-review-required' -and $_.machine -eq '0x8664' -and -not $_.hasClrDirectory })
+    if ($webViewRootBlocked.Count -ne 0 -or $webViewProjection.Count -ne 0 -or $loaders.Count -lt 1) {
+        throw 'Unexpected WebView2 root architecture, missing x64 native loader or implicit Windows SDK projection.'
+    }
+    $modernServices = @($libraryEvidence | Where-Object { $_['project'] -ceq 'Lively.Common.Services' -and $_['tfm'] -ceq 'net11.0' })
+    $copiedServices = @($webViewFiles | Where-Object { $_.path -ceq 'Lively.Common.Services.dll' })
+    if ($modernServices.Count -ne 1 -or $copiedServices.Count -ne 1 -or $modernServices[0]['sha256'] -cne $copiedServices[0].sha256) {
+        throw 'WebView2 Common.Services DLL does not match the compiled modern target.'
+    }
+    $webViewInventory = @($libraryInventory.projects | Where-Object { $_.project -ceq 'Lively.Player.WebView2' })
+    if ($webViewInventory.Count -ne 1 -or @($webViewInventory[0].targets).Count -lt 1) { throw 'Missing WebView2 restore graphs.' }
+    foreach ($graph in $webViewInventory[0].targets) {
+        $browserSdk = @($graph.packages | ForEach-Object { $_.package } | Where-Object { $_ -match '^Microsoft[.]Web[.]WebView2/' })
+        if ($browserSdk.Count -ne 1 -or $browserSdk[0] -cne 'Microsoft.Web.WebView2/1.0.3595.46') {
+            throw "Unexpected WebView2 SDK resolution in $($graph.target)."
+        }
+    }
+    Write-Host 'Verified WebView2 x64 apphost/assembly/loader, modern Common.Services byte match, unchanged browser SDK and no implicit WinRT projections; distribution denied.'
     & (Join-Path $PSScriptRoot 'Collect-WinUIWorkloadsAttribution.ps1') -LogDirectory $LogDirectory
     & (Join-Path $PSScriptRoot 'Test-B4Security.ps1') -LogDirectory $LogDirectory
 }

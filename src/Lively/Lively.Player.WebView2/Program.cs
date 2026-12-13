@@ -12,6 +12,8 @@ namespace Lively.Player.WebView2
         [STAThread]
         static void Main()
         {
+            // Preserve the former Framework App.config DPI policy before creating any windows.
+            Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
             // ERROR_FILE_NOT_FOUND
             // Ref: <https://learn.microsoft.com/en-us/windows/win32/debug/system-error-codes--0-499->
             if (!IsWebView2Available())
