@@ -80,7 +80,8 @@ try {
     }
     # Browser wrapper and Chromium native runtime must resolve as the
     # upstream package's coordinated release set, not independent upgrades.
-    $cefRequired = @('CefSharp.Common/158.0.70', 'CefSharp.WinForms/158.0.70',
+    $cefRequired = @('CefSharp.Common.NETCore/158.0.70', 'CefSharp.WinForms.NETCore/158.0.70',
+        'chromiumembeddedframework.runtime/158.0.7',
         'chromiumembeddedframework.runtime.win-x64/158.0.7')
     $cefAllowed = $cefRequired + @('chromiumembeddedframework.runtime.win-x86/158.0.7',
         'chromiumembeddedframework.runtime.win-arm64/158.0.7')

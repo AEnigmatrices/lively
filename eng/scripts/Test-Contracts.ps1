@@ -207,6 +207,44 @@ try {
         }
     }
     Write-Host "Verified VLC x64 apphost/assembly/native engine and $($vlcPlugins.Count) x64 plugins; alternate runtime files remain excluded; distribution denied."
+    $cefFiles = @($utilityNative.files | Where-Object { $_.project -ceq 'Lively.Player.CefSharp' })
+    $cefOutput = Join-Path $root 'src/Lively/Lively.Player.CefSharp/bin/x64/Release/net11.0-windows'
+    $subprocessConfig = Join-Path $cefOutput 'CefSharp.BrowserSubprocess.runtimeconfig.json'
+    if (-not (Test-Path -LiteralPath $subprocessConfig -PathType Leaf)) { throw 'Missing CefSharp browser subprocess runtime configuration.' }
+    $subprocessRuntime = Get-Content -Raw -LiteralPath $subprocessConfig | ConvertFrom-Json
+    $subprocessRuntime | ConvertTo-Json -Depth 15 | Set-Content -LiteralPath (Join-Path $LogDirectory 'runtime-cef-subprocess.json') -Encoding utf8
+    foreach ($required in @('AEnigmatrices.Lively.Player.CefSharp.exe','AEnigmatrices.Lively.Player.CefSharp.dll',
+        'libcef.dll','chrome_elf.dll','CefSharp.BrowserSubprocess.exe','Ijwhost.dll')) {
+        $entry = @($cefFiles | Where-Object { $_.path -ceq $required })
+        if ($entry.Count -ne 1 -or $entry[0].machine -cne '0x8664' -or $entry[0].architectureDisposition -cne 'x64-header-review-required' -or $entry[0].distributionApproved -ne $false) {
+            throw "Unexpected CefSharp executable or native engine architecture: $required."
+        }
+        if ($required -in @('libcef.dll','chrome_elf.dll','CefSharp.BrowserSubprocess.exe','Ijwhost.dll') -and $entry[0].hasClrDirectory) {
+            throw "Expected native CefSharp binary or apphost: $required."
+        }
+    }
+    foreach ($required in @('CefSharp.BrowserSubprocess.dll','CefSharp.BrowserSubprocess.Core.dll','CefSharp.Core.dll',
+        'CefSharp.dll','CefSharp.WinForms.dll','CefSharp.BrowserSubprocess.deps.json','CefSharp.BrowserSubprocess.runtimeconfig.json')) {
+        $file = Join-Path $cefOutput $required
+        if (-not (Test-Path -LiteralPath $file -PathType Leaf) -or (Get-Item -LiteralPath $file).Length -le 0) {
+            throw "Missing modern CefSharp output: $required."
+        }
+    }
+    $cefBlocked = @($cefFiles | Where-Object { $_.architectureDisposition -match '^block-' -or $_.distributionApproved -ne $false })
+    $cefProjection = @($cefFiles | Where-Object { [IO.Path]::GetFileName($_.path) -in @('Microsoft.Windows.SDK.NET.dll','WinRT.Runtime.dll') })
+    if ($cefBlocked.Count -ne 0 -or $cefProjection.Count -ne 0) { throw 'Unexpected CefSharp blocked architecture or implicit WinRT projection.' }
+    $cefServices = @($cefFiles | Where-Object { $_.path -ceq 'Lively.Common.Services.dll' })
+    if ($modernServices.Count -ne 1 -or $cefServices.Count -ne 1 -or $cefServices[0].sha256 -cne $modernServices[0]['sha256']) {
+        throw 'CefSharp Common.Services DLL does not match the compiled modern target.'
+    }
+    $cefInventory = @($libraryInventory.projects | Where-Object { $_.project -ceq 'Lively.Player.CefSharp' })
+    if ($cefInventory.Count -ne 1) { throw 'Missing CefSharp project inventory.' }
+    $cefProperties = $cefInventory[0].properties
+    if ($cefProperties.TargetFramework -cne 'net11.0-windows' -or $cefProperties.Platform -cne 'x64' -or
+        $cefProperties.PlatformTarget -cne 'x64' -or $cefProperties.RuntimeIdentifier -cne 'win-x64' -or
+        $cefProperties.Prefer32Bit -cne 'false' -or $cefProperties.SelfContained -cne 'false' -or
+        @($cefInventory[0].targets).Count -ne 2) { throw 'Unexpected evaluated CefSharp architecture or target.' }
+    Write-Host 'Verified CefSharp modern x64 player and subprocess payload, modern Common.Services byte match; subprocess runtime configuration retained for review; distribution denied.'
     & (Join-Path $PSScriptRoot 'Collect-WinUIWorkloadsAttribution.ps1') -LogDirectory $LogDirectory
     & (Join-Path $PSScriptRoot 'Test-B4Security.ps1') -LogDirectory $LogDirectory
 }

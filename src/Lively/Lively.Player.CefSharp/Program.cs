@@ -13,6 +13,8 @@ namespace Lively.Player.CefSharp
         [STAThread]
         static void Main()
         {
+            // Preserve the former Framework App.config DPI policy before creating windows.
+            Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
             try
             {
                 //Deleting old CEF logfile if any.
