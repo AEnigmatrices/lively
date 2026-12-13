@@ -8,8 +8,8 @@ $contract = Get-Content -Raw (Join-Path $root 'docs/architecture/installation-id
 $projects = @(
     @{ key='core'; project='Lively'; directory='bin/x64/Release/net11.0-windows10.0.18362.0'; modern=$true; expectedTfm='net11.0'; desktop=$true },
     @{ key='ui'; project='Lively.UI.WinUI'; directory='bin/x64/Release/net11.0-windows10.0.22621.0'; modern=$true; expectedTfm='net11.0'; winui=$true },
-    @{ key='watchdog'; project='Lively.Utility.Watchdog'; directory='bin/x64/Release/net11.0'; modern=$true; expectedTfm='net11.0'; watchdogHost=$true },
-    @{ key='screensaver'; project='Lively.Utility.Screensaver'; directory='bin/x64/Release'; modern=$false },
+    @{ key='watchdog'; project='Lively.Utility.Watchdog'; directory='bin/x64/Release/net11.0'; modern=$true; expectedTfm='net11.0'; utilityGuiHost=$true },
+    @{ key='screensaver'; project='Lively.Utility.Screensaver'; directory='bin/x64/Release/net11.0-windows10.0.18362.0'; modern=$true; expectedTfm='net11.0'; utilityGuiHost=$true },
     @{ key='commandline'; project='Lively.Utility.Commandline'; directory='bin/x64/Release/net11.0'; modern=$true; expectedTfm='net11.0' },
     @{ key='consoleDemo'; project='Lively.Utility.ConsoleDemo'; directory='bin/x64/Release/net11.0'; modern=$true; expectedTfm='net11.0' },
     @{ key='cef'; project='Lively.Player.CefSharp'; directory='bin/x64/Release'; modern=$false },
@@ -34,9 +34,9 @@ $evidence = foreach ($entry in $projects) {
     $actual = [Reflection.AssemblyName]::GetAssemblyName((Join-Path $directory $assembly)).Name
     if ($actual -cne $base) { throw "Managed assembly identity mismatch: $actual != $base" }
     $record = [ordered]@{ project=$entry.project; executable=$name; assembly=$actual; outputDirectory=$entry.directory; files=$required }
-    if ($entry.ContainsKey('watchdogHost') -and $entry.watchdogHost) {
+    if ($entry.ContainsKey('utilityGuiHost') -and $entry.utilityGuiHost) {
         $assemblyVersion = [Reflection.AssemblyName]::GetAssemblyName((Join-Path $directory $assembly)).Version.ToString()
-        if ($assemblyVersion -cne '1.0.0.0') { throw 'Watchdog assembly version changed.' }
+        if ($assemblyVersion -cne '1.0.0.0') { throw "Utility assembly version changed: $name." }
         $stream = [IO.File]::OpenRead((Join-Path $directory $name))
         try {
             $reader = [System.Reflection.PortableExecutable.PEReader]::new($stream, [System.Reflection.PortableExecutable.PEStreamOptions]::LeaveOpen)
@@ -44,7 +44,7 @@ $evidence = foreach ($entry in $projects) {
                 $headers = $reader.PEHeaders
                 if ([int]$headers.CoffHeader.Machine -ne 0x8664 -or $null -eq $headers.PEHeader -or
                     [int]$headers.PEHeader.Subsystem -ne 2 -or $null -ne $headers.CorHeader) {
-                    throw 'Expected a native x64 Windows GUI watchdog apphost.'
+                    throw "Expected a native x64 Windows GUI utility apphost: $name."
                 }
                 $record['appHostMachine'] = '0x8664'
                 $record['appHostSubsystem'] = 'WindowsGui'
@@ -54,7 +54,7 @@ $evidence = foreach ($entry in $projects) {
         }
         finally { $stream.Dispose() }
         foreach ($legacyConfig in @("$name.config", "$base.dll.config")) {
-            if (Test-Path -LiteralPath (Join-Path $directory $legacyConfig)) { throw 'Obsolete watchdog Framework configuration remains.' }
+            if (Test-Path -LiteralPath (Join-Path $directory $legacyConfig)) { throw "Obsolete utility Framework configuration remains: $name." }
         }
     }
     if ($entry.ContainsKey('expectedTfm')) {

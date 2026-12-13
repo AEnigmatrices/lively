@@ -29,7 +29,7 @@ Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "Lively.Common.Services", "L
 EndProject
 Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "Lively.ML", "Lively.ML\Lively.ML.csproj", "{DD803B4B-E0A1-4C28-8473-9A7EB17D58B2}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Lively.Utility.Screensaver", "Lively.Utility.Screensaver\Lively.Utility.Screensaver.csproj", "{DE3A7521-77D2-462A-A25D-BF020EA5A77B}"
+Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "Lively.Utility.Screensaver", "Lively.Utility.Screensaver\Lively.Utility.Screensaver.csproj", "{DE3A7521-77D2-462A-A25D-BF020EA5A77B}"
 EndProject
 Project("{D954291E-2A0B-460D-934E-DC6B0785DB48}") = "Lively.UI.Shared", "Lively.UI.Shared\Lively.UI.Shared.shproj", "{0C64467B-8EF0-4896-85B1-0D8020ECEAB3}"
 EndProject

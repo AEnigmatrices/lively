@@ -125,15 +125,20 @@ try {
     & (Join-Path $PSScriptRoot 'Test-AssetAcquisition.ps1') -LogDirectory $LogDirectory
     & (Join-Path $PSScriptRoot 'Collect-DependencySecurity.ps1') -LogDirectory $LogDirectory
     & (Join-Path $PSScriptRoot 'Collect-NativeOutputEvidence.ps1') -LogDirectory $LogDirectory
-    $watchdogNative = Get-Content -Raw -LiteralPath (Join-Path $LogDirectory 'native-output-evidence.json') | ConvertFrom-Json
-    $watchdogFiles = @($watchdogNative.files | Where-Object { $_.project -ceq 'Lively.Utility.Watchdog' })
-    $expectedWatchdogFiles = @('AEnigmatrices.Lively.Watchdog.exe','AEnigmatrices.Lively.Watchdog.dll')
-    if ($watchdogFiles.Count -ne 2 -or
-        @($expectedWatchdogFiles | Where-Object { $_ -cnotin $watchdogFiles.path }).Count -ne 0 -or
-        @($watchdogFiles | Where-Object { $_.machine -cne '0x8664' -or $_.distributionApproved -ne $false -or $_.architectureDisposition -cne 'x64-header-review-required' }).Count -ne 0) {
-        throw 'Unexpected watchdog native output architecture or payload.'
+    $utilityNative = Get-Content -Raw -LiteralPath (Join-Path $LogDirectory 'native-output-evidence.json') | ConvertFrom-Json
+    foreach ($utility in @(
+        @{ project='Lively.Utility.Watchdog'; assembly='AEnigmatrices.Lively.Watchdog' },
+        @{ project='Lively.Utility.Screensaver'; assembly='AEnigmatrices.Lively.Screensaver' }
+    )) {
+        $utilityFiles = @($utilityNative.files | Where-Object { $_.project -ceq $utility.project })
+        $expectedUtilityFiles = @("$($utility.assembly).exe", "$($utility.assembly).dll")
+        if ($utilityFiles.Count -ne 2 -or
+            @($expectedUtilityFiles | Where-Object { $_ -cnotin $utilityFiles.path }).Count -ne 0 -or
+            @($utilityFiles | Where-Object { $_.machine -cne '0x8664' -or $_.distributionApproved -ne $false -or $_.architectureDisposition -cne 'x64-header-review-required' }).Count -ne 0) {
+            throw "Unexpected utility native output architecture or payload: $($utility.project)."
+        }
+        Write-Host "Verified $($utility.project) x64 apphost and managed assembly; distribution denied."
     }
-    Write-Host 'Verified watchdog x64 apphost and managed assembly; distribution denied.'
     & (Join-Path $PSScriptRoot 'Collect-WinUIWorkloadsAttribution.ps1') -LogDirectory $LogDirectory
     & (Join-Path $PSScriptRoot 'Test-B4Security.ps1') -LogDirectory $LogDirectory
 }
