@@ -81,10 +81,11 @@ try {
     if (-not (Test-Path -LiteralPath $solution)) { throw "Solution missing: $solution" }
     $common = @($solution, '/nologo', '/m', '/nr:false', '/p:Configuration=Release', '/p:Platform=x64', '/v:minimal')
     # Keep imports out of binary logs; do not pass secrets or signing credentials.
-    Invoke-LoggedNative -Executable $msbuild -Arguments ($common + @('/t:Restore', '/p:NuGetAudit=true', '/p:NuGetAuditMode=all', '/p:NuGetAuditLevel=low', "/bl:$logs/restore.binlog;ProjectImports=None")) -LogFile (Join-Path $logs 'restore.txt')
+    Invoke-LoggedNative -Executable $msbuild -Arguments ($common + @('/t:Restore', '/p:RestorePackagesWithLockFile=true', '/p:NuGetAudit=true', '/p:NuGetAuditMode=all', '/p:NuGetAuditLevel=low', "/bl:$logs/restore.binlog;ProjectImports=None")) -LogFile (Join-Path $logs 'restore.txt')
     Invoke-LoggedNative -Executable $msbuild -Arguments ($common + @('/t:Build', "/bl:$logs/build.binlog;ProjectImports=None")) -LogFile (Join-Path $logs 'build.txt')
     Write-Inventory 'Restore and compilation completed successfully. Not a release or runtime verification.'
     & (Join-Path $PSScriptRoot 'Collect-BaselineInventory.ps1') -MSBuild $msbuild -Solution $solution -LogDirectory $logs
+    & (Join-Path $PSScriptRoot 'Collect-NuGetLocks.ps1') -LogDirectory $logs -ProductionOnly
 }
 finally {
     Pop-Location
