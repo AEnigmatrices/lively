@@ -54,6 +54,18 @@ try {
     $result = Read-Advisories @($lines)
     $packages = @($inventory.projects | ForEach-Object { $_.targets } | ForEach-Object { $_.packages } | ForEach-Object { $_.package } | Sort-Object -Unique)
     if ($packages.Count -ne $inventory.distinctPackageVersions -or $inventory.projectCount -ne 17) { throw 'Resolved package inventory inconsistent.' }
+    # Require exactly the reviewed Magick package pair in production and
+    # contract restore graphs. This is a resolution gate, not binary approval.
+    $expectedMagick = @('Magick.NET.Core/15.1.2', 'Magick.NET-Q8-AnyCPU/15.1.2')
+    $productionMagick = @($packages | Where-Object { $_ -match '^Magick\.NET' })
+    $testAssets = Get-Content -Raw -LiteralPath (Join-Path $root 'tests/Lively.Tests.Contracts/obj/project.assets.json') | ConvertFrom-Json -AsHashtable
+    $testMagick = @($testAssets.targets.Values | ForEach-Object { $_.Keys } | Where-Object { $_ -match '^Magick\.NET' } | Sort-Object -Unique)
+    foreach ($graph in @(@{ name='production'; packages=$productionMagick }, @{ name='contracts'; packages=$testMagick })) {
+        if (@($graph.packages).Count -ne $expectedMagick.Count -or
+            @($expectedMagick | Where-Object { $_ -cnotin $graph.packages }).Count -ne 0) {
+            throw "Unexpected Magick.NET resolution in $($graph.name): $($graph.packages -join ', ')"
+        }
+    }
     $counts = [ordered]@{}
     foreach ($severity in @('low','moderate','high','critical')) {
         $counts[$severity] = @($result.advisories | Where-Object { $_.severity -eq $severity }).Count
@@ -75,6 +87,7 @@ try {
         schemaVersion=1; commit=$commit; auditRequested='all/low'; evidenceFiles=$logs
         productionProjectCount=$inventory.projectCount; productionPackageVersionCount=$packages.Count
         productionProjectsWithoutAssets=@($inventory.projects | Where-Object { -not $_.assetsPresent } | ForEach-Object { $_.project })
+        magickResolution=@{ expected=$expectedMagick; production=$productionMagick; contracts=$testMagick }
         advisoryCounts=$counts; affectedPackages=$affected; advisories=@($result.advisories)
         auditWarningCodes=@($result.auditWarnings); resolutionWarningCodes=@($result.resolutionWarnings)
         unparsedAdvisoryWarningLines=$result.unparsed
