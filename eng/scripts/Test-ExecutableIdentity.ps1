@@ -42,11 +42,7 @@ $evidence = foreach ($entry in $projects) {
         }
         $framework = $options['framework']
         if ($null -eq $framework -or $framework['name'] -cne 'Microsoft.NETCore.App' -or
-            $framework['version'] -notmatch '^11[.]\d+[.]\d+
-    Write-Host "Verified executable identity: $name"
-}
-@($evidence) | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath (Join-Path $LogDirectory 'executable-identities.json') -Encoding utf8
- -or $options.ContainsKey('includedFrameworks')) {
+            $framework['version'] -notmatch '^11[.]\d+[.]\d+$' -or $options.ContainsKey('includedFrameworks')) {
             throw "Expected framework-dependent .NET 11 runtime configuration: $name."
         }
         $record['runtimeTfm'] = $options['tfm']
