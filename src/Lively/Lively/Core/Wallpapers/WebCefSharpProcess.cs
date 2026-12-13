@@ -25,6 +25,14 @@ namespace Lively.Core.Wallpapers
         private readonly TaskCompletionSource contentReadyTcs = new();
         private bool IsContentReady => contentReadyTcs.Task.IsCompleted;
         private readonly Process process;
+        private readonly object lifetimeGate = new();
+        private readonly object stdinGate = new();
+        private OwnedProcessShutdown shutdown;
+        private Task<OwnedShutdownOutcome> shutdownTask;
+        private bool starting;
+        private bool exitCleanupClaimed;
+        private volatile bool stopRequested;
+        private volatile bool isExited;
         public Process OwnedProcess => process;
         public IWatchdogService Watchdog { private get; set; }
         private static int globalCount;
@@ -49,7 +57,7 @@ namespace Lively.Core.Wallpapers
 
         public string LivelyPropertyCopyPath { get; }
 
-        public bool IsExited { get; private set; }
+        public bool IsExited => isExited;
 
         public WebCefSharpProcess(string path,
             LibraryModel model,
@@ -127,19 +135,47 @@ namespace Lively.Core.Wallpapers
 
             try
             {
-                process.Exited += Proc_Exited;
-                process.OutputDataReceived += Proc_OutputDataReceived;
-                WallpaperProcessLifetime.Start(process, Watchdog);
-                Pid = process.Id;
-                process.BeginOutputReadLine();
+                try
+                {
+                    lock (lifetimeGate)
+                    {
+                        if (stopRequested)
+                            throw new OperationCanceledException("Wallpaper startup was stopped.");
+
+                        starting = true;
+                        try
+                        {
+                            process.Exited += Proc_Exited;
+                            process.OutputDataReceived += Proc_OutputDataReceived;
+                            WallpaperProcessLifetime.Start(process, Watchdog,
+                                child => shutdown = OwnedProcessShutdown.Capture(child));
+                            Pid = process.Id;
+                            process.BeginOutputReadLine();
+                        }
+                        finally
+                        {
+                            starting = false;
+                        }
+                    }
+                }
+                finally
+                {
+                    // Exited can be raised synchronously while the process is being registered.
+                    if (IsExited)
+                        CleanupExited();
+                }
 
                 await windowReadiness.WaitAsync(PlayerWindowReadiness.StartupTimeout);
-                if (IsExited || process.HasExited)
+                if (stopRequested || IsExited || process.HasExited)
                     throw new InvalidOperationException(Properties.Resources.LivelyExceptionGeneral);
             }
-            catch (Exception)
+            catch (Exception startupError)
             {
-                Terminate();
+                try { Terminate(); }
+                catch (Exception shutdownError)
+                {
+                    throw new AggregateException("CefSharp startup and shutdown failed.", startupError, shutdownError);
+                }
 
                 throw;
             }
@@ -147,18 +183,55 @@ namespace Lively.Core.Wallpapers
 
         private void Proc_Exited(object sender, EventArgs e)
         {
-            IsExited = true;
-            // 87 = ERROR_INVALID_PARAMETER. Preserve the existing specialized startup error.
-            int? exitCode = null;
-            try { exitCode = process.ExitCode; }
-            catch (Exception ex) { Logger.Warn(ex, "Could not read CefSharp exit code."); }
-            windowReadiness.TryFail(exitCode == 87
-                ? new WallpaperPluginException("Error initializing. Unknown options are passed.")
-                : new InvalidOperationException(Properties.Resources.LivelyExceptionGeneral));
-            Logger.Info($"Cef{uniqueId}: Process exited with exit code: {exitCode}");
-            Watchdog?.Remove(process);
-            process.OutputDataReceived -= Proc_OutputDataReceived;
-            process?.Dispose();
+            lock (lifetimeGate)
+            {
+                if (IsExited)
+                    return;
+
+                int? exitCode = null;
+                try { exitCode = process.ExitCode; }
+                catch (Exception ex) { Logger.Warn(ex, "Could not read CefSharp exit code."); }
+                // Preserve invalid-parameter (87) startup error.
+                windowReadiness.TryFail(exitCode == 87
+                    ? new WallpaperPluginException("Error initializing. Unknown options are passed.")
+                    : new InvalidOperationException(Properties.Resources.LivelyExceptionGeneral));
+                isExited = true;
+                Logger.Info($"Cef{uniqueId}: Process exited with exit code: {exitCode}");
+            }
+
+            CleanupExited();
+        }
+
+        private void CleanupExited()
+        {
+            lock (lifetimeGate)
+            {
+                if (starting || exitCleanupClaimed)
+                    return;
+
+                exitCleanupClaimed = true;
+                if (shutdown != null && (shutdownTask == null || shutdownTask.IsCompleted))
+                {
+                    shutdown.Dispose();
+                    shutdown = null;
+                }
+                // Otherwise the stop caller releases the retained handle after the wait ends.
+            }
+
+            try
+            {
+                Watchdog?.Remove(process);
+            }
+            catch (Exception error)
+            {
+                Logger.Error(error, "CefSharp watchdog release failed.");
+            }
+            finally
+            {
+                process.Exited -= Proc_Exited;
+                process.OutputDataReceived -= Proc_OutputDataReceived;
+                process.Dispose();
+            }
             Exited?.Invoke(this, EventArgs.Empty);
         }
 
@@ -210,7 +283,7 @@ namespace Lively.Core.Wallpapers
                 switch (obj.Type)
                 {
                     case MessageType.msg_hwnd:
-                        if (!windowReadiness.IsCompleted && !IsExited)
+                        if (!stopRequested && !windowReadiness.IsCompleted && !IsExited)
                         {
                             try
                             {
@@ -230,7 +303,7 @@ namespace Lively.Core.Wallpapers
                         }
                         break;
                     case MessageType.msg_wploaded:
-                        if (!IsExited && !IsLoaded && (!windowReadiness.IsCompleted || windowReadiness.IsReady))
+                        if (!stopRequested && !IsExited && !IsLoaded && (!windowReadiness.IsCompleted || windowReadiness.IsReady))
                         {
                             IsLoaded = true;
                             Loaded?.Invoke(this, EventArgs.Empty);
@@ -249,20 +322,22 @@ namespace Lively.Core.Wallpapers
 
         private void SendMessage(string msg)
         {
-            if (IsExited)
+            if (stopRequested || IsExited)
                 return;
 
-            try
+            lock (stdinGate)
             {
-                // Setting process StandardInputEncoding to UTF8.
-                process?.StandardInput.WriteLine(msg);
-                // Or convert message to UTF8.
-                //byte[] bytes = Encoding.UTF8.GetBytes(msg);
-                //Proc.StandardInput.BaseStream.Write(bytes, 0, bytes.Length);
-            }
-            catch (Exception e)
-            {
-                Logger.Error($"Stdin write fail: {e.Message}");
+                if (stopRequested || IsExited)
+                    return;
+
+                try
+                {
+                    process.StandardInput.WriteLine(msg);
+                }
+                catch (Exception e)
+                {
+                    Logger.Error($"Stdin write fail: {e.Message}");
+                }
             }
         }
 
@@ -271,42 +346,51 @@ namespace Lively.Core.Wallpapers
             SendMessage(JsonConvert.SerializeObject(obj));
         }
 
+        // Preserve the existing immediate-stop policy: simultaneous Cef.Shutdown()
+        // calls historically crashed. Graceful renderer shutdown needs native acceptance.
+        public void Close() => Terminate();
+
         public void Terminate()
         {
-            windowReadiness.TryFail(new OperationCanceledException("Wallpaper startup was stopped."));
-            if (IsExited)
-                return;
-
-            try
+            Task<OwnedShutdownOutcome> pending;
+            OwnedProcessShutdown owned;
+            lock (lifetimeGate)
             {
-                process.Kill();
+                stopRequested = true;
+                windowReadiness.TryFail(new OperationCanceledException("Wallpaper startup was stopped."));
+                owned = shutdown;
+                if (owned == null)
+                    return;
+
+                // Keep the synchronous IWallpaper contract for current Core removal paths.
+                // The worker does not depend on the dispatcher or the Exited callback.
+                pending = shutdownTask = owned.StopAsync(
+                    0, OwnedProcessShutdown.ForceWaitMilliseconds);
             }
-            catch { }
-        }
 
-        public void Close()
-        {
-            if (IsExited)
-                return;
-
-            //Issue: Cef.shutdown() crashing when multiple instance is closed simulataneously.
-            Terminate();
-            /*
             try
             {
-                Proc.Refresh();
-                Proc.StandardInput.WriteLine("lively:terminate");
-                //TODO: Make it Async function.
-                if (!Proc.WaitForExit(4000))
+                var outcome = pending.GetAwaiter().GetResult();
+                Logger.Info($"Cef{uniqueId}: Shutdown outcome: {outcome}");
+            }
+            catch (Exception error)
+            {
+                Logger.Error(error, "CefSharp owned process shutdown failed.");
+                throw;
+            }
+            finally
+            {
+                lock (lifetimeGate)
                 {
-                    Terminate();
+                    // A failure retains the handle for retry unless exit has independently been observed.
+                    if (ReferenceEquals(shutdown, owned) && ReferenceEquals(shutdownTask, pending)
+                        && (pending.IsCompletedSuccessfully || IsExited))
+                    {
+                        shutdown = null;
+                        owned.Dispose();
+                    }
                 }
             }
-            catch
-            {
-                Terminate();
-            }
-            */
         }
 
         public void SetVolume(int volume)
