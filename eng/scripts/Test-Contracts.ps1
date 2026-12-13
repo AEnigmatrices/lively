@@ -224,12 +224,57 @@ try {
         }
     }
     foreach ($required in @('CefSharp.BrowserSubprocess.dll','CefSharp.BrowserSubprocess.Core.dll','CefSharp.Core.dll',
-        'CefSharp.dll','CefSharp.WinForms.dll','CefSharp.BrowserSubprocess.deps.json','CefSharp.BrowserSubprocess.runtimeconfig.json')) {
+        'CefSharp.dll','CefSharp.WinForms.dll','CefSharp.Core.Runtime.dll','CefSharp.BrowserSubprocess.runtimeconfig.json')) {
         $file = Join-Path $cefOutput $required
         if (-not (Test-Path -LiteralPath $file -PathType Leaf) -or (Get-Item -LiteralPath $file).Length -le 0) {
             throw "Missing modern CefSharp output: $required."
         }
     }
+    # The vendor omits a standalone subprocess deps.json. Verify the actual
+    # restored archive instead of manufacturing a dependency manifest.
+    $cefAssets = Get-Content -Raw -LiteralPath (Join-Path $root 'src/Lively/Lively.Player.CefSharp/obj/project.assets.json') | ConvertFrom-Json -AsHashtable
+    $cefPackageKey = 'CefSharp.Common.NETCore/158.0.70'
+    $cefLibrary = $cefAssets.libraries[$cefPackageKey]
+    if ($null -eq $cefLibrary -or $cefLibrary['type'] -cne 'package') { throw 'Missing restored modern CefSharp package.' }
+    $cefLocations = @($cefAssets.packageFolders.Keys | ForEach-Object { Join-Path $_ ([string]$cefLibrary['path']) } | Where-Object { Test-Path -LiteralPath $_ -PathType Container })
+    if ($cefLocations.Count -ne 1) { throw 'Missing or ambiguous CefSharp package cache.' }
+    $cefArchives = @(Get-ChildItem -LiteralPath $cefLocations[0] -Filter '*.nupkg' -File)
+    $cefPackageEvidence = Get-Content -Raw -LiteralPath (Join-Path $LogDirectory 'native-package-evidence.json') | ConvertFrom-Json
+    $cefPrior = @($cefPackageEvidence.packages | Where-Object { $_.package -ceq $cefPackageKey })
+    if ($cefArchives.Count -ne 1 -or $cefPrior.Count -ne 1) { throw 'Missing or ambiguous CefSharp archive evidence.' }
+    $cefArchiveHash = (Get-FileHash -LiteralPath $cefArchives[0].FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+    if ($cefArchiveHash -cne $cefPrior[0].archiveSha256 -or -not $cefPrior[0].rawArchiveMatchesSidecar -or
+        -not $cefPrior[0].computedContentMatchesRestore -or -not $cefPrior[0].metadataContentMatchesRestore) {
+        throw 'CefSharp archive integrity mismatch.'
+    }
+    $cefArchive = [IO.Compression.ZipFile]::OpenRead($cefArchives[0].FullName)
+    try {
+        if ($cefArchive.Entries.Count -gt 10000) { throw 'CefSharp archive entry budget exceeded.' }
+        $subDepsEntries = @($cefArchive.Entries | Where-Object { [IO.Path]::GetFileName($_.FullName) -ieq 'CefSharp.BrowserSubprocess.deps.json' })
+        $subConfigs = @($cefArchive.Entries | Where-Object { $_.FullName -ieq 'runtimes/win-x64/native/CefSharp.BrowserSubprocess.runtimeconfig.json' })
+        if ($subConfigs.Count -ne 1 -or $subConfigs[0].Length -gt 64KB) { throw 'Unexpected x64 subprocess runtimeconfig archive layout.' }
+        $subStream = $subConfigs[0].Open()
+        try { $subArchiveHash = (Get-FileHash -InputStream $subStream -Algorithm SHA256).Hash.ToLowerInvariant() }
+        finally { $subStream.Dispose() }
+        $subConfigEntry = $subConfigs[0].FullName
+    }
+    finally { $cefArchive.Dispose() }
+    $subOutputHash = (Get-FileHash -LiteralPath $subprocessConfig -Algorithm SHA256).Hash.ToLowerInvariant()
+    $subDepsPresent = Test-Path -LiteralPath (Join-Path $cefOutput 'CefSharp.BrowserSubprocess.deps.json')
+    $mainDeps = Join-Path $cefOutput 'AEnigmatrices.Lively.Player.CefSharp.deps.json'
+    $mainDepsHash = (Get-FileHash -LiteralPath $mainDeps -Algorithm SHA256).Hash.ToLowerInvariant()
+    $subReport = [ordered]@{
+        package=$cefPackageKey; archiveSha256=$cefArchiveHash
+        standaloneDepsArchiveEntryCount=$subDepsEntries.Count; standaloneDepsOutputPresent=$subDepsPresent
+        configArchiveEntry=$subConfigEntry; configArchiveSha256=$subArchiveHash; configOutputSha256=$subOutputHash
+        configMatchesVendor=($subArchiveHash -ceq $subOutputHash); mainDepsSha256=$mainDepsHash
+        runtimeOptions=$subprocessRuntime.runtimeOptions; runtimeSelectionVerified=$false; releaseApproved=$false
+    }
+    $subReport | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath (Join-Path $LogDirectory 'cef-subprocess-package-evidence.json') -Encoding utf8
+    if ($subDepsEntries.Count -ne 0 -or $subDepsPresent -or $subArchiveHash -cne $subOutputHash) {
+        throw 'Unexpected CefSharp subprocess dependency manifest or vendor runtimeconfig mismatch.'
+    }
+    Write-Host 'Verified vendor subprocess configuration and intentional absence of standalone deps manifest; actual runtime selection remains unverified.'
     $cefBlocked = @($cefFiles | Where-Object { $_.architectureDisposition -match '^block-' -or $_.distributionApproved -ne $false })
     $cefProjection = @($cefFiles | Where-Object { [IO.Path]::GetFileName($_.path) -in @('Microsoft.Windows.SDK.NET.dll','WinRT.Runtime.dll') })
     if ($cefBlocked.Count -ne 0 -or $cefProjection.Count -ne 0) { throw 'Unexpected CefSharp blocked architecture or implicit WinRT projection.' }
