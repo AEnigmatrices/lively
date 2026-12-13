@@ -119,11 +119,20 @@ $hashMismatches = @($packageEvidence.packages | Where-Object {
     -not $_.metadataContentMatchesRestore -or $null -ne $_.archiveReadError
 } | ForEach-Object { $_.package })
 $manifest = Get-Content -Raw -LiteralPath (Join-Path $root 'eng/asset-trust-manifest.json') | ConvertFrom-Json
+# Records are OrderedDictionary objects; property-name Group-Object
+# does not reliably read their keys. Count explicit keyed values.
+$dispositions = @('x64-header-review-required','neutral-il-review-required','exclude-alternate-runtime','block-non-x64-or-ambiguous','block-ambiguous-clr')
+$dispositionCounts = @(foreach ($disposition in $dispositions) {
+    [ordered]@{ disposition=$disposition; count=@($files | Where-Object { $_['architectureDisposition'] -ceq $disposition }).Count }
+})
+$classifiedCount = 0
+foreach ($row in $dispositionCounts) { $classifiedCount += $row['count'] }
 $checks = [ordered]@{
     outputCoverage=$entrypoints.Count -eq 10 -and $files.Count -ge 10
     peHeadersReadable=$invalid.Count -eq 0
     packageArchiveConsistency=$hashMismatches.Count -eq 0
     classificationControls=$controls.Count -eq 7
+    classificationSummary=$classifiedCount -eq $files.Count -and $files.Count -gt 0
     distributionDenied=@($files | Where-Object { $_.distributionApproved }).Count -eq 0
     manifestDenied=@($manifest.approvedAssets).Count -eq 0 -and -not $manifest.runtimeAcquisitionEnabled
 }
@@ -134,7 +143,7 @@ $report = [ordered]@{
     outputFileCount=$files.Count; entrypoints=@($entrypoints.ToArray())
     nativeOrApphostCount=@($files | Where-Object { -not $_.hasClrDirectory }).Count
     nonX64NativeOrApphost=$nonX64Native
-    architectureDispositionCounts=@($files | Group-Object -Property architectureDisposition | ForEach-Object { [ordered]@{ disposition=$_.Name; count=$_.Count } })
+    architectureDispositionCounts=$dispositionCounts
     blockedOrAlternate=@($files | Where-Object { $_.architectureDisposition -match '^(block-|exclude-)' })
     approvedFileCount=0
     invalidPePaths=@($invalid.ToArray()); packageArchiveMismatches=$hashMismatches
