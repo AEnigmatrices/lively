@@ -169,37 +169,9 @@ namespace Lively.UI.WinUI.Services
 
         public async Task<LibraryModel> ShowDepthWallpaperDialogAsync(string imagePath)
         {
-            var vm = App.Services.GetRequiredService<DepthEstimateWallpaperViewModel>();
-            vm.SelectedImage = imagePath;
-            var depthDialog = new ContentDialog
-            {
-                Title = i18n.GetString("TitleDepthWallpaper/Content"),
-                Content = new DepthEstimateWallpaperView(vm),
-                PrimaryButtonText = i18n.GetString("TextContinue/Content"),
-                SecondaryButtonText = i18n.GetString("Cancel/Content"),
-                DefaultButton = ContentDialogButton.Primary,
-                XamlRoot = App.Services.GetRequiredService<MainWindow>().Content.XamlRoot,
-                SecondaryButtonCommand = vm.CancelCommand,
-                PrimaryButtonCommand = vm.RunCommand,
-                IsPrimaryButtonEnabled = vm.IsModelExists,
-            };
-            vm.OnRequestClose += (_, _) => depthDialog.Hide();
-            depthDialog.Closing += (s, e) =>
-            {
-                if (e.Result == ContentDialogResult.Primary)
-                    e.Cancel = true;
-            };
-            //binding canExecute not working
-            vm.RunCommand.CanExecuteChanged += (_, _) =>
-            {
-                depthDialog.IsPrimaryButtonEnabled = !vm.IsRunning;
-            };
-            vm.CancelCommand.CanExecuteChanged += (s, e) =>
-            {
-                depthDialog.IsSecondaryButtonEnabled = !vm.IsRunning;
-            };
-            await depthDialog.ShowAsyncQueue();
-            return vm.NewWallpaper;
+            await ShowDialogAsync("Depth wallpaper generation is disabled until model and template assets are verified.",
+                "Depth wallpaper", i18n.GetString("TextOK"));
+            return null;
         }
 
         public async Task<(WallpaperAddType wallpaperType, List<string> wallpapers)> ShowAddWallpaperDialogAsync()

@@ -15,6 +15,7 @@
     <None Include="../../src/Lively/Lively/Assets/Plugins/Mpv/LivelyProperties.json" Link="Fixtures/mpv-properties.json" CopyToOutputDirectory="PreserveNewest" />
     <Compile Include="../../src/Lively/Lively.Utility.Screensaver/ForkLaunchPath.cs" Link="ForkLaunchPath.cs" />
     <Compile Include="../../src/Lively/Lively.Common.Services/GithubUpdaterService.cs" Link="GithubUpdaterService.cs" />
+    <Compile Include="../../src/Lively/Lively.Common.Services/HttpDownloadService.cs" Link="HttpDownloadService.cs" />
     <Compile Include="../../src/Lively/Lively/RPC/AppUpdateServer.cs" Link="AppUpdateServer.cs" />
     <Compile Include="../../src/Lively/Lively.Grpc.Client/AppUpdaterClient.cs" Link="AppUpdaterClient.cs" />
     <Compile Include="../../src/Lively/Lively.Grpc.Client/IAppUpdaterClient.cs" Link="IAppUpdaterClient.cs" />

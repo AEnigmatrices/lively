@@ -149,7 +149,6 @@ namespace Lively.UI.WinUI
                 .AddSingleton<GalleryClient>(_ => new GalleryClient())
                 .AddSingleton<LibraryViewModel>() //Storing and tracking library items.
                 .AddSingleton<AppUpdateViewModel>()
-                .AddSingleton<IDepthEstimate, MiDaS>()
                 // Scoped
                 .AddScoped<IDialogNavigator, DialogNavigator>()
                 // Transient
@@ -163,7 +162,6 @@ namespace Lively.UI.WinUI
                 .AddTransient<FindMoreAppsViewModel>()
                 .AddTransient<AppThemeViewModel>()
                 .AddTransient<AddWallpaperCreateViewModel>()
-                .AddTransient<DepthEstimateWallpaperViewModel>()
                 .AddTransient<SettingsGeneralViewModel>()
                 .AddTransient<SettingsPerformanceViewModel>()
                 .AddTransient<SettingsWallpaperViewModel>()

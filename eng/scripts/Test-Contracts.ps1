@@ -20,7 +20,7 @@ try {
     & (Join-Path $PSScriptRoot 'Test-StorePackagingGuard.ps1') -LogDirectory $LogDirectory
     Invoke-TestCommand -Arguments @('restore', $project) -LogName 'contract-restore.txt'
     Invoke-TestCommand -Arguments @('build', $project, '--no-restore', '--configuration', 'Release') -LogName 'contract-build.txt'
-    Invoke-TestCommand -Arguments @('run', '--project', $project, '--no-build', '--no-restore', '--configuration', 'Release', '--', '--minimum-expected-tests', '225', '--report-trx', '--results-directory', $results) -LogName 'contract-test.txt'
+    Invoke-TestCommand -Arguments @('run', '--project', $project, '--no-build', '--no-restore', '--configuration', 'Release', '--', '--minimum-expected-tests', '239', '--report-trx', '--results-directory', $results) -LogName 'contract-test.txt'
     $reports = @(Get-ChildItem -LiteralPath $results -Filter '*.trx' -File)
     if ($reports.Count -ne 1) { throw "Expected one TRX report; found $($reports.Count)." }
     [xml]$trx = Get-Content -Raw -LiteralPath $reports[0].FullName
@@ -30,7 +30,7 @@ try {
     $passed = [int]$counters.GetAttribute('passed')
     $failed = [int]$counters.GetAttribute('failed')
     Write-Host "Contract test evidence: total=$total passed=$passed failed=$failed"
-    if ($total -lt 225 -or $passed -ne $total -or $failed -ne 0) {
+    if ($total -lt 239 -or $passed -ne $total -or $failed -ne 0) {
         throw 'Contract suite did not execute and pass all expected tests.'
     }
     & (Join-Path $PSScriptRoot 'Test-B3Isolation.ps1') -LogDirectory $LogDirectory
