@@ -66,7 +66,8 @@ try {
         @{ project='Lively.Common.Services'; tfms=@('net11.0') },
         @{ project='Lively.Grpc.Client'; tfms=@('net11.0') },
         @{ project='Lively.Common'; tfms=@('net11.0') },
-        @{ project='Lively.Models'; tfms=@('net11.0') }
+        @{ project='Lively.Models'; tfms=@('net11.0') },
+        @{ project='Lively.Grpc.Common'; tfms=@('net11.0') }
     )
     $libraryEvidence = @(foreach ($expected in $libraryExpectations) {
         $matches = @($libraryInventory.projects | Where-Object { $_.project -ceq $expected.project })
@@ -93,18 +94,15 @@ try {
             [ordered]@{ project=$expected.project; tfm=$tfm; path=$relative; sha256=(Get-FileHash -LiteralPath $output -Algorithm SHA256).Hash.ToLowerInvariant() }
         }
     })
-    if ($libraryEvidence.Count -ne 6) { throw 'Expected six library target output records.' }
+    if ($libraryEvidence.Count -ne 7) { throw 'Expected seven library target output records.' }
     $libraryEvidence | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $LogDirectory 'modern-library-targets.json') -Encoding utf8
-    Write-Host 'Verified six modern libraries with a single net11.0 output each.'
-    # B7.1: ensure the retired target is not present in any production graph.
-    $standardLibraries = @('Lively.Grpc.Common')
+    Write-Host 'Verified seven modern libraries with a single net11.0 output each.'
+    # B7.3a: all maintained production targets must now be modern .NET.
     $productionTargets = @(foreach ($record in $libraryInventory.projects) {
         $properties = $record.properties
         $tfm = $properties.TargetFramework
-        $isStandard = $record.project -cin $standardLibraries
         if (-not $record.assetsPresent -or -not [string]::IsNullOrEmpty($properties.TargetFrameworks) -or
-            ($isStandard -and ($tfm -cne 'netstandard2.0' -or $properties.OutputType -cne 'Library')) -or
-            (-not $isStandard -and $tfm -cnotmatch '^net11[.]0(?:-windows(?:[0-9]+(?:[.][0-9]+)*)?)?$')) {
+            $tfm -cnotmatch '^net11[.]0(?:-windows(?:[0-9]+(?:[.][0-9]+)*)?)?$') {
             throw "Unexpected production target after Framework retirement: $($record.project)."
         }
         $graphs = @($record.targets | ForEach-Object { $_.target })
@@ -117,15 +115,14 @@ try {
     if ($productionTargets.Count -ne 17 -or
         @($productionTargets | Where-Object { $_['outputType'] -cin @('Exe','WinExe') }).Count -ne 10 -or
         @($productionTargets | Where-Object { $_['outputType'] -ceq 'Library' }).Count -ne 7 -or
-        @($productionTargets | Where-Object { $_['tfm'] -ceq 'netstandard2.0' }).Count -ne 1 -or
-        @($standardLibraries | Where-Object { $_ -cnotin @($productionTargets | ForEach-Object { $_['project'] }) }).Count -ne 0) {
+        @($productionTargets | Where-Object { $_['tfm'] -cnotmatch '^net11[.]0(?:-windows(?:[0-9]+(?:[.][0-9]+)*)?)?$' }).Count -ne 0) {
         throw 'Unexpected production target convergence inventory.'
     }
     [ordered]@{
         schemaVersion=1; productionProjects=$productionTargets; frameworkTargetCount=0
-        modernProjectCount=16; transitionalNetStandardCount=1; releaseApproved=$false
+        modernProjectCount=17; transitionalNetStandardCount=0; releaseApproved=$false
     } | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath (Join-Path $LogDirectory 'shared-target-convergence.json') -Encoding utf8
-    Write-Host 'Verified no production .NET Framework target or restore graph; only Grpc.Common remains netstandard2.0.'
+    Write-Host 'Verified all 17 production projects and restore graphs use .NET 11; no transitional targets remain.'
     & (Join-Path $PSScriptRoot 'Test-InstallerIsolation.ps1') -LogDirectory $LogDirectory
     & (Join-Path $PSScriptRoot 'Test-StorePackagingGuard.ps1') -LogDirectory $LogDirectory
     Invoke-TestCommand -Arguments @('restore', $project, '-p:NuGetAudit=true', '-p:NuGetAuditMode=all', '-p:NuGetAuditLevel=low') -LogName 'contract-restore.txt'
