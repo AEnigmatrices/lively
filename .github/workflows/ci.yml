@@ -42,6 +42,25 @@ jobs:
           New-Item -ItemType Directory -Force -Path $logDirectory | Out-Null
           @("Commit: $env:GITHUB_SHA", "Runner: $env:RUNNER_OS / $env:RUNNER_ARCH", "Image: $env:ImageOS / $env:ImageVersion") |
             Set-Content -LiteralPath (Join-Path $logDirectory 'run.txt')
+      - name: Validate engineering PowerShell syntax
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $scripts = @(Get-ChildItem -LiteralPath ./eng/scripts -Filter '*.ps1' -Recurse -File)
+          if ($scripts.Count -eq 0) { throw 'No engineering scripts found.' }
+          $failures = @(
+            foreach ($script in $scripts) {
+              $tokens = $null
+              $errors = $null
+              $null = [System.Management.Automation.Language.Parser]::ParseFile($script.FullName, [ref]$tokens, [ref]$errors)
+              foreach ($errorItem in $errors) {
+                "$($script.Name):$($errorItem.Extent.StartLineNumber): $($errorItem.Message)"
+              }
+            }
+          )
+          $failures | ForEach-Object { Write-Host $_ }
+          @("Scripts parsed: $($scripts.Count)", "Parse errors: $($failures.Count)") + $failures |
+            Set-Content -LiteralPath (Join-Path $env:BASELINE_LOG_DIR 'powershell-syntax.txt')
+          if ($failures.Count -ne 0) { throw 'Engineering script syntax validation failed.' }
       - name: Collect tracked identity references
         run: ./eng/scripts/Collect-IdentityReferences.ps1 -LogDirectory $env:BASELINE_LOG_DIR
       - name: Install pinned baseline SDK

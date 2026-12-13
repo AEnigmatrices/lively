@@ -79,29 +79,7 @@ foreach ($match in [regex]::Matches($solutionText, $projectPattern)) {
                 archiveBytes=$archiveBytes; archiveHashMatchesRestore=($null -ne $actual -and $expected -ceq $actual)
                 cacheLocationCount=$locations.Count; recordedSource=$sourceClass
                 licenseType=$licenseType; licenseValue=$licenseValue
-                licenseFiles=@($library.Value['files'] | Where-Object { $_ -match '(?i)(^|/)(license|licence|notice|thirdpartynotices|copying)[^/]*
-            $packages = @()
-            foreach ($library in $target.Value.GetEnumerator()) {
-                if ($library.Value['type'] -ne 'package') { continue }
-                $null = $packageKeys.Add($library.Key)
-                $deps = $library.Value['dependencies']
-                if ($null -eq $deps) { $deps = @{} }
-                $packages += [ordered]@{ package = $library.Key; dependencies = $deps }
-            }
-            $targets += [ordered]@{ target = $target.Key; packages = @($packages | Sort-Object { $_.package }) }
-        }
-    }
-    # Exclude absolute paths and source URLs from the public inventory.
-    $null = $properties.Remove('ProjectAssetsFile')
-    $null = $properties.Remove('MSBuildProjectExtensionsPath')
-    $results += [ordered]@{ project = $name; path = $relativePath; configuration = $configuration; properties = $properties; assetsPresent = (Test-Path -LiteralPath $assetsPath -PathType Leaf); targets = $targets }
-    Write-Host "Inventory: $name | $configuration/$platform | TFM=$($properties.TargetFramework)$($properties.TargetFrameworks)$($properties.TargetFrameworkVersion) | PlatformTarget=$($properties.PlatformTarget) | targets=$($targets.Count)"
-}
-if ($results.Count -eq 0) { throw 'No C# projects found in solution.' }
-$report = [ordered]@{ configuration = 'Release'; solutionPlatform = 'x64'; projectCount = $results.Count; distinctPackageVersions = $packageKeys.Count; projects = $results }
-$report | ConvertTo-Json -Depth 30 | Set-Content -LiteralPath (Join-Path $LogDirectory 'resolved-inventory.json') -Encoding utf8
-Write-Host "Inventory complete: $($results.Count) projects, $($packageKeys.Count) distinct resolved package/version pairs."
- })
+                licenseFiles=@($library.Value['files'] | Where-Object { $_ -match '(?i)(^|/)(license|licence|notice|thirdpartynotices|copying)[^/]*$' })
             }
         }
         foreach ($target in $assets.targets.GetEnumerator()) {
