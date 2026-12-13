@@ -7,7 +7,7 @@ namespace Lively.Core.Watchdog
     {
         // No window/IPC readiness wait before transferring the actual handle.
         // Never resolve a process from a PID or a name.
-        internal static void Start(Process child, IWatchdogService watchdog)
+        internal static void Start(Process child, IWatchdogService watchdog, Action<Process> capture = null)
         {
             if (watchdog == null)
                 throw new InvalidOperationException("Wallpaper watchdog is not configured.");
@@ -23,6 +23,10 @@ namespace Lively.Core.Watchdog
             {
                 if (!watchdog.Add(child))
                     throw new InvalidOperationException("Could not register the owned wallpaper process.");
+
+                // Optional retained shutdown handle is captured before readiness.
+                // If capture fails, the existing registration/cleanup failure path applies.
+                capture?.Invoke(child);
             }
             catch (Exception registrationFailure)
             {

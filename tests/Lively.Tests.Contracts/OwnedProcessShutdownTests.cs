@@ -160,4 +160,87 @@ public sealed class OwnedProcessShutdownTests
             StopChild(unrelated);
         }
     }
+
+    [TestMethod]
+    public async Task GracefulRequestCanCauseExitWithoutEscalation()
+    {
+        using var requested = new ManualResetEventSlim();
+        var sends = 0;
+        using var shutdown = new OwnedProcessShutdown(ms => ms > 0 && requested.Wait(Guard),
+            () => throw new InvalidOperationException("Unexpected termination."), () => { });
+        var first = shutdown.StopAsync(100, 50, () =>
+        {
+            Interlocked.Increment(ref sends);
+            requested.Set();
+        });
+        Assert.AreSame(first, shutdown.StopAsync(100, 50, () => Interlocked.Increment(ref sends)));
+        Assert.AreEqual(OwnedShutdownOutcome.GracefulExit, await first.WaitAsync(Guard));
+        Assert.AreEqual(1, sends);
+    }
+
+    [TestMethod]
+    public async Task BlockedCloseRequestCannotPreventEscalation()
+    {
+        using var entered = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
+        using var finished = new ManualResetEventSlim();
+        var killed = false;
+        using var shutdown = new OwnedProcessShutdown(ms =>
+        {
+            if (ms == 25)
+                Assert.IsTrue(entered.Wait(Guard));
+            return killed;
+        }, () => killed = true, () => { });
+        try
+        {
+            var outcome = await shutdown.StopAsync(25, 50, () =>
+            {
+                entered.Set();
+                try { release.Wait(Guard); }
+                finally { finished.Set(); }
+            }).WaitAsync(Guard);
+            Assert.AreEqual(OwnedShutdownOutcome.ForcedExit, outcome);
+            Assert.IsFalse(finished.IsSet);
+        }
+        finally
+        {
+            release.Set();
+            if (entered.IsSet)
+                Assert.IsTrue(finished.Wait(Guard));
+        }
+    }
+
+    [TestMethod]
+    public async Task DeliveryFailureIsObservedAndDoesNotPreventEscalation()
+    {
+        using var reported = new ManualResetEventSlim();
+        var failure = new InvalidOperationException("Synthetic pipe error.");
+        Exception? observed = null;
+        var killed = false;
+        using var shutdown = new OwnedProcessShutdown(ms =>
+        {
+            if (ms == 25)
+                Assert.IsTrue(reported.Wait(Guard));
+            return killed;
+        }, () => killed = true, () => { });
+        Assert.AreEqual(OwnedShutdownOutcome.ForcedExit,
+            await shutdown.StopAsync(25, 50, () => throw failure,
+                error => { observed = error; reported.Set(); }).WaitAsync(Guard));
+        Assert.AreSame(failure, observed);
+    }
+
+    [TestMethod]
+    public async Task SyntheticChildExitsThroughCloseRequest()
+    {
+        using var child = StartChild();
+        using var shutdown = OwnedProcessShutdown.Capture(child);
+        try
+        {
+            var outcome = await shutdown.StopAsync(3000, 2000,
+                () => child.StandardInput.WriteLine()).WaitAsync(Guard);
+            Assert.AreEqual(OwnedShutdownOutcome.GracefulExit, outcome);
+            Assert.IsTrue(child.HasExited);
+        }
+        finally { StopChild(child); }
+    }
 }

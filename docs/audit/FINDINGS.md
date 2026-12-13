@@ -307,3 +307,5 @@ B8.1c superseding evidence for F115: CefSharp bounded paired-handle readiness ve
 B8.1d superseding evidence for F115: all four managed player readiness migrations verified at source/build/contract level, 262 contracts at 5c79b1d, run 49107222690. B8.1e addresses separate native/external window-wait issue; actual runtime acceptance remains open.
 
 B8.1e superseding evidence for F115: all four managed startup migrations and the separate native/external window-wait helper verified at source/build/contract level (271 contracts at 0b22b19, run 49107855600). B8.2a addresses F116/F133/F134 with a retained-handle shutdown foundation; production call-site integration and runtime acceptance remain open.
+
+B8.2a superseding evidence for F116/F133/F134: retained-handle shutdown foundation verified at c6ab869, run 49108963554 (279 contracts); LibVLC candidate integrates first graceful path. Other players, Core async removal and actual runtime remain open.

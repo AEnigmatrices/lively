@@ -16,7 +16,7 @@ namespace Lively.Core.Watchdog
     }
 
     // Owns a duplicate of the actual launched process handle, independent of Process disposal.
-    // A caller sends its renderer-specific close request separately, then awaits this bounded stop.
+    // The optional close request is delivered on a separate worker within the grace period.
     // Never remove watchdog registration or release this handle before exit has been confirmed.
     internal sealed class OwnedProcessShutdown : IDisposable
     {
@@ -69,7 +69,8 @@ namespace Lively.Core.Watchdog
         // Concurrent callers share one attempt. Success is retained; a failed attempt can be retried.
         // No cancellation of cleanup: caller cancellation must not abandon an owned live child.
         internal Task<OwnedShutdownOutcome> StopAsync(int graceMilliseconds = GraceMilliseconds,
-            int forceWaitMilliseconds = ForceWaitMilliseconds)
+            int forceWaitMilliseconds = ForceWaitMilliseconds, Action? requestClose = null,
+            Action<Exception>? reportCloseFailure = null)
         {
             ArgumentOutOfRangeException.ThrowIfNegative(graceMilliseconds);
             ArgumentOutOfRangeException.ThrowIfNegative(forceWaitMilliseconds);
@@ -83,8 +84,22 @@ namespace Lively.Core.Watchdog
                 {
                     if (waitForExit(0))
                         return OwnedShutdownOutcome.AlreadyExited;
-                    if (graceMilliseconds > 0 && waitForExit(graceMilliseconds))
-                        return OwnedShutdownOutcome.GracefulExit;
+                    if (graceMilliseconds > 0)
+                    {
+                        if (requestClose != null)
+                        {
+                            // Never await a pipe write: a blocked renderer must still reach escalation.
+                            // Its worker observes delivery errors even if exit wins the race.
+                            _ = Task.Run(() =>
+                            {
+                                try { requestClose(); }
+                                catch (Exception error) { reportCloseFailure?.Invoke(error); }
+                            });
+                        }
+
+                        if (waitForExit(graceMilliseconds))
+                            return OwnedShutdownOutcome.GracefulExit;
+                    }
 
                     terminate();
                     if (!waitForExit(forceWaitMilliseconds))
