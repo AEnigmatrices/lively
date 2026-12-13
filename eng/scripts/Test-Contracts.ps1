@@ -211,7 +211,7 @@ try {
     $cefOutput = Join-Path $root 'src/Lively/Lively.Player.CefSharp/bin/x64/Release/net11.0-windows'
     $subprocessConfig = Join-Path $cefOutput 'CefSharp.BrowserSubprocess.runtimeconfig.json'
     if (-not (Test-Path -LiteralPath $subprocessConfig -PathType Leaf)) { throw 'Missing CefSharp browser subprocess runtime configuration.' }
-    $subprocessRuntime = Get-Content -Raw -LiteralPath $subprocessConfig | ConvertFrom-Json
+    $subprocessRuntime = Get-Content -Raw -LiteralPath $subprocessConfig | ConvertFrom-Json -AsHashtable
     $subprocessRuntime | ConvertTo-Json -Depth 15 | Set-Content -LiteralPath (Join-Path $LogDirectory 'runtime-cef-subprocess.json') -Encoding utf8
     foreach ($required in @('AEnigmatrices.Lively.Player.CefSharp.exe','AEnigmatrices.Lively.Player.CefSharp.dll',
         'libcef.dll','chrome_elf.dll','CefSharp.BrowserSubprocess.exe','Ijwhost.dll')) {
@@ -257,24 +257,48 @@ try {
         try { $subArchiveHash = (Get-FileHash -InputStream $subStream -Algorithm SHA256).Hash.ToLowerInvariant() }
         finally { $subStream.Dispose() }
         $subConfigEntry = $subConfigs[0].FullName
+        $vendorReader = [IO.StreamReader]::new($subConfigs[0].Open())
+        try { $vendorRuntime = $vendorReader.ReadToEnd() | ConvertFrom-Json -AsHashtable }
+        finally { $vendorReader.Dispose() }
     }
     finally { $cefArchive.Dispose() }
     $subOutputHash = (Get-FileHash -LiteralPath $subprocessConfig -Algorithm SHA256).Hash.ToLowerInvariant()
     $subDepsPresent = Test-Path -LiteralPath (Join-Path $cefOutput 'CefSharp.BrowserSubprocess.deps.json')
     $mainDeps = Join-Path $cefOutput 'AEnigmatrices.Lively.Player.CefSharp.deps.json'
     $mainDepsHash = (Get-FileHash -LiteralPath $mainDeps -Algorithm SHA256).Hash.ToLowerInvariant()
+    $policyPath = Join-Path $root 'src/Lively/Lively.Player.CefSharp/BrowserSubprocess.runtimepolicy.json'
+    $policyHash = (Get-FileHash -LiteralPath $policyPath -Algorithm SHA256).Hash.ToLowerInvariant()
+    $vendorOptions = $vendorRuntime['runtimeOptions']
+    $actualOptions = $subprocessRuntime['runtimeOptions']
+    # Require the reviewed original vendor shape and exactly two semantic changes.
+    $validVendor = $vendorRuntime.Count -eq 1 -and $vendorOptions.Count -eq 4 -and
+        $vendorOptions['tfm'] -ceq 'net6.0' -and $vendorOptions['rollForward'] -ceq 'Major' -and
+        $vendorOptions['framework'].Count -eq 2 -and $vendorOptions['framework']['name'] -ceq 'Microsoft.NETCore.App' -and
+        $vendorOptions['framework']['version'] -ceq '6.0.0' -and $vendorOptions['configProperties'].Count -eq 1 -and
+        $vendorOptions['configProperties']['System.Reflection.Metadata.MetadataUpdater.IsSupported'] -is [bool] -and
+        -not $vendorOptions['configProperties']['System.Reflection.Metadata.MetadataUpdater.IsSupported']
+    $validPolicy = $subprocessRuntime.Count -eq 1 -and $actualOptions.Count -eq 4 -and
+        $actualOptions['tfm'] -ceq $vendorOptions['tfm'] -and $actualOptions['rollForward'] -ceq 'LatestPatch' -and
+        $actualOptions['framework'].Count -eq 2 -and $actualOptions['framework']['name'] -ceq $vendorOptions['framework']['name'] -and
+        $actualOptions['framework']['version'] -ceq '11.0.0' -and $actualOptions['configProperties'].Count -eq 1 -and
+        $actualOptions['configProperties']['System.Reflection.Metadata.MetadataUpdater.IsSupported'] -is [bool] -and
+        -not $actualOptions['configProperties']['System.Reflection.Metadata.MetadataUpdater.IsSupported']
     $subReport = [ordered]@{
         package=$cefPackageKey; archiveSha256=$cefArchiveHash
         standaloneDepsArchiveEntryCount=$subDepsEntries.Count; standaloneDepsOutputPresent=$subDepsPresent
         configArchiveEntry=$subConfigEntry; configArchiveSha256=$subArchiveHash; configOutputSha256=$subOutputHash
         configMatchesVendor=($subArchiveHash -ceq $subOutputHash); mainDepsSha256=$mainDepsHash
-        runtimeOptions=$subprocessRuntime.runtimeOptions; runtimeSelectionVerified=$false; releaseApproved=$false
+        policySourceSha256=$policyHash; configMatchesPolicy=($subOutputHash -ceq $policyHash)
+        vendorConfigVerified=$validVendor; policySemanticsVerified=$validPolicy
+        vendorRuntimeOptions=$vendorOptions; runtimeOptions=$actualOptions
+        runtimeSelectionVerified=$false; releaseApproved=$false
     }
     $subReport | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath (Join-Path $LogDirectory 'cef-subprocess-package-evidence.json') -Encoding utf8
-    if ($subDepsEntries.Count -ne 0 -or $subDepsPresent -or $subArchiveHash -cne $subOutputHash) {
-        throw 'Unexpected CefSharp subprocess dependency manifest or vendor runtimeconfig mismatch.'
+    if ($subDepsEntries.Count -ne 0 -or $subDepsPresent -or $subArchiveHash -cne 'ec90df72c69bb4788924ac4569085efbfab3bec675ba756e7c8b9ee62fcaf4da' -or
+        -not $validVendor -or -not $validPolicy -or $subOutputHash -cne $policyHash -or $subArchiveHash -ceq $subOutputHash) {
+        throw 'Unexpected CefSharp subprocess package layout or runtime policy.'
     }
-    Write-Host 'Verified vendor subprocess configuration and intentional absence of standalone deps manifest; actual runtime selection remains unverified.'
+    Write-Host 'Verified vendor subprocess configuration, intentional absence of standalone deps manifest and fork .NET 11 LatestPatch policy; actual runtime selection remains unverified.'
     $cefBlocked = @($cefFiles | Where-Object { $_.architectureDisposition -match '^block-' -or $_.distributionApproved -ne $false })
     $cefProjection = @($cefFiles | Where-Object { [IO.Path]::GetFileName($_.path) -in @('Microsoft.Windows.SDK.NET.dll','WinRT.Runtime.dll') })
     if ($cefBlocked.Count -ne 0 -or $cefProjection.Count -ne 0) { throw 'Unexpected CefSharp blocked architecture or implicit WinRT projection.' }

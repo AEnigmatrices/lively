@@ -60,4 +60,20 @@
     <PackageReference Include="CefSharp.WinForms.NETCore" Version="[158.0.70]" />
     <PackageReference Include="CommandLineParser" Version="2.9.1" />
   </ItemGroup>
+  <!-- Keep the vendor package immutable; constrain only the fork's build output. -->
+  <Target Name="ApplyForkBrowserSubprocessRuntimePolicy" AfterTargets="Build" Condition="'$(DesignTimeBuild)' != 'true'">
+    <PropertyGroup>
+      <_ForkSubprocessConfig>$(TargetDir)CefSharp.BrowserSubprocess.runtimeconfig.json</_ForkSubprocessConfig>
+      <_ForkSubprocessPolicy>$(MSBuildProjectDirectory)\BrowserSubprocess.runtimepolicy.json</_ForkSubprocessPolicy>
+    </PropertyGroup>
+    <Error Condition="!Exists('$(_ForkSubprocessConfig)')" Text="Missing vendor CefSharp browser subprocess runtime configuration." />
+    <GetFileHash Files="$(_ForkSubprocessConfig)" Algorithm="SHA256">
+      <Output TaskParameter="Hash" PropertyName="_ForkSubprocessExistingHash" />
+    </GetFileHash>
+    <GetFileHash Files="$(_ForkSubprocessPolicy)" Algorithm="SHA256">
+      <Output TaskParameter="Hash" PropertyName="_ForkSubprocessPolicyHash" />
+    </GetFileHash>
+    <Error Condition="'$(_ForkSubprocessExistingHash)' != 'EC90DF72C69BB4788924AC4569085EFBFAB3BEC675BA756E7C8B9EE62FCAF4DA' And '$(_ForkSubprocessExistingHash)' != '$(_ForkSubprocessPolicyHash)'" Text="Unexpected CefSharp subprocess runtime configuration; review package changes before applying fork policy." />
+    <Copy SourceFiles="$(_ForkSubprocessPolicy)" DestinationFiles="$(_ForkSubprocessConfig)" />
+  </Target>
 </Project>
