@@ -1,0 +1,113 @@
+using Lively.Core.Wallpapers;
+using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+namespace Lively.Tests.Contracts;
+
+[TestClass]
+public sealed class PlayerOutputRequestTests
+{
+    private static readonly TimeSpan Guard = TimeSpan.FromSeconds(10);
+
+    [TestMethod]
+    public async Task MatchingOutputCompletesAndDetachesOnce()
+    {
+        var request = new PlayerOutputRequest(line => line == "match");
+        var stopped = new TaskCompletionSource();
+        int attached = 0, detached = 0;
+        await request.RunAsync(() => attached++, () => detached++,
+            () => { request.Observe(""); request.Observe("unrelated"); request.Observe("match"); },
+            stopped.Task, Guard).WaitAsync(Guard);
+        Assert.AreEqual(1, attached);
+        Assert.AreEqual(1, detached);
+        request.Observe(null);
+    }
+
+    [TestMethod]
+    public async Task EofFailsAndDetaches()
+    {
+        var request = new PlayerOutputRequest(_ => false);
+        var stopped = new TaskCompletionSource();
+        int detached = 0;
+        await Assert.ThrowsExactlyAsync<InvalidOperationException>(() =>
+            request.RunAsync(() => { }, () => detached++, () => request.Observe(null),
+                stopped.Task, Guard));
+        Assert.AreEqual(1, detached);
+    }
+
+    [TestMethod]
+    public async Task MatchingFailureIsPreservedAndDetaches()
+    {
+        var expected = new InvalidOperationException("Screenshot failed.");
+        var request = new PlayerOutputRequest(_ => throw expected);
+        int detached = 0;
+        var error = await Assert.ThrowsExactlyAsync<InvalidOperationException>(() =>
+            request.RunAsync(() => { }, () => detached++, () => request.Observe("error"),
+                new TaskCompletionSource().Task, Guard));
+        Assert.AreSame(expected, error);
+        Assert.AreEqual(1, detached);
+    }
+
+    [TestMethod]
+    public async Task StopWhilePendingDetachesAndRejectsLateOutput()
+    {
+        int matches = 0, detached = 0;
+        var request = new PlayerOutputRequest(_ => { matches++; return true; });
+        var stopped = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var running = request.RunAsync(() => { }, () => detached++,
+            () => entered.TrySetResult(), stopped.Task, Guard);
+        await entered.Task.WaitAsync(Guard);
+        stopped.TrySetResult();
+        try { await running.WaitAsync(Guard); Assert.Fail("Expected stop."); }
+        catch (OperationCanceledException) { }
+        request.Observe("late");
+        Assert.AreEqual(0, matches);
+        Assert.AreEqual(1, detached);
+    }
+
+    [TestMethod]
+    public async Task BlockedSendCannotPreventDeadlineAndDetachment()
+    {
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var request = new PlayerOutputRequest(_ => false);
+        int detached = 0;
+        try
+        {
+            await Assert.ThrowsExactlyAsync<TimeoutException>(() =>
+                request.RunAsync(() => { }, () => detached++, () =>
+                {
+                    release.Task.GetAwaiter().GetResult();
+                }, new TaskCompletionSource().Task, TimeSpan.FromMilliseconds(100)).WaitAsync(Guard));
+            Assert.AreEqual(1, detached);
+        }
+        finally
+        {
+            release.TrySetResult();
+        }
+    }
+
+    [TestMethod]
+    public async Task SendFailureDetaches()
+    {
+        var request = new PlayerOutputRequest(_ => false);
+        int detached = 0;
+        var failure = new InvalidOperationException("Send failed.");
+        var observed = await Assert.ThrowsExactlyAsync<InvalidOperationException>(() =>
+            request.RunAsync(() => { }, () => detached++, () => throw failure,
+                new TaskCompletionSource().Task, Guard));
+        Assert.AreSame(failure, observed);
+        Assert.AreEqual(1, detached);
+    }
+
+    [TestMethod]
+    public async Task ContentWaitStopsEvenWithoutReadiness()
+    {
+        var ready = new TaskCompletionSource();
+        var stopped = new TaskCompletionSource();
+        var waiting = PlayerOutputRequest.WaitUntilReadyAsync(ready.Task, stopped.Task, Guard);
+        stopped.TrySetResult();
+        try { await waiting.WaitAsync(Guard); Assert.Fail("Expected stop."); }
+        catch (OperationCanceledException) { }
+        Assert.IsFalse(ready.Task.IsCompleted);
+    }
+}

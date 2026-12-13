@@ -22,9 +22,10 @@ namespace Lively.Core.Wallpapers
     {
         private static readonly NLog.Logger Logger = NLog.LogManager.GetCurrentClassLogger();
         private readonly PlayerWindowReadiness windowReadiness = new();
-        private readonly TaskCompletionSource contentReadyTcs = new();
-        private bool IsContentReady => contentReadyTcs.Task.IsCompleted;
+        private readonly TaskCompletionSource contentReadyTcs = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private bool IsContentReady => !stopRequested && !IsExited && contentReadyTcs.Task.IsCompletedSuccessfully;
         private readonly Process process;
+        private readonly TaskCompletionSource stopped = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private readonly object lifetimeGate = new();
         private readonly WallpaperLaunchGuard launchGuard = new();
         private readonly object stdinGate = new();
@@ -201,6 +202,7 @@ namespace Lively.Core.Wallpapers
                     ? new WallpaperPluginException("Error initializing. Unknown options are passed.")
                     : new InvalidOperationException(Properties.Resources.LivelyExceptionGeneral));
                 isExited = true;
+                stopped.TrySetResult();
                 Logger.Info($"Cef{uniqueId}: Process exited with exit code: {exitCode}");
             }
 
@@ -315,10 +317,8 @@ namespace Lively.Core.Wallpapers
 
                             // Wait before pausing or other internal fn since some pages can have transition.
                             await Task.Delay(1000);
-                            if (!IsExited)
+                            if (!stopRequested && !IsExited)
                                 contentReadyTcs.TrySetResult();
-                            else
-                                contentReadyTcs.TrySetException(new InvalidOperationException("Process exited."));
                         }
                         break;
                 }
@@ -362,6 +362,7 @@ namespace Lively.Core.Wallpapers
             lock (lifetimeGate)
             {
                 stopRequested = true;
+                stopped.TrySetResult();
                 windowReadiness.TryFail(new OperationCanceledException("Wallpaper startup was stopped."));
                 owned = shutdown;
                 if (owned == null)
@@ -431,51 +432,39 @@ namespace Lively.Core.Wallpapers
         {
             await WaitForContentReadyAsync(TimeSpan.FromSeconds(5));
 
-            var tcs = new TaskCompletionSource();
-            void LocalOutputDataReceived(object sender, DataReceivedEventArgs e)
+            var outputPath = Path.GetExtension(filePath) != ".jpg" ? filePath + ".jpg" : filePath;
+            var request = new PlayerOutputRequest(line =>
             {
-                if (string.IsNullOrEmpty(e.Data))
+                IpcMessage obj;
+                try
                 {
-                    tcs.TrySetException(new InvalidOperationException("Process exited unexpectedly."));
+                    obj = JsonConvert.DeserializeObject<IpcMessage>(line, new JsonSerializerSettings() { Converters = { new IpcMessageConverter() } });
                 }
-                else
+                catch (JsonException error)
                 {
-                    var obj = JsonConvert.DeserializeObject<IpcMessage>(e.Data, new JsonSerializerSettings() { Converters = { new IpcMessageConverter() } });
-                    if (obj.Type == MessageType.msg_screenshot)
-                    {
-                        var msg = (LivelyMessageScreenshot)obj;
-                        if (msg.FileName == Path.GetFileName(filePath))
-                        {
-                            process.OutputDataReceived -= LocalOutputDataReceived;
-                            if (msg.Success)
-                                tcs.TrySetResult();
-                            else
-                                tcs.TrySetException(new InvalidOperationException($"Failed to take screenshot."));
-                        }
-                    }
+                    Logger.Warn(error, "Cef screenshot response parse failed.");
+                    return false;
                 }
-            }
-            process.OutputDataReceived += LocalOutputDataReceived;
 
-            Logger.Info($"Cef{uniqueId}: Taking screenshot: {filePath}");
-            SendMessage(new LivelyScreenshotCmd()
-            {
-                FilePath = Path.GetExtension(filePath) != ".jpg" ? filePath + ".jpg" : filePath,
-                Format = ScreenshotFormat.jpeg,
-                Delay = 0 //unused
+                if (obj is not LivelyMessageScreenshot msg || msg.Type != MessageType.msg_screenshot
+                    || msg.FileName != Path.GetFileName(outputPath))
+                    return false;
+                if (!msg.Success)
+                    throw new InvalidOperationException("Failed to take screenshot.");
+                return true;
             });
+            DataReceivedEventHandler handler = (_, e) => request.Observe(e.Data);
 
-            // Timeout
-            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
-            using (cts.Token.Register(() =>
-            {
-                if (!IsExited)
-                    process.OutputDataReceived -= LocalOutputDataReceived;
-
-                tcs.TrySetException(new TimeoutException($"Screenshot timed out."));
-            }))
-
-            await tcs.Task;
+            Logger.Info($"Cef{uniqueId}: Taking screenshot: {outputPath}");
+            await request.RunAsync(
+                () => process.OutputDataReceived += handler,
+                () => process.OutputDataReceived -= handler,
+                () => SendMessage(new LivelyScreenshotCmd()
+                {
+                    FilePath = outputPath,
+                    Format = ScreenshotFormat.jpeg,
+                    Delay = 0
+                }), stopped.Task, TimeSpan.FromSeconds(5));
         }
 
         public void Dispose()
@@ -486,8 +475,7 @@ namespace Lively.Core.Wallpapers
 
         private async Task WaitForContentReadyAsync(TimeSpan timeout)
         {
-            using var cts = new CancellationTokenSource(timeout);
-            await contentReadyTcs.Task.WaitAsync(cts.Token);
+            await PlayerOutputRequest.WaitUntilReadyAsync(contentReadyTcs.Task, stopped.Task, timeout);
         }
 
         /// <summary>

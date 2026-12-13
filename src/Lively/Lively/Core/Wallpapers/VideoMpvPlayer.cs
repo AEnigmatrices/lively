@@ -44,6 +44,7 @@ namespace Lively.Core.Wallpapers
         private static readonly NLog.Logger Logger = NLog.LogManager.GetCurrentClassLogger();
         private readonly CancellationTokenSource ctsProcessWait = new();
         private readonly Process process;
+        private readonly TaskCompletionSource stopped = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private readonly object lifetimeGate = new();
         private readonly WallpaperLaunchGuard launchGuard = new();
         private OwnedProcessShutdown shutdown;
@@ -172,6 +173,7 @@ namespace Lively.Core.Wallpapers
             lock (lifetimeGate)
             {
                 stopRequested = true;
+                stopped.TrySetResult();
                 ctsProcessWait.Cancel();
                 owned = shutdown;
                 if (owned == null)
@@ -336,40 +338,21 @@ namespace Lively.Core.Wallpapers
             }
             else
             {
-                var tcs = new TaskCompletionSource();
-                void LocalOutputDataReceived(object sender, DataReceivedEventArgs e)
+                var request = new PlayerOutputRequest(line =>
                 {
-                    if (string.IsNullOrEmpty(e.Data))
-                    {
-                        tcs.TrySetException(new InvalidOperationException("Process exited unexpectedly."));
-                    }        
-                    else if (e.Data.Contains("Screenshot:"))
-                    {
-                        // Screenshot: 'path'
-                        var match = Regex.Match(e.Data, @"Screenshot: '([^']+)'");
-                        if (match.Success && match.Groups[1].Value.Equals(filePath, StringComparison.OrdinalIgnoreCase))
-                        {
-                            process.OutputDataReceived -= LocalOutputDataReceived;
-                            tcs.TrySetResult();
-                        }
-                    }
-                }
-                process.OutputDataReceived += LocalOutputDataReceived;
+                    if (!line.Contains("Screenshot:"))
+                        return false;
+                    var match = Regex.Match(line, @"Screenshot: '([^']+)'");
+                    return match.Success && match.Groups[1].Value.Equals(filePath, StringComparison.OrdinalIgnoreCase);
+                });
+                DataReceivedEventHandler handler = (_, e) => request.Observe(e.Data);
 
                 Logger.Info($"Mpv{uniqueId}: Taking screenshot: {filePath}");
-                SendMessage(GetMpvCommand("screenshot-to-file", filePath));
-
-                // Timeout
-                using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
-                using (cts.Token.Register(() => 
-                {
-                    if (!IsExited)
-                        process.OutputDataReceived -= LocalOutputDataReceived;
-
-                    tcs.TrySetException(new TimeoutException($"Screenshot timed out."));
-                }))
-
-                await tcs.Task;
+                await request.RunAsync(
+                    () => process.OutputDataReceived += handler,
+                    () => process.OutputDataReceived -= handler,
+                    () => SendMessage(GetMpvCommand("screenshot-to-file", filePath)),
+                    stopped.Task, TimeSpan.FromSeconds(5));
             }
         }
 
@@ -463,6 +446,7 @@ namespace Lively.Core.Wallpapers
                 try { exitCode = process.ExitCode; }
                 catch (Exception ex) { Logger.Warn(ex, "Could not read mpv exit code."); }
                 isExited = true;
+                stopped.TrySetResult();
                 ctsProcessWait.Cancel();
                 Logger.Info($"Mpv{uniqueId}: Process exited with exit code: {exitCode}");
             }

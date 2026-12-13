@@ -323,3 +323,5 @@ B8.2f superseding evidence for F116/F133/F134: mpv retained-handle shutdown inte
 B8.2g superseding evidence for F116/F133/F134: standalone VLC retained-handle shutdown integration compiled and all 286 contracts passed at 20a07fe, run 49116096290. ExtPrograms candidate follows; Core asynchronous removal, lifecycle consolidation and native acceptance remain open.
 
 B8.2h superseding evidence for F116/F133/F134: all seven process-backed shutdown migrations compiled and 286 contracts passed at a98e286, run 49117924412. B8.2i candidate addresses shared launch/cleanup boundary; Core async removal and actual native acceptance remain open.
+
+B8.2i superseding evidence for F116/F133/F134: cross-player launch and failed-start protection verified at e017097, run 49118814909 (293 contracts). B8.2j candidate addresses pending output subscription cleanup and bounded screenshot response waits; explicit resource and native acceptance remain open.
