@@ -7,7 +7,7 @@ $root = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
 $contract = Get-Content -Raw (Join-Path $root 'docs/architecture/installation-identity.json') | ConvertFrom-Json
 $projects = @(
     @{ key='core'; project='Lively'; directory='bin/x64/Release/net11.0-windows10.0.18362.0'; modern=$true; expectedTfm='net11.0'; desktop=$true },
-    @{ key='ui'; project='Lively.UI.WinUI'; directory='bin/x64/Release/net11.0-windows10.0.22621.0'; modern=$true; expectedTfm='net11.0' },
+    @{ key='ui'; project='Lively.UI.WinUI'; directory='bin/x64/Release/net11.0-windows10.0.22621.0'; modern=$true; expectedTfm='net11.0'; winui=$true },
     @{ key='watchdog'; project='Lively.Utility.Watchdog'; directory='bin/x64/Release'; modern=$false },
     @{ key='screensaver'; project='Lively.Utility.Screensaver'; directory='bin/x64/Release'; modern=$false },
     @{ key='commandline'; project='Lively.Utility.Commandline'; directory='bin/x64/Release/net11.0'; modern=$true; expectedTfm='net11.0' },
@@ -36,6 +36,8 @@ $evidence = foreach ($entry in $projects) {
     $record = [ordered]@{ project=$entry.project; executable=$name; assembly=$actual; outputDirectory=$entry.directory; files=$required }
     if ($entry.ContainsKey('expectedTfm')) {
         $runtimeConfig = Get-Content -Raw -LiteralPath (Join-Path $directory "$base.runtimeconfig.json") | ConvertFrom-Json -AsHashtable
+        # Retain configuration diagnostics even if a subsequent assertion fails.
+        $runtimeConfig | ConvertTo-Json -Depth 15 | Set-Content -LiteralPath (Join-Path $LogDirectory ("runtime-" + $entry.key + ".json")) -Encoding utf8
         $options = $runtimeConfig['runtimeOptions']
         if ($null -eq $options -or $options['tfm'] -cne $entry.expectedTfm) {
             throw "Runtime configuration TFM mismatch: $name (expected $($entry.expectedTfm))."
@@ -51,6 +53,27 @@ $evidence = foreach ($entry in $projects) {
                 if ($matched.Count -ne 1 -or $matched[0]['version'] -notmatch '^11[.]\d+[.]\d+$') {
                     throw "Expected .NET 11 desktop runtime reference $frameworkName for $name."
                 }
+            }
+            $record['runtimeFrameworks'] = $frameworks
+        }
+        elseif ($entry.ContainsKey('winui') -and $entry.winui) {
+            # Framework-dependent .NET can represent one or multiple shared frameworks.
+            # Windows App SDK self-containment is separate. Never accept an included runtime.
+            $single = $options.ContainsKey('framework')
+            $multiple = $options.ContainsKey('frameworks')
+            if ($single -eq $multiple -or $options.ContainsKey('includedFrameworks')) {
+                throw "Expected framework-dependent WinUI runtime configuration: $name."
+            }
+            $frameworks = if ($single) { @($options['framework']) } else { @($options['frameworks']) }
+            $frameworks = @($frameworks)
+            $allowed = @('Microsoft.NETCore.App', 'Microsoft.WindowsDesktop.App')
+            $names = @($frameworks | ForEach-Object { $_['name'] })
+            if ($frameworks.Count -lt 1 -or $frameworks.Count -gt 2 -or
+                @($names | Where-Object { $_ -ceq 'Microsoft.NETCore.App' }).Count -ne 1 -or
+                @($names | Where-Object { $_ -cnotin $allowed }).Count -ne 0 -or
+                @($names | Sort-Object -Unique).Count -ne $names.Count -or
+                @($frameworks | Where-Object { $_['version'] -notmatch '^11[.]\d+[.]\d+$' }).Count -ne 0) {
+                throw "Unexpected WinUI shared framework references: $name. See runtime-ui.json."
             }
             $record['runtimeFrameworks'] = $frameworks
         }
