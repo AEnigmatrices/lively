@@ -122,8 +122,6 @@
     <PackageReference Include="Microsoft.Windows.SDK.BuildTools" Version="10.0.26100.4948" />
     <PackageReference Include="Microsoft.Xaml.Behaviors.WinUI.Managed" Version="3.0.0" />
     <PackageReference Include="NLog" Version="6.0.3" />
-    <!-- Transitional security pin for legacy RID-specific System.Runtime dependencies. -->
-    <PackageReference Include="System.Private.Uri" Version="[4.3.2]" />
     <PackageReference Include="WinUIEx" Version="2.6.0" />
     <Manifest Include="$(ApplicationManifest)" />
   </ItemGroup>
