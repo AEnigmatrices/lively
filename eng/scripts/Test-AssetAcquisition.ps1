@@ -50,13 +50,23 @@ try {
     $verified = Read-Source 'src/Lively/Lively.Common/Helpers/Archive/VerifiedAssetDownloader.cs'
     $installer = Read-Source 'src/installer/Script_x64.iss'
     $legacyInstaller = Read-Source 'src/installer/Script.iss'
+    # A case-insensitive substring match on LoadModel also matches
+    # DownloadModel. Match complete identifiers, and exercise both sides of
+    # the lexical rule so a future adjustment cannot silently bypass it.
+    $modelForbidden = '\b(LoadModel|GetModelUrl|DirectoryCopy)\s*\(|\bZipExtract\b|\.DownloadFile\s*\('
+    $modelPatternControls = ('private Task DownloadModel() => Task.FromException(new NotSupportedException());' -notmatch $modelForbidden) -and
+        ('depthEstimate.LoadModel(path);' -match $modelForbidden) -and
+        ('GetModelUrl();' -match $modelForbidden) -and
+        ('ZipExtract.ZipExtractFile(path, root, false);' -match $modelForbidden) -and
+        ('downloader.DownloadFile(uri, path);' -match $modelForbidden) -and
+        ('FileUtil.DirectoryCopy(source, target, true);' -match $modelForbidden)
     $checks = [ordered]@{
         manifestDenied = $manifest.schemaVersion -eq 1 -and $manifest.status -ceq 'deny-all-until-reviewed' -and $manifest.runtimeAcquisitionEnabled -eq $false -and @($manifest.approvedAssets).Count -eq 0
         candidateCoverage = $ids.Count -eq $requiredIds.Count -and @($ids | Sort-Object -Unique).Count -eq $ids.Count -and @($requiredIds | Where-Object { $_ -cnotin $ids }).Count -eq 0
         candidateNotApproved = @($manifest.candidates | Where-Object { $_.status -cnotin @('blocked','unreviewed') -or [string]::IsNullOrWhiteSpace($_.reason) }).Count -eq 0
         approvalFields = @($manifest.requiredApprovalFields).Count -eq $requiredFields.Count -and @($requiredFields | Where-Object { $_ -cnotin $manifest.requiredApprovalFields }).Count -eq 0
         modelComposition = $ui -notmatch 'Add(Singleton|Transient|Scoped)<(IDepthEstimate|MiDaS|DepthEstimateWallpaperViewModel)[>,]' -and $categoryVm -notmatch 'WallpaperCreateType\.depthmap' -and $dialog.Contains('Depth wallpaper generation is disabled until model and template assets are verified.')
-        modelBoundary = $depth.Contains('private bool CanAcquireOrRun() => false;') -and $depth -notmatch 'LoadModel\s*\(|GetModelUrl\s*\(|ZipExtract|\.DownloadFile\s*\(|DirectoryCopy'
+        modelBoundary = $modelPatternControls -and $depth.Contains('private bool CanAcquireOrRun() => false;') -and $depth.Contains('public bool IsModelExists => false;') -and $depth.Contains('private Task Run() => Task.FromException(new NotSupportedException(ErrorText));') -and $depth.Contains('private Task DownloadModel() => Task.FromException(new NotSupportedException(ErrorText));') -and $depth -notmatch $modelForbidden
         legacyDownloader = $download.Contains('Unverified asset downloads are disabled') -and $download -notmatch '\.CreateClient\s*\(|\.GetAsync\s*\(|\.SendAsync\s*\(|File\.|Directory\.'
         releaseDiscovery = $release.Contains('Mutable release discovery is disabled') -and $release -notmatch 'new\s+GitHubClient|Repository\.Release' -and $release.Contains('StringComparison.Ordinal)')
         bundleBoundary = $bundle.Contains('Automatic bundles require a reviewed asset manifest') -and $initializer -notmatch 'ExtractAssetBundle\s*\(|ZipExtractFile\s*\('
