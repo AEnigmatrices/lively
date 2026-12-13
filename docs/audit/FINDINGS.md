@@ -280,3 +280,5 @@ See [B6 closure](../implementation/B06-legacy-executables.md): F018 VLC x64 mapp
 ## B7.1 superseding evidence (2026-12-13)
 
 F044 resolved at project/restore/build level; Common.Services net472 retired, no maintained Framework targets remain. F027/F028/F031/F032: verified current project references require Grpc.Client first, then Common, then Models to avoid a .NET Standard consumer depending on a .NET 11 library. See [B7](../implementation/B07-shared-convergence.md). Native gRPC removal and runtime acceptance remain open.
+
+B7.3b superseding evidence: F051/F052/F095 legacy native gRPC package and output removal verified across all production and contract graphs/outputs; retained managed API, named-pipe implementation and five schema contracts. Actual IPC remains B8/B11 acceptance. F054 four NU1510-identified framework-provided package references now candidate for removal; security pins remain pending separate review. See [B7](../implementation/B07-shared-convergence.md).

@@ -69,6 +69,12 @@ try {
     # Retain the full contract graph inventory for this targeted version gate.
     $testPackages = @($testAssets.targets.Values | ForEach-Object { $_.GetEnumerator() } |
         Where-Object { $_.Value['type'] -eq 'package' } | ForEach-Object { $_.Key } | Sort-Object -Unique)
+    # B7.4a: .NET 11 supplies these APIs; the explicit legacy packages
+    # were flagged NU1510 and appeared only in their declaring library graphs.
+    $retiredFrameworkPackages = @('System.Drawing.Primitives','System.Buffers','System.Memory','System.Runtime.CompilerServices.Unsafe')
+    $retiredProduction = @($packages | Where-Object { ($_ -split '/', 2)[0] -in $retiredFrameworkPackages })
+    $retiredContracts = @($testPackages | Where-Object { ($_ -split '/', 2)[0] -in $retiredFrameworkPackages })
+    $redundancyWarnings = @($lines | Where-Object { $_ -match '\bNU1510:' })
     $compatibilityPins = @('System.Private.Uri/4.3.2', 'System.Text.RegularExpressions/4.3.1')
     $productionCompatibility = @($packages | Where-Object { $_ -match '^(System\.Private\.Uri|System\.Text\.RegularExpressions)/' })
     $testCompatibility = @($testPackages | Where-Object { $_ -match '^(System\.Private\.Uri|System\.Text\.RegularExpressions)/' })
@@ -115,6 +121,7 @@ try {
         productionProjectsWithoutAssets=@($inventory.projects | Where-Object { -not $_.assetsPresent } | ForEach-Object { $_.project })
         magickResolution=@{ expected=$expectedMagick; production=$productionMagick; contracts=$testMagick }
         compatibilityResolution=@{ expected=$compatibilityPins; production=$productionCompatibility; contracts=$testCompatibility }
+        retiredFrameworkResolution=@{ identities=$retiredFrameworkPackages; production=$retiredProduction; contracts=$retiredContracts; redundancyWarningCount=$redundancyWarnings.Count }
         cefResolution=@{ required=$cefRequired; allowed=$cefAllowed; production=$cefPackages; contracts=$cefTestPackages }
         contractPackageVersionCount=$testPackages.Count
         advisoryCounts=$counts; affectedPackages=$affected; advisories=@($result.advisories)
@@ -126,6 +133,10 @@ try {
     }
     $report | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath (Join-Path $LogDirectory 'dependency-security.json') -Encoding utf8
     Write-Host "Dependency evidence: $($packages.Count) production package/version pairs; low=$($counts.low), moderate=$($counts.moderate), high=$($counts.high), critical=$($counts.critical). Release not approved."
+    if ($retiredProduction.Count -ne 0 -or $retiredContracts.Count -ne 0 -or $redundancyWarnings.Count -ne 0) {
+        throw 'Redundant framework package resolution or NU1510 warning remains; review dependency evidence.'
+    }
+    Write-Host 'Verified retired framework package identities absent from production and contract graphs; no NU1510 warnings.'
     if ($blockers.Count -gt 0) {
         Write-Warning ($blockers -join ' ')
         if ($RequireCleanAdvisoryEvidence) { throw 'Observed dependency security blockers remain.' }
