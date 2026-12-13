@@ -284,38 +284,80 @@ namespace Lively.Core
         /// <summary>
         /// Sets the given wallpaper based on layout usersettings.
         /// </summary>
-        public async Task SetWallpaperAsync(LibraryModel wallpaper, DisplayMonitor display)
+        public Task SetWallpaperAsync(LibraryModel wallpaper, DisplayMonitor display)
         {
-            await semaphoreSlimWallpaperLoadingLock.WaitAsync();
+            return DesktopMutationSequence.RunAsync(semaphoreSlimWallpaperLoadingLock,
+                () => SetWallpaperCoreAsync(wallpaper, display));
+        }
 
+        // Caller owns the wallpaper-loading semaphore. Do not reenter the public wrapper.
+        private async Task SetWallpaperCoreAsync(LibraryModel wallpaper, DisplayMonitor display)
+        {
+            Logger.Info($"Setting wallpaper: {wallpaper.Title} | {wallpaper.FilePath}");
+
+            // Verify file exists if outside wallpaper install folder
+            var fileExists = !wallpaper.LivelyInfo.IsAbsolutePath || wallpaper.LivelyInfo.Type.IsOnlineWallpaper() || File.Exists(wallpaper.FilePath);
+            if (!fileExists)
+            {
+                Logger.Info($"Skipping wallpaper, file {wallpaper.LivelyInfo.FileName} not found.");
+                WallpaperError?.Invoke(this, new WallpaperNotFoundException($"{Properties.Resources.TextFileNotFound}\n{wallpaper.LivelyInfo.FileName}"));
+                WallpaperChanged?.Invoke(this, EventArgs.Empty);
+                return;
+            }
+
+            IWallpaper currentWallpaper = null;
             try
             {
-                Logger.Info($"Setting wallpaper: {wallpaper.Title} | {wallpaper.FilePath}");
-
-                // Verify file exists if outside wallpaper install folder
-                var fileExists = !wallpaper.LivelyInfo.IsAbsolutePath || wallpaper.LivelyInfo.Type.IsOnlineWallpaper() || File.Exists(wallpaper.FilePath);
-                if (!fileExists)
+                switch (userSettings.Settings.WallpaperArrangement)
                 {
-                    Logger.Info($"Skipping wallpaper, file {wallpaper.LivelyInfo.FileName} not found.");
-                    WallpaperError?.Invoke(this, new WallpaperNotFoundException($"{Properties.Resources.TextFileNotFound}\n{wallpaper.LivelyInfo.FileName}"));
-                    WallpaperChanged?.Invoke(this, EventArgs.Empty);
-                    return;
-                }
+                    case WallpaperArrangement.per:
+                        {
+                            // WebView2 can share a rendering process across multiple instances based on the UserData folder.
+                            // This sometimes causes the rendering process to start in a paused state because of current wallpaper (?),
+                            // leading to wallpaper startup issues. We are closing first for safety.
+                            // Refer to IWebView2UserDataFactory for more details.
+                            CloseWallpaper(display, fireEvent: false);
 
-                IWallpaper currentWallpaper = null;
-                try
-                {
-                    switch (userSettings.Settings.WallpaperArrangement)
-                    {
-                        case WallpaperArrangement.per:
+                            currentWallpaper = wallpaperFactory.CreateWallpaper(wallpaper, display, userSettings.Settings.WallpaperArrangement);
+                            currentWallpaper.Exited += Wallpaper_Exited;
+                            currentWallpaper.Loaded += Wallpaper_Loaded;
+                            await currentWallpaper.ShowAsync();
+
+                            if (!TrySetWallpaperPerScreen(currentWallpaper.Handle, currentWallpaper.Screen))
+                                Logger.Error("Failed to set wallpaper as child of WorkerW");
+
+                            // Reload incase page does not handle resize event
+                            if (currentWallpaper.Category.IsWebWallpaper())
+                                currentWallpaper.SetPlaybackPos(0, PlaybackPosType.absolutePercent);
+
+                            wallpapers.Add(currentWallpaper);
+                        }
+                        break;
+                    case WallpaperArrangement.span:
+                        {
+                            CloseAllWallpapers(fireEvent: false);
+
+                            currentWallpaper = wallpaperFactory.CreateWallpaper(wallpaper, display, userSettings.Settings.WallpaperArrangement);
+                            currentWallpaper.Exited += Wallpaper_Exited;
+                            currentWallpaper.Loaded += Wallpaper_Loaded;
+                            await currentWallpaper.ShowAsync();
+
+                            if (!TrySetWallpaperSpanScreen(currentWallpaper.Handle))
+                                Logger.Error("Failed to set wallpaper as child of WorkerW");
+
+                            if (currentWallpaper.Category.IsWebWallpaper())
+                                currentWallpaper.SetPlaybackPos(0, PlaybackPosType.absolutePercent);
+
+                            wallpapers.Add(currentWallpaper);
+                        }
+                        break;
+                    case WallpaperArrangement.duplicate:
+                        {
+                            CloseAllWallpapers(false);
+
+                            foreach (var item in displayManager.DisplayMonitors)
                             {
-                                // WebView2 can share a rendering process across multiple instances based on the UserData folder.
-                                // This sometimes causes the rendering process to start in a paused state because of current wallpaper (?),
-                                // leading to wallpaper startup issues. We are closing first for safety.
-                                // Refer to IWebView2UserDataFactory for more details.
-                                CloseWallpaper(display, fireEvent: false);
-
-                                currentWallpaper = wallpaperFactory.CreateWallpaper(wallpaper, display, userSettings.Settings.WallpaperArrangement);
+                                currentWallpaper = wallpaperFactory.CreateWallpaper(wallpaper, item, userSettings.Settings.WallpaperArrangement);
                                 currentWallpaper.Exited += Wallpaper_Exited;
                                 currentWallpaper.Loaded += Wallpaper_Loaded;
                                 await currentWallpaper.ShowAsync();
@@ -323,97 +365,53 @@ namespace Lively.Core
                                 if (!TrySetWallpaperPerScreen(currentWallpaper.Handle, currentWallpaper.Screen))
                                     Logger.Error("Failed to set wallpaper as child of WorkerW");
 
-                                // Reload incase page does not handle resize event
                                 if (currentWallpaper.Category.IsWebWallpaper())
                                     currentWallpaper.SetPlaybackPos(0, PlaybackPosType.absolutePercent);
 
                                 wallpapers.Add(currentWallpaper);
                             }
-                            break;
-                        case WallpaperArrangement.span:
+
+                            // Synchronizing position and audio
+                            foreach (var item in wallpapers)
                             {
-                                CloseAllWallpapers(fireEvent: false);
-
-                                currentWallpaper = wallpaperFactory.CreateWallpaper(wallpaper, display, userSettings.Settings.WallpaperArrangement);
-                                currentWallpaper.Exited += Wallpaper_Exited;
-                                currentWallpaper.Loaded += Wallpaper_Loaded;
-                                await currentWallpaper.ShowAsync();
-
-                                if (!TrySetWallpaperSpanScreen(currentWallpaper.Handle))
-                                    Logger.Error("Failed to set wallpaper as child of WorkerW");
-
-                                if (currentWallpaper.Category.IsWebWallpaper())
-                                    currentWallpaper.SetPlaybackPos(0, PlaybackPosType.absolutePercent);
-
-                                wallpapers.Add(currentWallpaper);
-                            }
-                            break;
-                        case WallpaperArrangement.duplicate:
-                            {
-                                CloseAllWallpapers(false);
-
-                                foreach (var item in displayManager.DisplayMonitors)
+                                if (!item.Screen.IsPrimary)
                                 {
-                                    currentWallpaper = wallpaperFactory.CreateWallpaper(wallpaper, item, userSettings.Settings.WallpaperArrangement);
-                                    currentWallpaper.Exited += Wallpaper_Exited;
-                                    currentWallpaper.Loaded += Wallpaper_Loaded;
-                                    await currentWallpaper.ShowAsync();
-
-                                    if (!TrySetWallpaperPerScreen(currentWallpaper.Handle, currentWallpaper.Screen))
-                                        Logger.Error("Failed to set wallpaper as child of WorkerW");
-
-                                    if (currentWallpaper.Category.IsWebWallpaper())
-                                        currentWallpaper.SetPlaybackPos(0, PlaybackPosType.absolutePercent);
-
-                                    wallpapers.Add(currentWallpaper);
+                                    Logger.Info($"Disabling audio track on screen {item.Screen.DeviceName} (duplicate.)");
+                                    item.SetMute(true);
                                 }
-
-                                // Synchronizing position and audio
-                                foreach (var item in wallpapers)
-                                {
-                                    if (!item.Screen.IsPrimary)
-                                    {
-                                        Logger.Info($"Disabling audio track on screen {item.Screen.DeviceName} (duplicate.)");
-                                        item.SetMute(true);
-                                    }
-                                    item.SetPlaybackPos(0, PlaybackPosType.absolutePercent);
-                                }
+                                item.SetPlaybackPos(0, PlaybackPosType.absolutePercent);
                             }
-                            break;
-                    }
-                    WallpaperChanged?.Invoke(this, EventArgs.Empty);
+                        }
+                        break;
                 }
-                catch (WallpaperPluginFactory.MsixNotAllowedException ex1)
-                {
-                    Logger.Error(ex1);
-                    WallpaperError?.Invoke(this, new WallpaperPluginNotFoundException(ex1.Message));
-                    WallpaperChanged?.Invoke(this, EventArgs.Empty);
-
-                    currentWallpaper?.Dispose();
-                }
-                catch (Win32Exception ex2)
-                {
-                    Logger.Error(ex2);
-                    if (ex2.NativeErrorCode == 2) //ERROR_FILE_NOT_FOUND
-                        WallpaperError?.Invoke(this, new WallpaperPluginNotFoundException(ex2.Message));
-                    else
-                        WallpaperError?.Invoke(this, ex2);
-                    WallpaperChanged?.Invoke(this, EventArgs.Empty);
-
-                    currentWallpaper?.Dispose();
-                }
-                catch (Exception ex3)
-                {
-                    Logger.Error(ex3);
-                    WallpaperError?.Invoke(this, ex3);
-                    WallpaperChanged?.Invoke(this, EventArgs.Empty);
-
-                    currentWallpaper?.Dispose();
-                }
+                WallpaperChanged?.Invoke(this, EventArgs.Empty);
             }
-            finally
+            catch (WallpaperPluginFactory.MsixNotAllowedException ex1)
             {
-                semaphoreSlimWallpaperLoadingLock.Release();
+                Logger.Error(ex1);
+                WallpaperError?.Invoke(this, new WallpaperPluginNotFoundException(ex1.Message));
+                WallpaperChanged?.Invoke(this, EventArgs.Empty);
+
+                currentWallpaper?.Dispose();
+            }
+            catch (Win32Exception ex2)
+            {
+                Logger.Error(ex2);
+                if (ex2.NativeErrorCode == 2) //ERROR_FILE_NOT_FOUND
+                    WallpaperError?.Invoke(this, new WallpaperPluginNotFoundException(ex2.Message));
+                else
+                    WallpaperError?.Invoke(this, ex2);
+                WallpaperChanged?.Invoke(this, EventArgs.Empty);
+
+                currentWallpaper?.Dispose();
+            }
+            catch (Exception ex3)
+            {
+                Logger.Error(ex3);
+                WallpaperError?.Invoke(this, ex3);
+                WallpaperChanged?.Invoke(this, EventArgs.Empty);
+
+                currentWallpaper?.Dispose();
             }
         }
 
@@ -568,15 +566,14 @@ namespace Lively.Core
         /// <summary>
         /// Reset workerw.
         /// </summary>
-        public async Task ResetWallpaperAsync()
+        public Task ResetWallpaperAsync()
         {
-            await semaphoreSlimWallpaperLoadingLock.WaitAsync();
-
-            try
+            return DesktopMutationSequence.RunAsync(semaphoreSlimWallpaperLoadingLock, async () =>
             {
                 Logger.Info("Restarting wallpaper service..");
-                // Copy existing wallpapers
+                // Copy existing wallpapers before stopping them.
                 var originalWallpapers = Wallpapers.ToList();
+                var duplicate = userSettings.Settings.WallpaperArrangement == WallpaperArrangement.duplicate;
                 CloseAllWallpapers(false);
                 // Restart workerw
                 SetupDesktopLayer();
@@ -586,17 +583,12 @@ namespace Lively.Core
                     await Task.Delay(500);
                     SetupDesktopLayer();
                 }
-                foreach (var item in originalWallpapers)
-                {
-                    _ = SetWallpaperAsync(item.Model, item.Screen);
-                    if (userSettings.Settings.WallpaperArrangement == WallpaperArrangement.duplicate)
-                        break;
-                }
-            }
-            finally
-            {
-                semaphoreSlimWallpaperLoadingLock.Release();
-            }
+
+                // The reset already owns the gate. Await the lock-held operation
+                // rather than queueing public SetWallpaperAsync calls behind it.
+                await DesktopMutationSequence.RestoreAsync(originalWallpapers, duplicate,
+                    item => SetWallpaperCoreAsync(item.Model, item.Screen));
+            });
         }
 
         public async Task RestartWallpaper()
