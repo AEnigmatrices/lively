@@ -75,15 +75,12 @@ try {
     $retiredProduction = @($packages | Where-Object { ($_ -split '/', 2)[0] -in $retiredFrameworkPackages })
     $retiredContracts = @($testPackages | Where-Object { ($_ -split '/', 2)[0] -in $retiredFrameworkPackages })
     $redundancyWarnings = @($lines | Where-Object { $_ -match '\bNU1510:' })
-    $compatibilityPins = @('System.Private.Uri/4.3.2', 'System.Text.RegularExpressions/4.3.1')
-    $productionCompatibility = @($packages | Where-Object { $_ -match '^(System\.Private\.Uri|System\.Text\.RegularExpressions)/' })
-    $testCompatibility = @($testPackages | Where-Object { $_ -match '^(System\.Private\.Uri|System\.Text\.RegularExpressions)/' })
-    $unexpectedCompatibility = @(@($productionCompatibility + $testCompatibility) | Where-Object { $_ -cnotin $compatibilityPins } | Sort-Object -Unique)
-    if ($unexpectedCompatibility.Count -ne 0 -or
-        @($compatibilityPins | Where-Object { $_ -cnotin $productionCompatibility }).Count -ne 0 -or
-        'System.Text.RegularExpressions/4.3.1' -cnotin $testCompatibility) {
-        throw "Unexpected legacy compatibility package resolution: production=$($productionCompatibility -join ', '); contracts=$($testCompatibility -join ', ')"
-    }
+    # B7.4b2: require complete absence, not merely a patched version.
+    # Any return of these historical package identities needs explicit review.
+    $retiredSecurityPins = @('System.Private.Uri','System.Text.RegularExpressions')
+    $productionCompatibility = @($packages | Where-Object { ($_ -split '/', 2)[0] -in $retiredSecurityPins })
+    $testCompatibility = @($testPackages | Where-Object { ($_ -split '/', 2)[0] -in $retiredSecurityPins })
+    $compatibilityAbsent = $productionCompatibility.Count -eq 0 -and $testCompatibility.Count -eq 0
     # Browser wrapper and Chromium native runtime must resolve as the
     # upstream package's coordinated release set, not independent upgrades.
     $cefRequired = @('CefSharp.Common.NETCore/158.0.70', 'CefSharp.WinForms.NETCore/158.0.70',
@@ -120,7 +117,7 @@ try {
         productionProjectCount=$inventory.projectCount; productionPackageVersionCount=$packages.Count
         productionProjectsWithoutAssets=@($inventory.projects | Where-Object { -not $_.assetsPresent } | ForEach-Object { $_.project })
         magickResolution=@{ expected=$expectedMagick; production=$productionMagick; contracts=$testMagick }
-        compatibilityResolution=@{ expected=$compatibilityPins; production=$productionCompatibility; contracts=$testCompatibility }
+        compatibilityResolution=@{ retiredIdentities=$retiredSecurityPins; production=$productionCompatibility; contracts=$testCompatibility; absenceVerified=$compatibilityAbsent }
         retiredFrameworkResolution=@{ identities=$retiredFrameworkPackages; production=$retiredProduction; contracts=$retiredContracts; redundancyWarningCount=$redundancyWarnings.Count }
         cefResolution=@{ required=$cefRequired; allowed=$cefAllowed; production=$cefPackages; contracts=$cefTestPackages }
         contractPackageVersionCount=$testPackages.Count
@@ -133,6 +130,10 @@ try {
     }
     $report | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath (Join-Path $LogDirectory 'dependency-security.json') -Encoding utf8
     Write-Host "Dependency evidence: $($packages.Count) production package/version pairs; low=$($counts.low), moderate=$($counts.moderate), high=$($counts.high), critical=$($counts.critical). Release not approved."
+    if (-not $compatibilityAbsent) {
+        throw "Retired security-pin package reappeared: production=$($productionCompatibility -join ', '); contracts=$($testCompatibility -join ', '). Review dependency evidence."
+    }
+    Write-Host 'Verified both retired security-pin package identities absent from all production and contract graphs.'
     if ($retiredProduction.Count -ne 0 -or $retiredContracts.Count -ne 0 -or $redundancyWarnings.Count -ne 0) {
         throw 'Redundant framework package resolution or NU1510 warning remains; review dependency evidence.'
     }

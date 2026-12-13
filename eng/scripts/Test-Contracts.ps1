@@ -126,6 +126,7 @@ try {
     & (Join-Path $PSScriptRoot 'Test-InstallerIsolation.ps1') -LogDirectory $LogDirectory
     & (Join-Path $PSScriptRoot 'Test-StorePackagingGuard.ps1') -LogDirectory $LogDirectory
     Invoke-TestCommand -Arguments @('restore', $project, '-p:NuGetAudit=true', '-p:NuGetAuditMode=all', '-p:NuGetAuditLevel=low') -LogName 'contract-restore.txt'
+    & (Join-Path $PSScriptRoot 'Collect-DependencySecurity.ps1') -LogDirectory $LogDirectory -RequireCleanAdvisoryEvidence
     Invoke-TestCommand -Arguments @('build', $project, '--no-restore', '--configuration', 'Release') -LogName 'contract-build.txt'
     $runtimeConfigPath = Join-Path $root 'tests/Lively.Tests.Contracts/bin/Release/net11.0/Lively.Tests.Contracts.runtimeconfig.json'
     $runtimeConfig = Get-Content -Raw -LiteralPath $runtimeConfigPath | ConvertFrom-Json -AsHashtable
@@ -153,7 +154,6 @@ try {
     }
     & (Join-Path $PSScriptRoot 'Test-B3Isolation.ps1') -LogDirectory $LogDirectory
     & (Join-Path $PSScriptRoot 'Test-AssetAcquisition.ps1') -LogDirectory $LogDirectory
-    & (Join-Path $PSScriptRoot 'Collect-DependencySecurity.ps1') -LogDirectory $LogDirectory
     & (Join-Path $PSScriptRoot 'Collect-NativeOutputEvidence.ps1') -LogDirectory $LogDirectory
     & (Join-Path $PSScriptRoot 'Test-ManagedGrpcConvergence.ps1') -LogDirectory $LogDirectory
     $utilityNative = Get-Content -Raw -LiteralPath (Join-Path $LogDirectory 'native-output-evidence.json') | ConvertFrom-Json

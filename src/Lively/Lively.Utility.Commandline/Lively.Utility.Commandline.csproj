@@ -12,11 +12,6 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <!-- Transitional security pin for the SDK 11 RID-specific legacy dependency graph. -->
-    <PackageReference Include="System.Private.Uri" Version="[4.3.2]" />
-  </ItemGroup>
-
-  <ItemGroup>
     <ProjectReference Include="..\Lively.Grpc.Client\Lively.Grpc.Client.csproj" />
   </ItemGroup>
 
