@@ -2,6 +2,7 @@
 using Lively.Models.Enums;
 using System;
 using System.Diagnostics;
+using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -12,88 +13,53 @@ namespace Lively.Common.Extensions
         /// <summary>
         /// Function to search for window of spawned program.
         /// </summary>
-        public static async Task<IntPtr> WaitForProcesWindow(this Process proc, int timeOut, CancellationToken ct, bool nativeSearch = false)
+        public static Task<IntPtr> WaitForProcesWindow(this Process proc, int timeOut, CancellationToken ct, bool nativeSearch = false)
         {
-            if (proc == null)
-                return IntPtr.Zero;
-
-            proc.Refresh();
-            //waiting for program messageloop to be ready (GUI is not guaranteed to be ready.)
-            while (proc.WaitForInputIdle(-1) != true)
-                ct.ThrowIfCancellationRequested();
-
-            IntPtr wHWND = IntPtr.Zero;
-            //Find process window.
-            for (int i = 0; i < timeOut && proc.HasExited == false; i++)
-            {
-                ct.ThrowIfCancellationRequested();
-                if (!IntPtr.Equals((wHWND = GetProcessWindow(proc, nativeSearch)), IntPtr.Zero))
-                    break;
-                await Task.Delay(1, ct);
-            }
-            return wHWND;
+            return WaitForWindowCore(proc, timeOut, ct, nativeSearch, false, false);
         }
 
-        public static async Task<IntPtr> WaitForProcessOrGameWindow(this Process proc, WallpaperType type, int timeOut, CancellationToken ct, bool nativeSearch = false)
+        public static Task<IntPtr> WaitForProcessOrGameWindow(this Process proc, WallpaperType type, int timeOut, CancellationToken ct, bool nativeSearch = false)
+        {
+            return WaitForWindowCore(proc, timeOut, ct, nativeSearch, type == WallpaperType.godot, type != WallpaperType.godot);
+        }
+
+        private static Task<IntPtr> WaitForWindowCore(Process proc, int timeout, CancellationToken ct, bool nativeSearch, bool godot, bool checkUnity)
         {
             if (proc == null)
-            {
-                return IntPtr.Zero;
-            }
+                return Task.FromResult(IntPtr.Zero);
 
-            proc.Refresh();
-            //waiting for program messageloop to be ready (GUI is not guaranteed to be ready.)
-            while (proc.WaitForInputIdle(-1) != true)
+            // Native input-idle waits are synchronous; do not block the caller's dispatcher.
+            return Task.Run(() =>
             {
-                ct.ThrowIfCancellationRequested();
-            }
+                proc.Refresh();
+                return ProcessWindowStartup.WaitAsync(timeout, () => proc.HasExited,
+                    milliseconds => proc.WaitForInputIdle(milliseconds),
+                    () => godot ? FindWindowByProcessId(proc.Id, "Engine") : proc.GetProcessWindow(nativeSearch),
+                    checkUnity ? (window, remaining) => TryAdvanceUnityDialog(proc, window, remaining) : null, ct);
+            }, ct);
+        }
 
-            IntPtr wHWND = IntPtr.Zero;
-            if (type == WallpaperType.godot)
-            {
-                for (int i = 0; i < timeOut && proc.HasExited == false; i++)
-                {
-                    ct.ThrowIfCancellationRequested();
-                    //todo: verify pid of window.
-                    wHWND = NativeMethods.FindWindowEx(IntPtr.Zero, IntPtr.Zero, "Engine", null);
-                    if (!IntPtr.Equals(wHWND, IntPtr.Zero))
-                        break;
-                    await Task.Delay(1, ct);
-                }
-                return wHWND;
-            }
+        private static bool TryAdvanceUnityDialog(Process proc, IntPtr window, int remainingMilliseconds)
+        {
+            // Never search from a zero parent or send a message to another process's window.
+            if (window == IntPtr.Zero || proc.HasExited ||
+                NativeMethods.GetWindowThreadProcessId(window, out int windowPid) == 0 || windowPid != proc.Id)
+                throw new InvalidOperationException("Program window ownership could not be confirmed.");
 
-            //Find process window.
-            for (int i = 0; i < timeOut && proc.HasExited == false; i++)
-            {
-                ct.ThrowIfCancellationRequested();
-                if (!IntPtr.Equals((wHWND = proc.GetProcessWindow(nativeSearch)), IntPtr.Zero))
-                    break;
-                await Task.Delay(1, ct);
-            }
+            var button = NativeMethods.FindWindowEx(window, IntPtr.Zero, "Button", "Play!");
+            if (button == IntPtr.Zero)
+                return false;
 
-            //Player settings dialog of Unity (if exists.)
-            IntPtr cHWND = NativeMethods.FindWindowEx(wHWND, IntPtr.Zero, "Button", "Play!");
-            if (!IntPtr.Equals(cHWND, IntPtr.Zero))
-            {
-                //Simulate Play! button click. (Unity config window)
-                NativeMethods.SendMessage(cHWND, NativeMethods.BM_CLICK, IntPtr.Zero, IntPtr.Zero);
-                //Refreshing..
-                wHWND = IntPtr.Zero;
-                await Task.Delay(1, ct);
+            if (proc.HasExited || NativeMethods.GetWindowThreadProcessId(button, out int buttonPid) == 0 || buttonPid != proc.Id)
+                throw new InvalidOperationException("Program dialog ownership could not be confirmed.");
 
-                //Search for Unity main Window.
-                for (int i = 0; i < timeOut && proc.HasExited == false; i++)
-                {
-                    ct.ThrowIfCancellationRequested();
-                    if (!IntPtr.Equals((wHWND = proc.GetProcessWindow(nativeSearch)), IntPtr.Zero))
-                    {
-                        break;
-                    }
-                    await Task.Delay(1, ct);
-                }
-            }
-            return wHWND;
+            // A hung dialog must not block Core or restart the startup budget.
+            var result = NativeMethods.SendMessageTimeout(button, NativeMethods.BM_CLICK, IntPtr.Zero, IntPtr.Zero,
+                NativeMethods.SendMessageTimeoutFlags.SMTO_ABORTIFHUNG | NativeMethods.SendMessageTimeoutFlags.SMTO_ERRORONEXIT,
+                (uint)Math.Min(remainingMilliseconds, 1000), out _);
+            if (result == IntPtr.Zero)
+                throw new InvalidOperationException("Program startup dialog did not respond.");
+            return true;
         }
 
         /// <summary>
@@ -119,7 +85,7 @@ namespace Lively.Common.Extensions
             }
         }
 
-        private static IntPtr FindWindowByProcessId(int pid)
+        private static IntPtr FindWindowByProcessId(int pid, string windowClass = null)
         {
             IntPtr HWND = IntPtr.Zero;
             NativeMethods.EnumWindows(new NativeMethods.EnumWindowsProc((tophandle, topparamhandle) =>
@@ -127,11 +93,19 @@ namespace Lively.Common.Extensions
                 _ = NativeMethods.GetWindowThreadProcessId(tophandle, out int cur_pid);
                 if (cur_pid == pid)
                 {
-                    if (NativeMethods.IsWindowVisible(tophandle))
+                    if (windowClass != null)
                     {
-                        HWND = tophandle;
-                        return false;
+                        var name = new StringBuilder(256);
+                        if (NativeMethods.GetClassName(tophandle, name, name.Capacity) == 0 ||
+                            !string.Equals(name.ToString(), windowClass, StringComparison.Ordinal))
+                            return true;
                     }
+                    else if (!NativeMethods.IsWindowVisible(tophandle))
+                    {
+                        return true;
+                    }
+                    HWND = tophandle;
+                    return false;
                 }
 
                 return true;
