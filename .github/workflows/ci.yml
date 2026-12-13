@@ -12,6 +12,8 @@ on:
       - 'Directory.Packages.props'
       - 'NuGet.Config'
       - 'tests/**'
+      - 'schemas/**'
+      - 'docs/architecture/installation-identity.json'
   workflow_dispatch:
 
 permissions:

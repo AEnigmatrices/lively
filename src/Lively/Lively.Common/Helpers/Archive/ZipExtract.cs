@@ -140,29 +140,7 @@ namespace Lively.Common.Helpers.Archive
         /// <param name="sourceDir">Source folder</param>
         /// <param name="destinationDir">Folder to extract</param>
         /// <returns>Last extracted filename</returns>
-        public static int ExtractAssetBundle(int currentBundleVer, string sourceDir, string destinationDir)
-        {
-            int maxExtracted = currentBundleVer;
-            try
-            {
-                //wallpaper bundles filenames are 0.zip, 1.zip ...
-                var sortedBundles = Directory.GetFiles(sourceDir).OrderBy(x => x);
-
-                foreach (var item in sortedBundles)
-                {
-                    if (int.TryParse(Path.GetFileNameWithoutExtension(item), out int val))
-                    {
-                        if (val > maxExtracted)
-                        {
-                            // Existing files are not overwritten; staged bundle replacement is deferred.
-                            ZipExtractFile(item, destinationDir, false);
-                            maxExtracted = val;
-                        }
-                    }
-                }
-            }
-            catch { /* TODO */ }
-            return maxExtracted;
-        }
+        public static int ExtractAssetBundle(int currentBundleVer, string sourceDir, string destinationDir) =>
+            throw new NotSupportedException("Automatic bundles require a reviewed asset manifest and staged installation.");
     }
 }

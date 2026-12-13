@@ -12,19 +12,15 @@ namespace Lively.Common.Helpers
         /// <summary>
         /// Get latest release from github after given delay.
         /// </summary>
-        public static async Task<Release> GetLatestRelease(string userName, string repositoryName)
-        {
-            var client = new GitHubClient(new ProductHeaderValue(repositoryName));
-            var releases = await client.Repository.Release.GetAll(userName, repositoryName);
-            var latest = releases[0];
-
-            return latest;
-        }
+        public static Task<Release> GetLatestRelease(string userName, string repositoryName) =>
+            Task.FromException<Release>(new NotSupportedException("Mutable release discovery is disabled in this fork."));
 
         public static (string fileName, string url) GetAssetUrl(Release release, string assetName)
         {
-            var asset = release.Assets.FirstOrDefault(x => Contains(x.Name, assetName, StringComparison.OrdinalIgnoreCase));
-            return (asset?.Name, asset?.BrowserDownloadUrl);
+            if (release == null || string.IsNullOrEmpty(assetName))
+                throw new ArgumentException("An exact release asset name is required.");
+            var matches = release.Assets.Where(x => string.Equals(x.Name, assetName, StringComparison.Ordinal)).Take(2).ToArray();
+            return matches.Length == 1 ? (matches[0].Name, matches[0].BrowserDownloadUrl) : (null, null);
         }
 
         public static Version GetVersion(Release release)
@@ -38,20 +34,5 @@ namespace Lively.Common.Helpers
             return version.CompareTo(appVersion);
         }
 
-        /// <summary>
-        /// String Contains method with StringComparison property.
-        /// </summary>
-        private static bool Contains(String str, String substring,
-                                    StringComparison comp)
-        {
-            if (substring == null)
-                throw new ArgumentNullException("substring",
-                                             "substring cannot be null.");
-            else if (!Enum.IsDefined(typeof(StringComparison), comp))
-                throw new ArgumentException("comp is not a member of StringComparison",
-                                         "comp");
-
-            return str.IndexOf(substring, comp) >= 0;
-        }
     }
 }

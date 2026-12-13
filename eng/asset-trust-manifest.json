@@ -1,0 +1,92 @@
+{
+  "schemaVersion": 1,
+  "status": "deny-all-until-reviewed",
+  "runtimeAcquisitionEnabled": false,
+  "approvedAssets": [],
+  "candidates": [
+    {
+      "id": "midas-model",
+      "kind": "model",
+      "status": "blocked",
+      "reason": "F071/F072: latest-release archive and installed ONNX/template provenance unresolved"
+    },
+    {
+      "id": "depth-template",
+      "kind": "wallpaper-template",
+      "status": "blocked",
+      "reason": "F071/F072: independently review extracted template and assets"
+    },
+    {
+      "id": "wallpaper-bundle",
+      "kind": "bundle",
+      "status": "blocked",
+      "reason": "F068-F070: provenance and staged installation unresolved"
+    },
+    {
+      "id": "theme-bundle",
+      "kind": "bundle",
+      "status": "blocked",
+      "reason": "F068-F070: provenance and staged installation unresolved"
+    },
+    {
+      "id": "mpv",
+      "kind": "native-renderer",
+      "status": "unreviewed",
+      "reason": "F063/F064: exact x64 release, hashes, license and build configuration needed"
+    },
+    {
+      "id": "webview2-runtime",
+      "kind": "native-runtime",
+      "status": "unreviewed",
+      "reason": "F065: approved runtime/deployment policy needed"
+    },
+    {
+      "id": "cefsharp",
+      "kind": "optional-renderer",
+      "status": "unreviewed",
+      "reason": "F066/F067: native packages and compatibility review needed"
+    },
+    {
+      "id": "libvlc",
+      "kind": "optional-renderer",
+      "status": "unreviewed",
+      "reason": "F066/F067: native packages and compatibility review needed"
+    },
+    {
+      "id": "windows-desktop-runtime",
+      "kind": "installer-prerequisite",
+      "status": "blocked",
+      "reason": "F073: supported runtime/version/architecture, provenance and installer gate"
+    },
+    {
+      "id": "vc-runtime",
+      "kind": "installer-prerequisite",
+      "status": "blocked",
+      "reason": "F073: exact approved redistributable and verification"
+    },
+    {
+      "id": "netcorecheck",
+      "kind": "installer-prerequisite",
+      "status": "blocked",
+      "reason": "F073: historical prerequisite detection tool not approved"
+    },
+    {
+      "id": "windows-app-runtime",
+      "kind": "installer-prerequisite",
+      "status": "blocked",
+      "reason": "F073: deployment model and prerequisite verification unresolved"
+    }
+  ],
+  "requiredApprovalFields": [
+    "id",
+    "version",
+    "architecture",
+    "sourceUri",
+    "expectedLength",
+    "sha256",
+    "license",
+    "provenanceEvidence",
+    "reviewedRevision"
+  ],
+  "scope": "Application-supplied downloadable assets and distribution prerequisites; NuGet/SDK/runner inputs reviewed separately. Explicit web wallpaper navigation and documentation links are not approved software assets."
+}

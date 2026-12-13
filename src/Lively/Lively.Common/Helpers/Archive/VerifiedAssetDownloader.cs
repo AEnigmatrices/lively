@@ -11,9 +11,9 @@ namespace Lively.Common.Helpers.Archive
     // Only trusted callers may supply the immutable expected URI, length and
     // digest. A checksum fetched from the same untrusted response is not a pin.
     // No active runtime asset acquisition is enabled by this helper.
-    public static class VerifiedAssetDownloader
+    internal static class VerifiedAssetDownloader
     {
-        public static async Task DownloadAsync(Uri uri, string destination, long expectedLength,
+        internal static async Task DownloadAsync(Uri uri, string destination, long expectedLength,
             string expectedSha256, CancellationToken cancellation = default, IProgress<long> progress = null)
         {
             using (var transport = new HttpClientHandler
