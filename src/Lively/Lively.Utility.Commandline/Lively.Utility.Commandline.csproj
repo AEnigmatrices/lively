@@ -4,7 +4,7 @@
     <OutputType>Exe</OutputType>
     <AssemblyName>AEnigmatrices.Lively.Cli</AssemblyName>
     <RootNamespace>Lively.Utility.Commandline</RootNamespace>
-    <TargetFramework>net8.0</TargetFramework>
+    <TargetFramework>net11.0</TargetFramework>
     <PublishTrimmed>true</PublishTrimmed>
     <PublishAot>false</PublishAot>
     <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>

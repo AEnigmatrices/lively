@@ -10,8 +10,8 @@ $projects = @(
     @{ key='ui'; project='Lively.UI.WinUI'; directory='bin/x64/Release/net9.0-windows10.0.22621.0'; modern=$true },
     @{ key='watchdog'; project='Lively.Utility.Watchdog'; directory='bin/x64/Release'; modern=$false },
     @{ key='screensaver'; project='Lively.Utility.Screensaver'; directory='bin/x64/Release'; modern=$false },
-    @{ key='commandline'; project='Lively.Utility.Commandline'; directory='bin/x64/Release/net8.0'; modern=$true },
-    @{ key='consoleDemo'; project='Lively.Utility.ConsoleDemo'; directory='bin/x64/Release/net8.0'; modern=$true },
+    @{ key='commandline'; project='Lively.Utility.Commandline'; directory='bin/x64/Release/net11.0'; modern=$true; expectedTfm='net11.0' },
+    @{ key='consoleDemo'; project='Lively.Utility.ConsoleDemo'; directory='bin/x64/Release/net11.0'; modern=$true; expectedTfm='net11.0' },
     @{ key='cef'; project='Lively.Player.CefSharp'; directory='bin/x64/Release'; modern=$false },
     @{ key='webview2'; project='Lively.Player.WebView2'; directory='bin/x64/Release'; modern=$false },
     @{ key='wmf'; project='Lively.Player.Wmf'; directory='bin/x64/Release'; modern=$false },
@@ -33,7 +33,27 @@ $evidence = foreach ($entry in $projects) {
     $assembly = if ($entry.modern) { "$base.dll" } else { $name }
     $actual = [Reflection.AssemblyName]::GetAssemblyName((Join-Path $directory $assembly)).Name
     if ($actual -cne $base) { throw "Managed assembly identity mismatch: $actual != $base" }
-    [ordered]@{ project=$entry.project; executable=$name; assembly=$actual; outputDirectory=$entry.directory; files=$required }
+    $record = [ordered]@{ project=$entry.project; executable=$name; assembly=$actual; outputDirectory=$entry.directory; files=$required }
+    if ($entry.ContainsKey('expectedTfm')) {
+        $runtimeConfig = Get-Content -Raw -LiteralPath (Join-Path $directory "$base.runtimeconfig.json") | ConvertFrom-Json -AsHashtable
+        $options = $runtimeConfig['runtimeOptions']
+        if ($null -eq $options -or $options['tfm'] -cne $entry.expectedTfm) {
+            throw "Runtime configuration TFM mismatch: $name (expected $($entry.expectedTfm))."
+        }
+        $framework = $options['framework']
+        if ($null -eq $framework -or $framework['name'] -cne 'Microsoft.NETCore.App' -or
+            $framework['version'] -notmatch '^11[.]\d+[.]\d+
+    Write-Host "Verified executable identity: $name"
+}
+@($evidence) | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath (Join-Path $LogDirectory 'executable-identities.json') -Encoding utf8
+ -or $options.ContainsKey('includedFrameworks')) {
+            throw "Expected framework-dependent .NET 11 runtime configuration: $name."
+        }
+        $record['runtimeTfm'] = $options['tfm']
+        $record['runtimeFramework'] = $framework['name']
+        $record['runtimeFrameworkVersion'] = $framework['version']
+    }
+    $record
     Write-Host "Verified executable identity: $name"
 }
 @($evidence) | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath (Join-Path $LogDirectory 'executable-identities.json') -Encoding utf8

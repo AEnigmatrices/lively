@@ -1,6 +1,6 @@
 # B5 — Existing modern projects
 
-Status: initial inventory complete; B5.1 candidate SDK pin implemented, CI evidence pending. Historical evidence: B4.6 commit 9502a42db98d37c1865be72b150458df89a977be, run 49072016699, artifact 16657753795. See [B4 closure](B04-security-hardening.md).
+Status: B5.1 independently verified; B5.2a utility retargeting implemented, CI evidence pending. Historical evidence: B4.6 commit 9502a42db98d37c1865be72b150458df89a977be, run 49072016699, artifact 16657753795. See [B4 closure](B04-security-hardening.md).
 
 ## Supported runtime review (2026-12-13)
 
@@ -41,3 +41,11 @@ Change only global.json SDK version from 9.0.321 to 11.0.101; exact selection an
 ## B5.1 initial failure and correction
 
 B5.1 initial SDK trial at 2fc7709, [run 49073513663](https://github.com/AEnigmatrices/lively/actions/runs/49073513663), job 150952234695: SDK installation, full production restore/compilation, 247/247 individual TRX outcomes, 19 B3 and 15 acquisition checks passed; dependency gate failed before native/consolidated B4 checks. Downloaded artifact 16659347170 (1,812,712 bytes; SHA-256 `8b958851492864d22bd559560e0ccc55d9a8a0aa350ddddc601987d4502b5d5e`) matches uploaded digest. Compared with B4 inventory: exactly one additional production package/version pair (174 vs 173), System.Private.Uri/4.3.0, solely in Lively.Utility.Commandline net8.0/win-x64; two high and one moderate NU190x advisories. Existing WinUI and VLC graphs retain 4.3.2. Apply a project-local exact [4.3.2] transitional pin to CLI; unchanged SDK, TFMs, other packages and all checks. Verify replacement CI, package graph and diagnostics before B5.2. Reevaluate transitional pin at B7. No release approval.
+
+## B5.1 final verified evidence
+
+B5.1 complete: [run 49074087102](https://github.com/AEnigmatrices/lively/actions/runs/49074087102) at 623f59d77451859b1b9b39a00ae361a5c7c28861, job 150954015157, artifact 16658794764 (1,928,045 bytes; SHA-256 `40caf3a642f06486d825d337510b75dd391f90e9bd45be153c0c02993ed8920c`). Downloaded ZIP independently verified against digest; all ten internal evidence fingerprints match; 247 individual TRX Passed. Selected SDK 11.0.101; 17 production projects built; 19 B3, 15 acquisition, seven native and eleven B4 checks passed. 173 production and 97 contract package/version pairs; only patched URI 4.3.2 and Regex 4.3.1 in production, zero observed advisories/audit/resolution warnings. All 57 native package consistency comparisons across 19 packages passed; 1,252 PE records (448 x64 review, 462 neutral IL review, 340 alternate exclusion, two blocked), all unapproved. Historical TFMs unchanged in this run. Release remains blocked.
+
+## B5.2a — Utility targets
+
+B5.2a: retarget Commandline and ConsoleDemo from net8.0 to net11.0 together (both depend only on retained netstandard2.0 shared projects). Preserve executable names, source behavior, trimming/AOT settings and transitional URI pin. Change exact output directory expectations for these two utilities and require their emitted runtimeconfig TFM to be net11.0 and framework-dependent Microsoft.NETCore.App 11.x. Record runtime TFM in identity evidence. No other project targets, packages or existing gates changed. CI verification pending; do not launch either utility. Next after verification: coordinate Gallery/ML/Common.Services modernization with Core/UI and test consumer compatibility. Keep legacy framework leg until B6/B7.

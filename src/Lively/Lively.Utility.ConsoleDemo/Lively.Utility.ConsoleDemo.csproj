@@ -4,7 +4,7 @@
     <OutputType>Exe</OutputType>
     <AssemblyName>AEnigmatrices.Lively.ConsoleDemo</AssemblyName>
     <RootNamespace>Lively.Utility.ConsoleDemo</RootNamespace>
-    <TargetFramework>net8.0</TargetFramework>
+    <TargetFramework>net11.0</TargetFramework>
     <Platforms>AnyCPU;x64</Platforms>
   </PropertyGroup>
 
