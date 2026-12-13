@@ -36,9 +36,45 @@ function Read-PeHeader([string]$Path) {
             $hasClr = $rva -ne 0 -and $size -ne 0
         }
         $architecture = switch ($machine) { 0x8664 { 'x64' }; 0x14c { 'x86-or-IL' }; 0xaa64 { 'arm64' }; default { 'other' } }
-        [ordered]@{ machine=('0x{0:x4}' -f $machine); architecture=$architecture; hasClrDirectory=$hasClr; sections=$sections }
+        # Read CLR flags through the platform PE reader, without loading the
+        # inspected assembly. A CLR directory alone does not imply AnyCPU.
+        $flags = $null
+        if ($hasClr) {
+            $stream.Position = 0
+            $peReader = [System.Reflection.PortableExecutable.PEReader]::new($stream, [System.Reflection.PortableExecutable.PEStreamOptions]::LeaveOpen)
+            try {
+                if ($null -eq $peReader.PEHeaders.CorHeader) { throw 'CLR header missing.' }
+                $flags = [uint32]$peReader.PEHeaders.CorHeader.Flags
+            }
+            finally { $peReader.Dispose() }
+        }
+        [ordered]@{ machine=('0x{0:x4}' -f $machine); architecture=$architecture; hasClrDirectory=$hasClr; sections=$sections; clrFlags=$flags }
     }
     finally { $reader.Dispose(); $stream.Dispose() }
+}
+
+# Classification is diagnostic only. No classification authorizes staging.
+function Get-ArchitectureDisposition([string]$Machine, [bool]$HasClr, $Flags, [string]$RelativePath) {
+    if ($RelativePath -match '(?i)(^|/)(win-x86|win-arm64|win-arm|linux[^/]*|osx[^/]*)(/|$)') { return 'exclude-alternate-runtime' }
+    if ($Machine -eq '0x8664') {
+        if ($HasClr -and ($null -eq $Flags -or ($Flags -band 2) -ne 0 -or ($Flags -band 0x20000) -ne 0)) { return 'block-ambiguous-clr' }
+        return 'x64-header-review-required'
+    }
+    if ($Machine -eq '0x014c' -and $HasClr -and $null -ne $Flags -and
+        ($Flags -band 1) -ne 0 -and ($Flags -band 2) -eq 0 -and ($Flags -band 0x20000) -eq 0) { return 'neutral-il-review-required' }
+    return 'block-non-x64-or-ambiguous'
+}
+$controls = @(
+    @{ machine='0x8664'; clr=$false; flags=$null; path='lib.dll'; expected='x64-header-review-required' },
+    @{ machine='0x014c'; clr=$true; flags=1; path='managed.dll'; expected='neutral-il-review-required' },
+    @{ machine='0x014c'; clr=$true; flags=3; path='managed.exe'; expected='block-non-x64-or-ambiguous' },
+    @{ machine='0x014c'; clr=$true; flags=0x20003; path='managed.exe'; expected='block-non-x64-or-ambiguous' },
+    @{ machine='0x014c'; clr=$true; flags=0; path='mixed.dll'; expected='block-non-x64-or-ambiguous' },
+    @{ machine='0xaa64'; clr=$false; flags=$null; path='root.dll'; expected='block-non-x64-or-ambiguous' },
+    @{ machine='0x8664'; clr=$false; flags=$null; path='runtimes/win-x86/native/lib.dll'; expected='exclude-alternate-runtime' }
+)
+foreach ($control in $controls) {
+    if ((Get-ArchitectureDisposition $control.machine $control.clr $control.flags $control.path) -cne $control.expected) { throw 'Architecture classification self-check failed.' }
 }
 
 $identities = @(Get-Content -Raw -LiteralPath (Join-Path $LogDirectory 'executable-identities.json') | ConvertFrom-Json)
@@ -68,6 +104,9 @@ foreach ($entry in $identities) {
                 project=$entry.project; path=$relative; bytes=$item.Length
                 sha256=(Get-FileHash -LiteralPath $item.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
                 machine=$pe.machine; architecture=$pe.architecture; hasClrDirectory=$pe.hasClrDirectory
+                clrFlags=$pe.clrFlags
+                architectureDisposition=(Get-ArchitectureDisposition $pe.machine $pe.hasClrDirectory $pe.clrFlags $relative)
+                distributionApproved=$false
             }
             $files.Add($record)
             if ($relative -ceq $entry.executable) { $entrypoints.Add($record) }
@@ -84,19 +123,24 @@ $checks = [ordered]@{
     outputCoverage=$entrypoints.Count -eq 10 -and $files.Count -ge 10
     peHeadersReadable=$invalid.Count -eq 0
     packageArchiveConsistency=$hashMismatches.Count -eq 0
+    classificationControls=$controls.Count -eq 7
+    distributionDenied=@($files | Where-Object { $_.distributionApproved }).Count -eq 0
     manifestDenied=@($manifest.approvedAssets).Count -eq 0 -and -not $manifest.runtimeAcquisitionEnabled
 }
 $commit = (& git -C $root rev-parse HEAD | Select-Object -First 1)
 if ($LASTEXITCODE -ne 0) { throw 'Cannot resolve source commit.' }
 $report = [ordered]@{
-    schemaVersion=1; commit=$commit; checks=$checks
+    schemaVersion=2; commit=$commit; checks=$checks
     outputFileCount=$files.Count; entrypoints=@($entrypoints.ToArray())
     nativeOrApphostCount=@($files | Where-Object { -not $_.hasClrDirectory }).Count
     nonX64NativeOrApphost=$nonX64Native
+    architectureDispositionCounts=@($files | Group-Object -Property architectureDisposition | ForEach-Object { [ordered]@{ disposition=$_.Name; count=$_.Count } })
+    blockedOrAlternate=@($files | Where-Object { $_.architectureDisposition -match '^(block-|exclude-)' })
+    approvedFileCount=0
     invalidPePaths=@($invalid.ToArray()); packageArchiveMismatches=$hashMismatches
     selectedPackageCount=@($packageEvidence.packages).Count
     files=@($files.ToArray()); releaseApproved=$false
-    scope='Compilation output PE headers and SHA-256 only; no assembly load, signature verification, imports/dependency closure, package-to-output byte attribution or approved installer manifest. Multiple RID directories may legitimately contain non-x64 binaries; distribution selection is a later gate.'
+    scope='Compilation output PE headers, CLR flags, architecture classification and SHA-256 only; no assembly load, signature verification, imports/dependency closure, package-to-output byte attribution or approved installer manifest. Alternate runtime files excluded from x64 consideration; all files remain unapproved. Classification does not authorize staging.'
 }
 $report | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath (Join-Path $LogDirectory 'native-output-evidence.json') -Encoding utf8
 $failed = @($checks.Keys | Where-Object { -not $checks[$_] })
