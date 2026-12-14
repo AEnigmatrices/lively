@@ -31,10 +31,23 @@ namespace Lively.Core
             catch (Exception error)
             {
                 cancellation.Cancel();
-                report(error);
-                // Never dispose dependencies underneath a late continuation.
-                // Observe any late failure even though application exit proceeds.
-                _ = ObserveAsync(combined, report);
+                // Await throws one underlying fault, while WhenAll retains all.
+                // Report an already observed combined fault exactly once.
+                if (combined.Exception is AggregateException faults &&
+                    faults.InnerExceptions.Contains(error))
+                {
+                    report(faults.InnerExceptions.Count == 1 ? error : faults);
+                }
+                else
+                {
+                    report(error);
+                    // A timeout can race with completion. Observe any remaining
+                    // fault even if it completed just after the deadline; avoid
+                    // observing a successful drain or the cancellation already reported.
+                    if (!combined.IsCompletedSuccessfully &&
+                        !(combined.IsCanceled && error is OperationCanceledException))
+                        _ = ObserveAsync(combined, report);
+                }
             }
             finally
             {
@@ -50,7 +63,11 @@ namespace Lively.Core
         private static async Task ObserveAsync(Task operation, Action<Exception> report)
         {
             try { await operation.ConfigureAwait(false); }
-            catch (Exception error) { report(error); }
+            catch (Exception error)
+            {
+                var faults = operation.Exception;
+                report(faults != null && faults.InnerExceptions.Count > 1 ? faults : error);
+            }
         }
     }
 }

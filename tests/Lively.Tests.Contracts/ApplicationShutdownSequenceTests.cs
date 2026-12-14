@@ -206,4 +206,66 @@ public sealed class ApplicationShutdownSequenceTests
         }
         finally { release.TrySetResult(); }
     }
+
+    [TestMethod]
+    public async Task ConcurrentShutdownFaultsAreReportedTogetherOnce()
+    {
+        var desktopFailure = new InvalidOperationException("Synthetic desktop fault.");
+        var transportFailure = new InvalidOperationException("Synthetic transport fault.");
+        var screenFailure = new InvalidOperationException("Synthetic screen fault.");
+        var reports = new List<Exception>();
+        var order = new List<string>();
+        await ApplicationShutdownSequence.RunAsync(
+            token => Task.FromException<bool>(desktopFailure),
+            () => Task.FromException(transportFailure),
+            () => order.Add("dispose"), Guard,
+            error => { reports.Add(error); order.Add("failure"); },
+            () => order.Add("shutdown"), () => Task.FromException(screenFailure)).WaitAsync(Guard);
+        Assert.AreEqual(1, reports.Count);
+        Assert.IsInstanceOfType<AggregateException>(reports[0]);
+        CollectionAssert.AreEquivalent(new Exception[] { desktopFailure, transportFailure, screenFailure },
+            ((AggregateException)reports[0]).InnerExceptions.ToArray());
+        CollectionAssert.AreEqual(new[] { "failure", "shutdown" }, order);
+    }
+
+    [TestMethod]
+    public async Task TimeoutStillReportsAllLateFaults()
+    {
+        var desktop = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var screen = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var desktopFailure = new InvalidOperationException("Synthetic late desktop fault.");
+        var screenFailure = new InvalidOperationException("Synthetic late screen fault.");
+        var lateReport = new TaskCompletionSource<Exception>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var reports = new System.Collections.Concurrent.ConcurrentQueue<Exception>();
+        int disposals = 0, shutdowns = 0;
+        try
+        {
+            await ApplicationShutdownSequence.RunAsync(token => desktop.Task, () => Task.CompletedTask,
+                () => disposals++, TimeSpan.Zero, error =>
+                {
+                    reports.Enqueue(error);
+                    if (error is not TimeoutException)
+                        lateReport.TrySetResult(error);
+                }, () => shutdowns++, () => screen.Task).WaitAsync(Guard);
+            Assert.AreEqual(1, reports.Count);
+            Assert.IsInstanceOfType<TimeoutException>(reports.Single());
+            Assert.AreEqual(0, disposals);
+            Assert.AreEqual(1, shutdowns);
+
+            desktop.TrySetException(desktopFailure);
+            screen.TrySetException(screenFailure);
+            var late = await lateReport.Task.WaitAsync(Guard);
+            Assert.IsInstanceOfType<AggregateException>(late);
+            CollectionAssert.AreEquivalent(new Exception[] { desktopFailure, screenFailure },
+                ((AggregateException)late).InnerExceptions.ToArray());
+            Assert.AreEqual(2, reports.Count);
+            Assert.AreEqual(0, disposals);
+            Assert.AreEqual(1, shutdowns);
+        }
+        finally
+        {
+            desktop.TrySetResult(true);
+            screen.TrySetResult();
+        }
+    }
 }
