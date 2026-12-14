@@ -157,4 +157,71 @@ public sealed class WallpaperAttachmentTransactionTests
             create: _ => throw new InvalidOperationException()).WaitAsync(Guard);
         Assert.AreEqual(0, active.Count);
     }
+
+    [TestMethod]
+    public async Task PreparationExceptionRollsBackEvenTheFailingCandidate()
+    {
+        var previous = new Candidate(9) { Attached = true };
+        var active = new List<Candidate> { previous };
+        var pending = new List<Candidate>();
+        var disposed = new List<int>();
+        var failure = new InvalidOperationException("Synthetic startup failure.");
+        var observed = await Assert.ThrowsExactlyAsync<InvalidOperationException>(() =>
+            Run(new[] { 1, 2, 3 }, active, pending, async item =>
+            {
+                await Task.Yield();
+                if (item.Id == 2)
+                    throw failure;
+                item.Attached = true;
+            }, dispose: item => disposed.Add(item.Id)).WaitAsync(Guard));
+        Assert.AreSame(failure, observed);
+        Assert.AreSame(previous, active.Single());
+        CollectionAssert.AreEqual(new[] { 2, 1 }, disposed);
+        Assert.AreEqual(0, pending.Count);
+    }
+
+    [TestMethod]
+    public async Task ConfigurationExceptionRollsBackAllAttachedCandidates()
+    {
+        var active = new List<Candidate>();
+        var pending = new List<Candidate>();
+        var disposed = new List<int>();
+        var failure = new InvalidOperationException("Synthetic group configuration failure.");
+        var observed = await Assert.ThrowsExactlyAsync<InvalidOperationException>(() =>
+            Run(new[] { 1, 2, 3 }, active, pending, item =>
+            {
+                item.Attached = true;
+                return Task.CompletedTask;
+            }, group =>
+            {
+                Assert.AreEqual(3, group.Count);
+                Assert.AreEqual(0, active.Count);
+                throw failure;
+            }, item => disposed.Add(item.Id)).WaitAsync(Guard));
+        Assert.AreSame(failure, observed);
+        Assert.AreEqual(0, active.Count);
+        CollectionAssert.AreEqual(new[] { 3, 2, 1 }, disposed);
+        Assert.AreEqual(0, pending.Count);
+    }
+
+    [TestMethod]
+    public void CleanupRetryRetainsOnlyFailuresAndContinuesThroughAllEntries()
+    {
+        var pending = new List<Candidate> { new(1), new(2), new(3) };
+        var visited = new List<int>();
+        var failure = new InvalidOperationException("Synthetic retry failure.");
+        var observed = Assert.ThrowsExactly<AggregateException>(() =>
+            WallpaperAttachmentTransaction.RetryCleanup(pending, item =>
+            {
+                visited.Add(item.Id);
+                if (item.Id == 2)
+                    throw failure;
+                item.Disposed = true;
+            }));
+        CollectionAssert.AreEqual(new[] { 3, 2, 1 }, visited);
+        Assert.AreSame(failure, observed.InnerExceptions.Single());
+        Assert.AreEqual(2, pending.Single().Id);
+        WallpaperAttachmentTransaction.RetryCleanup(pending, item => item.Disposed = true);
+        Assert.AreEqual(0, pending.Count);
+    }
 }

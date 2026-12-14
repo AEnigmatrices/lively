@@ -333,3 +333,5 @@ B8.2k superseding evidence for F116/F133/F134: confirmed exit observation and na
 B8.2 closure superseding evidence for F116/F133/F134: all seven retained-handle shutdown migrations and shared lifecycle contracts verified through 20efd5e, run 49130791715 (311 contracts); remaining Core removal/IPC/native acceptance deferred to B8.3/B8.4/B11. B8.3a candidate addresses F129 by awaiting reset restoration inside existing gate; F112/F113/F114 and native acceptance remain open.
 
 B8.3a superseding evidence for F129: awaited reset under existing mutation gate verified at 5b8e3e1, run 49131777403 (316 contracts). B8.3b candidate addresses F113/F114 by staging attached candidates and rollback; broader mutation serialization F112, event ordering and native acceptance remain open.
+
+B8.3b verification follow-up: initial 8df7ca1 has no associated Actions runs/checks; three extra characterization contracts require 326 total, no production changes. F113/F114 remain unverified; do not progress to activation callback changes without successful cumulative CI.
