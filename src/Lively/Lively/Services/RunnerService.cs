@@ -19,6 +19,7 @@ namespace Lively.Services
     {
         private static readonly NLog.Logger Logger = NLog.LogManager.GetCurrentClassLogger();
         private Process processUI;
+        private UiCommandQueue mainCommands;
         private readonly UiProcessOwnership ownedUi = new();
         private readonly IWatchdogService watchdog;
         private readonly object uiGate = new();
@@ -64,7 +65,7 @@ namespace Lively.Services
                     if (processUI == null)
                         StartOwnedUi("--trayWidget true", false);
                     else
-                        processUI.StandardInput.WriteLine("LM SHOWCUSTOMISEPANEL");
+                        QueueMainCommand("LM SHOWCUSTOMISEPANEL");
                 }
                 catch (Exception e) { Logger.Error(e); }
             }
@@ -103,7 +104,10 @@ namespace Lively.Services
         public void SetBusyUI(bool isBusy)
         {
             lock (uiGate)
-                processUI?.StandardInput.WriteLine(isBusy ? "LM SHOWBUSY" : "LM HIDEBUSY");
+            {
+                if (!disposedValue && processUI != null)
+                    QueueMainCommand(isBusy ? "LM SHOWBUSY" : "LM HIDEBUSY");
+            }
         }
 
         public IntPtr HwndUI
@@ -124,7 +128,7 @@ namespace Lively.Services
                     if (processUI != null)
                     {
                         if (wmArgs != null)
-                            processUI.StandardInput.WriteLine(wmArgs);
+                            QueueMainCommand(wmArgs);
                         return;
                     }
 
@@ -178,6 +182,10 @@ namespace Lively.Services
                 if (!watchdog.Add(child))
                     throw new InvalidOperationException("Could not register the owned UI process.");
 
+                if (main)
+                    mainCommands = new UiCommandQueue(child.StandardInput,
+                        error => Logger.Error(error, "UI command stream failed."));
+
                 child.Exited += Proc_UI_Exited;
                 child.EnableRaisingEvents = true;
                 return child;
@@ -199,6 +207,8 @@ namespace Lively.Services
         {
             if (!ownedUi.Contains(child))
                 return false;
+            if (ReferenceEquals(processUI, child))
+                StopMainCommands();
             try
             {
                 if (!child.HasExited)
@@ -228,9 +238,30 @@ namespace Lively.Services
                 return false;
             child.Exited -= Proc_UI_Exited;
             if (ReferenceEquals(processUI, child))
+            {
+                StopMainCommands();
+                if (mainCommands != null)
+                    _ = mainCommands.ReleaseAfterExit();
+                mainCommands = null;
                 processUI = null;
+            }
             child.Dispose();
             return true;
+        }
+
+        // Caller holds uiGate. Queue admission is bounded and never waits for
+        // the writer. Rejection is explicit; nothing is replayed on restart.
+        private void QueueMainCommand(string command)
+        {
+            if (mainCommands == null || !mainCommands.TryEnqueue(command))
+                Logger.Warn("UI command rejected: command queue unavailable, sealed or full.");
+        }
+
+        private void StopMainCommands()
+        {
+            var discarded = mainCommands?.StopAdmission() ?? 0;
+            if (discarded != 0)
+                Logger.Warn($"Discarded {discarded} queued UI command(s) during stop.");
         }
 
         private void Proc_UI_Exited(object sender, EventArgs e)
