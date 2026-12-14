@@ -125,8 +125,9 @@ public sealed class PreviewPlayerLifetimeTests
     {
         var lifetime = new PreviewPlayerLifetime<object>();
         await lifetime.LoadAsync(() => { lifetime.Own(new object()); return Task.CompletedTask; });
-        Assert.IsTrue(lifetime.TryCleanup(_ =>
+        Assert.IsTrue(lifetime.TryCleanup(player =>
         {
+            Assert.AreSame(player, lifetime.Player);
             Assert.IsFalse(lifetime.TryCleanup(_ => Assert.Fail(), _ => Assert.Fail(), _ => Assert.Fail(), out _));
         }, _ => { }, _ => { }, out var errors));
         Assert.AreEqual(0, errors.Count);
