@@ -191,14 +191,36 @@ namespace Lively.Services
                 catch (Exception e)
                 {
                     Logger.Error(e);
-                    _ = MessageBox.Show($"{Properties.Resources.LivelyExceptionGeneral}\nEXCEPTION:\n{e.Message}",
-                        Properties.Resources.TextError, MessageBoxButton.OK, MessageBoxImage.Error);
+                    // Never enter a modal dispatcher loop under uiGate.
+                    QueueLaunchFailure(e);
                 }
             }
         }
 
+        private void QueueLaunchFailure(Exception error)
+        {
+            if (shutdownDrain.IsSealed)
+                return;
+            try
+            {
+                _ = Application.Current.Dispatcher.BeginInvoke(DispatcherPriority.Normal, new Action(() =>
+                {
+                    if (shutdownDrain.IsSealed)
+                        return;
+                    try
+                    {
+                        _ = MessageBox.Show($"{Properties.Resources.LivelyExceptionGeneral}\\nEXCEPTION:\\n{error.Message}",
+                            Properties.Resources.TextError, MessageBoxButton.OK, MessageBoxImage.Error);
+                    }
+                    catch (Exception displayError) { Logger.Error(displayError, "UI launch error notification failed."); }
+                }));
+            }
+            catch (Exception dispatchError) { Logger.Error(dispatchError, "UI launch error dispatch failed."); }
+        }
+
         // All creation and release paths are serialized by uiGate. A child is
-        // registered before waiting for its window or enabling its exit event.
+        // tracked and subscribed before registration; event delivery is enabled
+        // after registration, or on a retained failed launch.
         private Process StartOwnedUi(string arguments, bool main)
         {
             if (PackageUtil.IsRunningAsPackaged)
@@ -230,6 +252,7 @@ namespace Lively.Services
                 if (main)
                     processUI = child;
                 ownedUi.Track(child);
+                child.Exited += Proc_UI_Exited;
                 if (!watchdog.Add(child))
                     throw new InvalidOperationException("Could not register the owned UI process.");
 
@@ -237,7 +260,6 @@ namespace Lively.Services
                     mainCommands = new UiCommandQueue(child.StandardInput,
                         error => Logger.Error(error, "UI command stream failed."));
 
-                child.Exited += Proc_UI_Exited;
                 child.EnableRaisingEvents = true;
                 return child;
             }
@@ -246,7 +268,16 @@ namespace Lively.Services
                 if (started)
                 {
                     if (!StopOwnedUi(child, 0, false))
-                        Logger.Error("Failed to stop UI after launch/registration failure.");
+                    {
+                        Logger.Error("Failed to stop UI after launch/registration failure; retaining ownership.");
+                        // Registration may have failed before events were enabled.
+                        // Keep observing the original child, including late exit.
+                        if (ownedUi.Contains(child))
+                        {
+                            try { child.EnableRaisingEvents = true; }
+                            catch (Exception error) { Logger.Error(error, "Unable to enable retained UI exit observation."); }
+                        }
+                    }
                 }
                 else
                     child.Dispose();
@@ -345,14 +376,19 @@ namespace Lively.Services
         {
             if (sender is not Process child)
                 return;
-            lock (uiGate)
+            // Process.HasExited and EnableRaisingEvents may invoke Exited
+            // synchronously. Never dispose the Process within that call stack.
+            _ = Task.Run(() =>
             {
-                // The admitted stop uses this Process object outside the gate.
-                if (drainingOwnedUi || (mainTransition.IsActive && ReferenceEquals(processUI, child)))
-                    return;
-                try { ReleaseExitedUi(child); }
-                catch (Exception error) { Logger.Error(error); }
-            }
+                lock (uiGate)
+                {
+                    // The admitted stop uses this Process object outside the gate.
+                    if (drainingOwnedUi || (mainTransition.IsActive && ReferenceEquals(processUI, child)))
+                        return;
+                    try { ReleaseExitedUi(child); }
+                    catch (Exception error) { Logger.Error(error); }
+                }
+            });
         }
 
         #region helpers

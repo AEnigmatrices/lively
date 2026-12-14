@@ -10,6 +10,7 @@ namespace Lively.Services
     internal sealed class UiProcessOwnership
     {
         private readonly HashSet<Process> children = new();
+        private readonly HashSet<Process> releasing = new();
 
         internal void Track(Process child) => children.Add(child);
         internal bool Contains(Process child) => children.Contains(child);
@@ -19,11 +20,19 @@ namespace Lively.Services
         // or a failed kill is not evidence that a child has terminated.
         internal bool TryReleaseExited(Process child, Action<Process> unregister)
         {
-            if (!children.Contains(child) || !child.HasExited)
+            // Claim before querying HasExited or invoking external cleanup.
+            // Both may synchronously reenter this registry.
+            if (!children.Contains(child) || !releasing.Add(child))
                 return false;
-            unregister(child);
-            children.Remove(child);
-            return true;
+            try
+            {
+                if (!child.HasExited)
+                    return false;
+                unregister(child);
+                children.Remove(child);
+                return true;
+            }
+            finally { releasing.Remove(child); }
         }
     }
 }

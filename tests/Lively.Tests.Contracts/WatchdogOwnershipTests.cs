@@ -179,4 +179,48 @@ public sealed class WatchdogOwnershipTests
         }
         finally { StopSyntheticChild(wallpaper); }
     }
+
+    [TestMethod]
+    public void ReentrantUiReleaseDoesNotUnregisterTwice()
+    {
+        using var child = StartSyntheticChild();
+        try
+        {
+            var ownership = new UiProcessOwnership();
+            ownership.Track(child);
+            StopSyntheticChild(child);
+            int calls = 0;
+            Assert.IsTrue(ownership.TryReleaseExited(child, item =>
+            {
+                calls++;
+                Assert.AreSame(child, item);
+                Assert.IsFalse(ownership.TryReleaseExited(item, unexpected =>
+                    Assert.Fail("Reentrant unregister.")));
+                Assert.IsTrue(ownership.Contains(item));
+            }));
+            Assert.AreEqual(1, calls);
+            Assert.IsFalse(ownership.Contains(child));
+        }
+        finally { StopSyntheticChild(child); }
+    }
+
+    [TestMethod]
+    public void UiUnregisterFailureRetainsOwnershipForRetry()
+    {
+        using var child = StartSyntheticChild();
+        try
+        {
+            var ownership = new UiProcessOwnership();
+            ownership.Track(child);
+            StopSyntheticChild(child);
+            var failure = new InvalidOperationException("Synthetic unregister failure.");
+            var actual = Assert.ThrowsExactly<InvalidOperationException>(() =>
+                ownership.TryReleaseExited(child, item => throw failure));
+            Assert.AreSame(failure, actual);
+            Assert.IsTrue(ownership.Contains(child));
+            Assert.IsTrue(ownership.TryReleaseExited(child, item => Assert.AreSame(child, item)));
+            Assert.IsFalse(ownership.Contains(child));
+        }
+        finally { StopSyntheticChild(child); }
+    }
 }
