@@ -25,6 +25,7 @@ namespace Lively.Services
         private readonly UiProcessOwnership ownedUi = new();
         private readonly IWatchdogService watchdog;
         private readonly object uiGate = new();
+        private readonly UiMainTransition mainTransition = new();
         private bool disposedValue;
         private readonly IDisplayManager displayManager;
         private bool _isFirstRun = true;
@@ -60,7 +61,7 @@ namespace Lively.Services
         {
             lock (uiGate)
             {
-                if (disposedValue)
+                if (disposedValue || mainTransition.IsActive)
                     return;
                 try
                 {
@@ -73,24 +74,65 @@ namespace Lively.Services
             }
         }
 
-        public void RestartUI(string startArgs = null)
+        public void RestartUI(string startArgs = null) => TransitionMainUi(true, startArgs);
+
+        public void CloseUI() => TransitionMainUi(false, null);
+
+        // Keep the synchronous public completion contract for this slice,
+        // but never hold uiGate while waiting for the main process to exit.
+        private void TransitionMainUi(bool restart, string startArgs)
         {
+            Process child;
+            Task completion;
+            bool admitted;
             lock (uiGate)
             {
                 if (disposedValue)
                     return;
-                if (processUI != null && !StopOwnedUi(processUI, 500, true))
-                    return; // Never replace a main UI that failed to stop.
-                ShowUI(startArgs, null);
-            }
-        }
+                if (!mainTransition.IsActive && processUI == null)
+                {
+                    if (restart)
+                        ShowUI(startArgs, null);
+                    return;
+                }
 
-        public void CloseUI()
-        {
-            lock (uiGate)
+                admitted = mainTransition.TryBegin(restart, out completion);
+                child = processUI;
+                if (admitted)
+                {
+                    restoreTarget = null;
+                    StopMainCommands();
+                }
+            }
+
+            if (!admitted)
             {
-                if (processUI != null)
-                    StopOwnedUi(processUI, 3500, true);
+                completion.GetAwaiter().GetResult();
+                return;
+            }
+
+            try
+            {
+                // Geometry capture is best effort; never let it prevent stop.
+                try { SaveWindowRect(child); }
+                catch (Exception error) { Logger.Error(error, "UI rectangle capture failed."); }
+                StopChild(child, restart ? 500 : 3500);
+            }
+            finally
+            {
+                lock (uiGate)
+                {
+                    try
+                    {
+                        // Exited callbacks defer release while this reservation
+                        // is active. Recheck even if the stop attempt failed.
+                        bool released = ReleaseExitedUi(child);
+                        if (released && mainTransition.RestartRequested && !disposedValue)
+                            ShowUI(startArgs, null, allowDuringTransition: true);
+                    }
+                    catch (Exception error) { Logger.Error(error, "UI transition cleanup failed."); }
+                    finally { mainTransition.Complete(); }
+                }
             }
         }
 
@@ -98,7 +140,7 @@ namespace Lively.Services
         {
             lock (uiGate)
             {
-                if (processUI != null)
+                if (!disposedValue && !mainTransition.IsActive && processUI != null)
                     SaveWindowRect(processUI);
             }
         }
@@ -107,23 +149,28 @@ namespace Lively.Services
         {
             lock (uiGate)
             {
-                if (!disposedValue && processUI != null)
+                if (!disposedValue && !mainTransition.IsActive && processUI != null)
                     QueueMainCommand(isBusy ? "LM SHOWBUSY" : "LM HIDEBUSY");
             }
         }
 
         public IntPtr HwndUI
         {
-            get { lock (uiGate) return processUI?.MainWindowHandle ?? IntPtr.Zero; }
+            get
+            {
+                lock (uiGate)
+                    return disposedValue || mainTransition.IsActive
+                        ? IntPtr.Zero : processUI?.MainWindowHandle ?? IntPtr.Zero;
+            }
         }
 
         public bool IsVisibleUI => NativeMethods.IsWindowVisible(HwndUI);
 
-        private void ShowUI(string startArgs, string wmArgs)
+        private void ShowUI(string startArgs, string wmArgs, bool allowDuringTransition = false)
         {
             lock (uiGate)
             {
-                if (disposedValue)
+                if (disposedValue || (mainTransition.IsActive && !allowDuringTransition))
                     return;
                 try
                 {
@@ -216,23 +263,45 @@ namespace Lively.Services
             }
             try
             {
-                if (!child.HasExited)
-                {
-                    if (saveRect)
-                        SaveWindowRect(child);
-                    if (gracefulTimeout == 0 || !child.Responding ||
-                        !child.CloseMainWindow() || !child.WaitForExit(gracefulTimeout))
-                    {
-                        child.Kill();
-                        if (!child.WaitForExit(2000))
-                            return false;
-                    }
-                }
-                return ReleaseExitedUi(child);
+                if (saveRect)
+                    SaveWindowRect(child);
+                return StopChild(child, gracefulTimeout) && ReleaseExitedUi(child);
             }
             catch (Exception e)
             {
                 Logger.Error(e);
+                return false;
+            }
+        }
+
+        // The admitted main transition keeps the original Process object alive
+        // through this wait; launch rollback and disposal retain their existing
+        // synchronous fallback. No lookup by PID or process name.
+        private static bool StopChild(Process child, int gracefulTimeout)
+        {
+            try
+            {
+                if (child.HasExited)
+                    return true;
+                if (gracefulTimeout > 0)
+                {
+                    try
+                    {
+                        if (child.Responding && child.CloseMainWindow() && child.WaitForExit(gracefulTimeout))
+                            return true;
+                    }
+                    catch (Exception error) { Logger.Warn(error, "Graceful UI close failed."); }
+                }
+
+                if (child.HasExited)
+                    return true;
+                try { child.Kill(); }
+                catch (InvalidOperationException) when (child.HasExited) { return true; }
+                return child.WaitForExit(2000);
+            }
+            catch (Exception error)
+            {
+                Logger.Error(error, "UI process stop failed.");
                 return false;
             }
         }
@@ -276,6 +345,9 @@ namespace Lively.Services
                 return;
             lock (uiGate)
             {
+                // The admitted stop uses this Process object outside the gate.
+                if (mainTransition.IsActive && ReferenceEquals(processUI, child))
+                    return;
                 try { ReleaseExitedUi(child); }
                 catch (Exception error) { Logger.Error(error); }
             }
@@ -374,11 +446,20 @@ namespace Lively.Services
 
         protected virtual void Dispose(bool disposing)
         {
+            Task pending;
             lock (uiGate)
             {
                 if (disposedValue)
                     return;
                 disposedValue = true;
+                pending = mainTransition.Completion;
+            }
+
+            // Do not dispose an object still used by an admitted stop, or
+            // wait for its completion while holding the ownership gate.
+            pending.GetAwaiter().GetResult();
+            lock (uiGate)
+            {
                 if (disposing)
                 {
                     foreach (var child in ownedUi.Snapshot())
