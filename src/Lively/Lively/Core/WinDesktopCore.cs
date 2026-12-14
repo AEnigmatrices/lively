@@ -47,7 +47,7 @@ namespace Lively.Core
         public ReadOnlyCollection<IWallpaper> Wallpapers => wallpapers.AsReadOnly();
         private IntPtr workerW, progman, shellDLL_DefView, original_WorkerW;
         public IntPtr DesktopWorkerW => workerW;
-        private bool disposedValue;
+        private volatile bool disposedValue;
         private bool isRaisedDesktopWithLayeredShellView;
         /// <summary>
         /// Set wallpaper as child of WorkerW.
@@ -298,6 +298,8 @@ namespace Lively.Core
         // Caller owns the wallpaper-loading semaphore. Do not reenter the public wrapper.
         private async Task SetWallpaperCoreAsync(LibraryModel wallpaper, DisplayMonitor display)
         {
+            if (disposedValue)
+                return;
             Logger.Info($"Setting wallpaper: {wallpaper.Title} | {wallpaper.FilePath}");
 
             // Verify file exists if outside wallpaper install folder
@@ -312,22 +314,22 @@ namespace Lively.Core
 
             try
             {
-                WallpaperAttachmentTransaction.RetryCleanup(pendingWallpaperCleanup, DisposeStagedWallpaper);
+                await WallpaperAttachmentTransaction.RetryCleanupAsync(pendingWallpaperCleanup, DisposeStagedWallpaperAsync);
                 var arrangement = userSettings.Settings.WallpaperArrangement;
                 DisplayMonitor[] targets;
                 switch (arrangement)
                 {
                     case WallpaperArrangement.per:
                         // Retain close-first behavior for shared WebView2 user data.
-                        CloseWallpaper(display, fireEvent: false);
+                        await CloseWallpapersCoreAsync(x => x.Screen.Equals(display), false);
                         targets = new[] { display };
                         break;
                     case WallpaperArrangement.span:
-                        CloseAllWallpapers(fireEvent: false);
+                        await CloseAllWallpapersCoreAsync(false);
                         targets = new[] { display };
                         break;
                     case WallpaperArrangement.duplicate:
-                        CloseAllWallpapers(fireEvent: false);
+                        await CloseAllWallpapersCoreAsync(false);
                         targets = displayManager.DisplayMonitors.ToArray();
                         break;
                     default:
@@ -335,8 +337,15 @@ namespace Lively.Core
                         break;
                 }
 
+                if (disposedValue)
+                    return;
+
                 var committed = await WallpaperAttachmentTransaction.RunAsync(targets,
-                    item => wallpaperFactory.CreateWallpaper(wallpaper, item, arrangement),
+                    item =>
+                    {
+                        ObjectDisposedException.ThrowIf(disposedValue, this);
+                        return wallpaperFactory.CreateWallpaper(wallpaper, item, arrangement);
+                    },
                     async candidate =>
                     {
                         if (!activationGates.TryAdd(candidate, new WallpaperActivationGate()))
@@ -431,7 +440,7 @@ namespace Lively.Core
         private bool IsWallpaperAttached(IWallpaper wallpaper)
         {
             var parent = ExpectedDesktopParent;
-            return !wallpaper.IsExited && HasDesktopParent(wallpaper.Handle, parent);
+            return !disposedValue && !wallpaper.IsExited && HasDesktopParent(wallpaper.Handle, parent);
         }
 
         private static bool HasDesktopParent(IntPtr handle, IntPtr parent) =>
@@ -651,17 +660,23 @@ namespace Lively.Core
         {
             return DesktopMutationSequence.RunAsync(semaphoreSlimWallpaperLoadingLock, async () =>
             {
+                if (disposedValue)
+                    return;
                 Logger.Info("Restarting wallpaper service..");
                 // Copy existing wallpapers before stopping them.
                 var originalWallpapers = Wallpapers.ToList();
                 var duplicate = userSettings.Settings.WallpaperArrangement == WallpaperArrangement.duplicate;
-                CloseAllWallpapers(false);
+                await CloseAllWallpapersCoreAsync(false);
+                if (disposedValue)
+                    return;
                 // Restart workerw
                 SetupDesktopLayer();
                 if (workerW == IntPtr.Zero)
                 {
                     Logger.Info("Retry creating WorkerW after delay..");
                     await Task.Delay(500);
+                    if (disposedValue)
+                        return;
                     SetupDesktopLayer();
                 }
 
@@ -672,32 +687,29 @@ namespace Lively.Core
             });
         }
 
-        public async Task RestartWallpaper()
+        public Task RestartWallpaper() => RestartWallpaperCoreAsync(_ => true, all: true);
+
+        public Task RestartWallpaper(DisplayMonitor display) =>
+            RestartWallpaperCoreAsync(x => x.Screen.Equals(display), all: false);
+
+        private Task RestartWallpaperCoreAsync(Predicate<IWallpaper> matches, bool all)
         {
-            // Copy existing wallpapers
-            var originalWallpapers = Wallpapers.ToList();
-            CloseAllWallpapers(false);
-            foreach (var item in originalWallpapers)
+            return DesktopMutationSequence.RunAsync(semaphoreSlimWallpaperLoadingLock, async () =>
             {
-                await SetWallpaperAsync(item.Model, item.Screen);
-                if (userSettings.Settings.WallpaperArrangement == WallpaperArrangement.duplicate)
-                    break;
-            }
+                if (disposedValue)
+                    return;
 
-        }
+                var originalWallpapers = wallpapers.FindAll(matches);
+                var duplicate = userSettings.Settings.WallpaperArrangement == WallpaperArrangement.duplicate;
+                if (all)
+                    await CloseAllWallpapersCoreAsync(false);
+                else
+                    await CloseWallpapersCoreAsync(matches, false);
 
-        public async Task RestartWallpaper(DisplayMonitor display)
-        {
-            // Copy existing wallpapers
-            var originalWallpapers = Wallpapers.Where(x => x.Screen.Equals(display)).ToList();
-            CloseWallpaper(display, false);
-            foreach (var item in originalWallpapers)
-            {
-                await SetWallpaperAsync(item.Model, item.Screen);
-                if (userSettings.Settings.WallpaperArrangement == WallpaperArrangement.duplicate)
-                    break;
-            }
-
+                if (!disposedValue)
+                    await DesktopMutationSequence.RestoreAsync(originalWallpapers, duplicate,
+                        item => SetWallpaperCoreAsync(item.Model, item.Screen));
+            });
         }
 
         private void SetupDesktop_WallpaperChanged(object sender, EventArgs e)
@@ -744,6 +756,8 @@ namespace Lively.Core
             await semaphoreSlimWallpaperLoadingLock.WaitAsync();
             try
             {
+                if (disposedValue)
+                    return;
                 using (playback.DeferPlayback())
                 {
                     Logger.Info("Display settings changed, screen(s):");
@@ -980,95 +994,95 @@ namespace Lively.Core
             }
         }
 
-        public void CloseAllWallpapers()
+        public Task CloseAllWallpapersAsync() =>
+            DesktopMutationSequence.RunAsync(semaphoreSlimWallpaperLoadingLock, () =>
+                disposedValue ? Task.CompletedTask : CloseAllWallpapersCoreAsync(true));
+
+        public Task CloseWallpaperAsync(DisplayMonitor display) =>
+            CloseMatchingWallpapersAsync(x => x.Screen.Equals(display));
+
+        public Task CloseWallpaperAsync(WallpaperType type) =>
+            CloseMatchingWallpapersAsync(x => x.Category == type);
+
+        public Task CloseWallpaperAsync(LibraryModel wp) =>
+            CloseMatchingWallpapersAsync(x => x.Model.LivelyInfoFolderPath == wp.LivelyInfoFolderPath);
+
+        private Task CloseMatchingWallpapersAsync(Predicate<IWallpaper> matches) =>
+            DesktopMutationSequence.RunAsync(semaphoreSlimWallpaperLoadingLock, () =>
+                disposedValue ? Task.CompletedTask : CloseWallpapersCoreAsync(matches, true));
+
+        // The caller holds the mutation gate throughout the awaited operation.
+        private async Task CloseAllWallpapersCoreAsync(bool fireEvent)
         {
-            CloseAllWallpapers(fireEvent: true);
+            // Retry staged resources even when active removal partially fails.
+            var errors = new List<Exception>();
+            try { await CloseWallpapersCoreAsync(_ => true, fireEvent); }
+            catch (Exception error) { errors.Add(error); }
+            if (!disposedValue)
+            {
+                try { await WallpaperAttachmentTransaction.RetryCleanupAsync(pendingWallpaperCleanup, DisposeStagedWallpaperAsync); }
+                catch (Exception error) { errors.Add(error); }
+            }
+            WallpaperRemoval.ThrowFailures(errors);
         }
 
-        private void CloseAllWallpapers(bool fireEvent)
+        private async Task CloseWallpapersCoreAsync(Predicate<IWallpaper> matches, bool fireEvent)
         {
-            if (Wallpapers.Count > 0)
+            var targets = wallpapers.FindAll(matches);
+            int before = wallpapers.Count;
+            try
             {
-                wallpapers.ForEach(x =>
-                {
-                    RetireWallpaperActivation(x);
-                    x.Close();
-                    x.Dispose();
-                    x.Exited -= Wallpaper_Exited;
-                });
-                wallpapers.Clear();
-
-                if (fireEvent)
+                await WallpaperRemoval.RemoveActiveAsync(wallpapers, targets,
+                    RetireWallpaperActivation, async item =>
+                    {
+                        await WallpaperRemoval.RunAsync(item is IProcessBackedWallpaper, () =>
+                        {
+                            item.Close();
+                            item.Dispose();
+                        });
+                        item.Exited -= Wallpaper_Exited;
+                    });
+            }
+            finally
+            {
+                if (fireEvent && before != wallpapers.Count && !disposedValue)
                     WallpaperChanged?.Invoke(this, EventArgs.Empty);
             }
-
-            // Retry staged resources even when the active collection is empty.
-            WallpaperAttachmentTransaction.RetryCleanup(pendingWallpaperCleanup, DisposeStagedWallpaper);
         }
 
-        public void CloseWallpaper(DisplayMonitor display)
+        // IDisposable runs during application shutdown. Do not wait for a gate
+        // held by an async continuation that may require this dispatcher.
+        // If busy, the independent watchdog still owns registered processes.
+        private void CloseWallpapersForShutdown()
         {
-            CloseWallpaper(display: display, fireEvent: true);
-        }
-
-        private void CloseWallpaper(DisplayMonitor display, bool fireEvent)
-        {
-            var tmp = wallpapers.FindAll(x => x.Screen.Equals(display));
-            if (tmp.Count > 0)
+            if (!semaphoreSlimWallpaperLoadingLock.Wait(0))
             {
-                tmp.ForEach(x =>
-                {
-                    RetireWallpaperActivation(x);
-                    x.Close();
-                    x.Dispose();
-                    x.Exited -= Wallpaper_Exited;
-                });
-                wallpapers.RemoveAll(x => tmp.Contains(x));
-
-                if (fireEvent)
-                    WallpaperChanged?.Invoke(this, EventArgs.Empty);
+                Logger.Warn("Desktop mutation in progress during shutdown; watchdog retains registered process cleanup.");
+                return;
             }
-        }
-
-        public void CloseWallpaper(WallpaperType type)
-        {
-            var tmp = wallpapers.FindAll(x => x.Category == type);
-            if (tmp.Count > 0)
+            try
             {
-                tmp.ForEach(x =>
+                foreach (var item in wallpapers.ToArray())
                 {
-                    RetireWallpaperActivation(x);
-                    x.Close();
-                    x.Dispose();
-                    x.Exited -= Wallpaper_Exited;
-                });
-                wallpapers.RemoveAll(x => tmp.Contains(x));
-                WallpaperChanged?.Invoke(this, EventArgs.Empty);
+                    try
+                    {
+                        RetireWallpaperActivation(item);
+                        item.Close();
+                        item.Dispose();
+                        item.Exited -= Wallpaper_Exited;
+                        wallpapers.Remove(item);
+                    }
+                    catch (Exception error)
+                    {
+                        Logger.Error(error, "Wallpaper shutdown cleanup failed.");
+                    }
+                }
+                try { WallpaperAttachmentTransaction.RetryCleanup(pendingWallpaperCleanup, DisposeStagedWallpaper); }
+                catch (Exception error) { Logger.Error(error, "Pending wallpaper shutdown cleanup failed."); }
             }
-        }
-
-        public void CloseWallpaper(LibraryModel wp)
-        {
-            CloseWallpaper(wp: wp, fireEvent: true);
-        }
-
-        private void CloseWallpaper(LibraryModel wp, bool fireEvent)
-        {
-            //NOTE: To maintain compatibility with existing code ILibraryModel is still used.
-            var tmp = wallpapers.FindAll(x => x.Model.LivelyInfoFolderPath == wp.LivelyInfoFolderPath);
-            if (tmp.Count > 0)
+            finally
             {
-                tmp.ForEach(x =>
-                {
-                    RetireWallpaperActivation(x);
-                    x.Close();
-                    x.Dispose();
-                    x.Exited -= Wallpaper_Exited;
-                });
-                wallpapers.RemoveAll(x => tmp.Contains(x));
-
-                if (fireEvent)
-                    WallpaperChanged?.Invoke(this, EventArgs.Empty);
+                semaphoreSlimWallpaperLoadingLock.Release();
             }
         }
 
@@ -1184,7 +1198,7 @@ namespace Lively.Core
                     _ = Task.Run(() => MessageBox.Show(Properties.Resources.DescExplorerCrash,
                             $"{Properties.Resources.TitleAppName} - {Properties.Resources.TextError}",
                             MessageBoxButton.OK, MessageBoxImage.Error));
-                    CloseAllWallpapers();
+                    await CloseAllWallpapersAsync();
                     await ResetWallpaperAsync();
                 }
                 prevExplorerCrashTime = DateTime.Now;
@@ -1437,12 +1451,13 @@ namespace Lively.Core
         {
             if (!disposedValue)
             {
+                disposedValue = true;
                 if (disposing)
                 {
                     WallpaperChanged -= SetupDesktop_WallpaperChanged;
                     workerWHook?.Dispose();
                     screensaverIdleTimer?.Dispose();
-                    CloseAllWallpapers(false);
+                    CloseWallpapersForShutdown();
                     RefreshDesktop();
 
                     //not required.. (need to restart if used.)
@@ -1451,7 +1466,6 @@ namespace Lively.Core
 
                 // TODO: free unmanaged resources (unmanaged objects) and override finalizer
                 // TODO: set large fields to null
-                disposedValue = true;
             }
         }
 

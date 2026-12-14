@@ -107,7 +107,7 @@ namespace Lively.RPC
                     isWindowed: true);
 
                 // Closing since absolute location can be changed to relative.
-                desktopCore.CloseWallpaper(model);
+                await desktopCore.CloseWallpaperAsync(model);
                 await wallpaper.ShowAsync();
                 isSuccess = await windowService.ShowWallpaperDialogWindowAsync(wallpaper);
             }
@@ -166,7 +166,7 @@ namespace Lively.RPC
                     isWindowed: true);
 
                 // Closing since absolute location can be changed to relative.
-                desktopCore.CloseWallpaper(model);
+                await desktopCore.CloseWallpaperAsync(model);
                 await wallpaper.ShowAsync();
                 isSuccess = await windowService.ShowWallpaperDialogWindowAsync(wallpaper);
             }
@@ -265,48 +265,48 @@ namespace Lively.RPC
             return Task.FromResult(new Empty());
         }
 
-        public override Task<Empty> CloseAllWallpapers(CloseAllWallpapersRequest request, ServerCallContext context)
+        public override async Task<Empty> CloseAllWallpapers(CloseAllWallpapersRequest request, ServerCallContext context)
         {
-            desktopCore.CloseAllWallpapers();
-            return Task.FromResult(new Empty());
+            await desktopCore.CloseAllWallpapersAsync();
+            return new Empty();
         }
 
-        public override Task<Empty> CloseWallpaperMonitor(CloseWallpaperMonitorRequest request, ServerCallContext context)
+        public override async Task<Empty> CloseWallpaperMonitor(CloseWallpaperMonitorRequest request, ServerCallContext context)
         {
             var display = displayManager.DisplayMonitors.FirstOrDefault(x => x.DeviceId == request.MonitorId);
             if (display != null)
             {
-                desktopCore.CloseWallpaper(display);
+                await desktopCore.CloseWallpaperAsync(display);
             }
-            return Task.FromResult(new Empty());
+            return new Empty();
         }
 
-        public override Task<Empty> CloseWallpaperLibrary(CloseWallpaperLibraryRequest request, ServerCallContext context)
+        public override async Task<Empty> CloseWallpaperLibrary(CloseWallpaperLibraryRequest request, ServerCallContext context)
         {
             try
             {
                 var lm = wallpaperLibraryFactory.CreateFromDirectory(WallpaperMetadataPolicy.RequireManagedEntry(request.LivelyInfoPath));
-                desktopCore.CloseWallpaper(lm);
+                await desktopCore.CloseWallpaperAsync(lm);
             }
             catch (Exception e)
             {
                 Logger.Error(e.ToString());
             }
 
-            return Task.FromResult(new Empty());
+            return new Empty();
         }
 
-        public override Task<Empty> CloseWallpaperCategory(CloseWallpaperCategoryRequest request, ServerCallContext context)
+        public override async Task<Empty> CloseWallpaperCategory(CloseWallpaperCategoryRequest request, ServerCallContext context)
         {
             try
             {
-                desktopCore.CloseWallpaper((WallpaperType)((int)request.Category));
+                await desktopCore.CloseWallpaperAsync((WallpaperType)((int)request.Category));
             }
             catch (Exception e)
             {
                 Debug.WriteLine(e.ToString());
             }
-            return Task.FromResult(new Empty());
+            return new Empty();
         }
 
         public override async Task SubscribeWallpaperChanged(Empty _, IServerStreamWriter<Empty> responseStream, ServerCallContext context)

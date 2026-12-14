@@ -14,10 +14,10 @@ namespace Lively.Core
         /// Running wallpapers.
         /// </summary>
         ReadOnlyCollection<IWallpaper> Wallpapers { get; }
-        void CloseAllWallpapers();
-        void CloseWallpaper(LibraryModel wp);
-        void CloseWallpaper(DisplayMonitor display);
-        void CloseWallpaper(WallpaperType type);
+        Task CloseAllWallpapersAsync();
+        Task CloseWallpaperAsync(LibraryModel wp);
+        Task CloseWallpaperAsync(DisplayMonitor display);
+        Task CloseWallpaperAsync(WallpaperType type);
         Task ResetWallpaperAsync();
         Task RestartWallpaper();
         Task RestartWallpaper(DisplayMonitor display);

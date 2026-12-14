@@ -67,7 +67,7 @@ namespace Lively.Commandline
             Parser.Default.ParseArguments<AppOptions, SetWallpaperOptions, CustomiseWallpaperOptions, CloseWallpaperOptions, ScreenSaverOptions, SeekWallpaperOptions, ScreenshotOptions>(args)
                 .WithParsed<AppOptions>(async opts => await RunAppOptions(opts))
                 .WithParsed<SetWallpaperOptions>(async opts => await RunSetWallpaperOptions(opts))
-                .WithParsed<CloseWallpaperOptions>(opts => RunCloseWallpaperOptions(opts))
+                .WithParsed<CloseWallpaperOptions>(async opts => await RunCloseWallpaperOptions(opts))
                 .WithParsed<SeekWallpaperOptions>(opts => RunSeekWallpaperOptions(opts))
                 .WithParsed<CustomiseWallpaperOptions>(opts => RunCustomiseWallpaperOptions(opts))
                 .WithParsed<ScreenSaverOptions>(async opts => await RunScreenSaverOptions(opts))
@@ -131,7 +131,12 @@ namespace Lively.Commandline
 
             if (!string.IsNullOrEmpty(opts.WallpaperArrangement))
             {
-                desktopCore.CloseAllWallpapers();
+                try { await desktopCore.CloseAllWallpapersAsync(); }
+                catch (Exception error)
+                {
+                    Logger.Error(error, "Failed to close wallpapers before arrangement change.");
+                    return;
+                }
                 userSettings.Settings.WallpaperArrangement = opts.WallpaperArrangement switch
                 {
                     "per" => WallpaperArrangement.per,
@@ -286,26 +291,28 @@ namespace Lively.Commandline
             }
         }
 
-        private void RunCloseWallpaperOptions(CloseWallpaperOptions opts)
+        private async Task RunCloseWallpaperOptions(CloseWallpaperOptions opts)
         {
-            if (opts.Monitor != null)
+            try
             {
-                var id = (int)opts.Monitor;
-                if (id == -1 ||
-                    userSettings.Settings.WallpaperArrangement == WallpaperArrangement.duplicate ||
-                    userSettings.Settings.WallpaperArrangement == WallpaperArrangement.span)
+                if (opts.Monitor != null)
                 {
-                    desktopCore.CloseAllWallpapers();
-                }
-                else
-                {
-                    var screen = displayManager.DisplayMonitors.FirstOrDefault(x => x.Index == id);
-                    if (screen != null)
+                    var id = (int)opts.Monitor;
+                    if (id == -1 ||
+                        userSettings.Settings.WallpaperArrangement == WallpaperArrangement.duplicate ||
+                        userSettings.Settings.WallpaperArrangement == WallpaperArrangement.span)
                     {
-                        desktopCore.CloseWallpaper(screen);
+                        await desktopCore.CloseAllWallpapersAsync();
+                    }
+                    else
+                    {
+                        var screen = displayManager.DisplayMonitors.FirstOrDefault(x => x.Index == id);
+                        if (screen != null)
+                            await desktopCore.CloseWallpaperAsync(screen);
                     }
                 }
             }
+            catch (Exception error) { Logger.Error(error, "Wallpaper close command failed."); }
         }
 
         private void RunSeekWallpaperOptions(SeekWallpaperOptions opts)

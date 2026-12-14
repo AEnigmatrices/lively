@@ -339,3 +339,5 @@ B8.3b verification follow-up: initial 8df7ca1 has no associated Actions runs/che
 B8.3b superseding evidence for F113/F114: staged attachment and rollback compiled and ten linked contracts passed (326 total) at 4829ba4, manual run 49214278027. B8.3c candidate gates successful Loaded on committed attachment; F112, removal serialization and real desktop acceptance remain open.
 
 B8.3c superseding evidence for F113/F114: commit-gated activation compiled and seven linked tests passed at 2d5b572, run 49215132849 (333 contracts). B8.3d.1 candidate begins awaited process-backed rollback; F112 and active removal, IPC and native acceptance remain open.
+
+B8.3d.1 superseding evidence: awaited staged rollback and worker bridge verified at 71e9550, run 49216278597 (338 contracts). B8.3d.2 candidate addresses F112/F116 by migrating active removal and awaited callers; display-change, shutdown boundaries and native acceptance remain open.

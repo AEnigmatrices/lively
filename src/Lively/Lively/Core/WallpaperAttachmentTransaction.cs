@@ -60,6 +60,22 @@ namespace Lively.Core
             }
         }
 
+        internal static async Task RetryCleanupAsync<T>(List<T> pending, Func<T, Task> dispose)
+        {
+            var errors = new List<Exception>();
+            for (int i = pending.Count - 1; i >= 0; i--)
+            {
+                try
+                {
+                    await dispose(pending[i]);
+                    pending.RemoveAt(i);
+                }
+                catch (Exception error) { errors.Add(error); }
+            }
+            if (errors.Count > 0)
+                throw new AggregateException("Pending wallpaper rollback cleanup failed.", errors);
+        }
+
         internal static void RetryCleanup<T>(List<T> pending, Action<T> dispose)
         {
             var errors = new List<Exception>();

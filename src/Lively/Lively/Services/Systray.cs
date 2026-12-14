@@ -85,7 +85,11 @@ namespace Lively.Services
             trayMenuItems[TrayMenuItem.openApp] = openAppTrayMenu;
 
             var closeWallpaperTrayMenu = new ToolStripMenuItem(GetMenuItemString(TrayMenuItem.closeWallpaper), null);
-            closeWallpaperTrayMenu.Click += (s, e) => desktopCore.CloseAllWallpapers();
+            closeWallpaperTrayMenu.Click += async (s, e) =>
+            {
+                try { await desktopCore.CloseAllWallpapersAsync(); }
+                catch (Exception error) { NLog.LogManager.GetCurrentClassLogger().Error(error, "Tray wallpaper close failed."); }
+            };
             notifyIcon.ContextMenuStrip.Items.Add(CreateToolStripSeparator(toolStripColor));
             notifyIcon.ContextMenuStrip.Items.Add(closeWallpaperTrayMenu);
             trayMenuItems[TrayMenuItem.closeWallpaper] = closeWallpaperTrayMenu;
