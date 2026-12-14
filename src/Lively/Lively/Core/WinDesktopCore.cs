@@ -374,7 +374,7 @@ namespace Lively.Core
                             item.SetPlaybackPos(0, PlaybackPosType.absolutePercent);
                         }
                     },
-                    IsWallpaperAttached, wallpapers, pendingWallpaperCleanup, DisposeStagedWallpaper);
+                    IsWallpaperAttached, wallpapers, pendingWallpaperCleanup, DisposeStagedWallpaperAsync);
 
                 // AddRange has completed for the entire arrangement. Loaded may have
                 // arrived during preparation, or may arrive later on a player callback.
@@ -414,6 +414,15 @@ namespace Lively.Core
             RetireWallpaperActivation(wallpaper);
             wallpaper.Exited -= Wallpaper_Exited;
             wallpaper.Dispose();
+        }
+
+        private Task DisposeStagedWallpaperAsync(IWallpaper wallpaper)
+        {
+            // Only the blocking process-backed disposal runs on a worker. Retire
+            // callbacks first, and leave collection changes on the mutation caller.
+            RetireWallpaperActivation(wallpaper);
+            wallpaper.Exited -= Wallpaper_Exited;
+            return WallpaperRemoval.RunAsync(wallpaper is IProcessBackedWallpaper, wallpaper.Dispose);
         }
 
         private IntPtr ExpectedDesktopParent =>

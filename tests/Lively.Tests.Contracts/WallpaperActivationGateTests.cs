@@ -83,7 +83,7 @@ public sealed class WallpaperActivationGateTests
         var second = new object();
         var result = await WallpaperAttachmentTransaction.RunAsync(new[] { first, second },
             item => item, _ => Task.CompletedTask, _ => { }, _ => true,
-            active, pending, _ => { }).WaitAsync(Guard);
+            active, pending, _ => Task.CompletedTask).WaitAsync(Guard);
         CollectionAssert.AreEqual(new[] { first, second }, result.ToArray());
         CollectionAssert.AreEqual(new[] { existing, first, second }, active.ToArray());
     }

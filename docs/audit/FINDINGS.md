@@ -337,3 +337,5 @@ B8.3a superseding evidence for F129: awaited reset under existing mutation gate 
 B8.3b verification follow-up: initial 8df7ca1 has no associated Actions runs/checks; three extra characterization contracts require 326 total, no production changes. F113/F114 remain unverified; do not progress to activation callback changes without successful cumulative CI.
 
 B8.3b superseding evidence for F113/F114: staged attachment and rollback compiled and ten linked contracts passed (326 total) at 4829ba4, manual run 49214278027. B8.3c candidate gates successful Loaded on committed attachment; F112, removal serialization and real desktop acceptance remain open.
+
+B8.3c superseding evidence for F113/F114: commit-gated activation compiled and seven linked tests passed at 2d5b572, run 49215132849 (333 contracts). B8.3d.1 candidate begins awaited process-backed rollback; F112 and active removal, IPC and native acceptance remain open.

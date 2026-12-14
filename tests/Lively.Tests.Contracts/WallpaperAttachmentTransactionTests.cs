@@ -20,7 +20,11 @@ public sealed class WallpaperAttachmentTransactionTests
         Action<Candidate>? dispose = null, Func<int, Candidate>? create = null) =>
         WallpaperAttachmentTransaction.RunAsync(targets, create ?? (id => new Candidate(id)),
             prepare, configure ?? (_ => { }), item => item.Attached,
-            active, pending, dispose ?? (item => item.Disposed = true));
+            active, pending, item =>
+            {
+                (dispose ?? (candidate => candidate.Disposed = true))(item);
+                return Task.CompletedTask;
+            });
 
     [TestMethod]
     public async Task EntireArrangementPublishesOnlyAfterAllCandidatesAttach()
@@ -223,5 +227,87 @@ public sealed class WallpaperAttachmentTransactionTests
         Assert.AreEqual(2, pending.Single().Id);
         WallpaperAttachmentTransaction.RetryCleanup(pending, item => item.Disposed = true);
         Assert.AreEqual(0, pending.Count);
+    }
+
+    [TestMethod]
+    public async Task RollbackAwaitsEachDisposalAndRetainsMutationGate()
+    {
+        using var gate = new SemaphoreSlim(1, 1);
+        var active = new List<Candidate>();
+        var pending = new List<Candidate>();
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var order = new List<int>();
+        var failure = new InvalidOperationException("Synthetic attachment failure.");
+        var mutation = DesktopMutationSequence.RunAsync(gate, async () =>
+        {
+            await WallpaperAttachmentTransaction.RunAsync(new[] { 1, 2 }, id => new Candidate(id),
+                item =>
+                {
+                    if (item.Id == 2)
+                        throw failure;
+                    item.Attached = true;
+                    return Task.CompletedTask;
+                }, _ => { }, item => item.Attached, active, pending, async item =>
+                {
+                    order.Add(item.Id);
+                    if (item.Id == 2)
+                    {
+                        started.TrySetResult();
+                        await release.Task;
+                    }
+                    item.Disposed = true;
+                });
+        });
+        var competing = DesktopMutationSequence.RunAsync(gate, () =>
+        {
+            order.Add(3);
+            return Task.CompletedTask;
+        });
+        try
+        {
+            await started.Task.WaitAsync(Guard);
+            Assert.IsFalse(mutation.IsCompleted);
+            Assert.IsFalse(competing.IsCompleted);
+            Assert.AreEqual(0, active.Count);
+            CollectionAssert.AreEqual(new[] { 2 }, order);
+        }
+        finally
+        {
+            release.TrySetResult();
+            var observed = await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => mutation.WaitAsync(Guard));
+            Assert.AreSame(failure, observed);
+            await competing.WaitAsync(Guard);
+        }
+        CollectionAssert.AreEqual(new[] { 2, 1, 3 }, order);
+        Assert.AreEqual(0, pending.Count);
+    }
+
+    [TestMethod]
+    public async Task AsynchronousRollbackFailureRetainsOnlyFailedCandidate()
+    {
+        var active = new List<Candidate>();
+        var pending = new List<Candidate>();
+        var disposed = new List<int>();
+        var original = new InvalidOperationException("Synthetic attachment failure.");
+        var cleanup = new InvalidOperationException("Synthetic asynchronous disposal failure.");
+        var observed = await Assert.ThrowsExactlyAsync<AggregateException>(() =>
+            WallpaperAttachmentTransaction.RunAsync(new[] { 1, 2 }, id => new Candidate(id),
+                item =>
+                {
+                    if (item.Id == 2) throw original;
+                    item.Attached = true;
+                    return Task.CompletedTask;
+                }, _ => { }, item => item.Attached, active, pending, async item =>
+                {
+                    await Task.Yield();
+                    if (item.Id == 2) throw cleanup;
+                    disposed.Add(item.Id);
+                }).WaitAsync(Guard));
+        Assert.AreSame(original, observed.InnerExceptions[0]);
+        Assert.AreSame(cleanup, observed.InnerExceptions[1]);
+        Assert.AreEqual(2, pending.Single().Id);
+        CollectionAssert.AreEqual(new[] { 1 }, disposed);
+        Assert.AreEqual(0, active.Count);
     }
 }

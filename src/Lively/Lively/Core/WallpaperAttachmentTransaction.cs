@@ -16,7 +16,7 @@ namespace Lively.Core
             Func<TWallpaper, bool> attached,
             List<TWallpaper> active,
             List<TWallpaper> pendingCleanup,
-            Action<TWallpaper> dispose) where TWallpaper : class
+            Func<TWallpaper, Task> dispose) where TWallpaper : class
         {
             var staged = new List<TWallpaper>();
             try
@@ -46,7 +46,7 @@ namespace Lively.Core
                 var errors = new List<Exception> { original };
                 for (int i = staged.Count - 1; i >= 0; i--)
                 {
-                    try { dispose(staged[i]); }
+                    try { await dispose(staged[i]); }
                     catch (Exception cleanup)
                     {
                         pendingCleanup.Add(staged[i]);
