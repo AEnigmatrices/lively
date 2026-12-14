@@ -21,9 +21,8 @@ namespace Lively.Views
         private readonly DisplayMonitor display;
         private readonly WallpaperArrangement arrangement;
         private readonly TaskCompletionSource loadingTaskCompletionSource = new();
-        private IWallpaper wallpaper;
-        private bool _isInitialized = false;
-        private bool loadStarted;
+        private readonly PreviewPlayerLifetime<IWallpaper> lifetime = new();
+        private bool attached;
 
         private readonly IWallpaperPluginFactory wallpaperFactory;
         private readonly IUserSettingsService userSettings;
@@ -46,47 +45,47 @@ namespace Lively.Views
                 _ = LoadWallpaperAsync();
         }
 
-        public Task LoadWallpaperAsync() => LoadWallpaperCoreAsync(false);
-
-        internal Task LoadWallpaperForScreensaverAsync() => LoadWallpaperCoreAsync(true);
-
-        private async Task LoadWallpaperCoreAsync(bool propagateFailure)
+        public async Task LoadWallpaperAsync()
         {
-            if (_isInitialized)
-                return;
+            try { await LoadWallpaperForScreensaverAsync(); }
+            catch (Exception error) { Logger.Error(error, "Wallpaper preview load failed."); }
+        }
 
-            loadStarted = true;
+        internal Task LoadWallpaperForScreensaverAsync()
+        {
+            Dispatcher.VerifyAccess();
+            return lifetime.LoadAsync(LoadWallpaperCoreAsync);
+        }
+
+        private async Task LoadWallpaperCoreAsync()
+        {
             try
             {
                 await loadingTaskCompletionSource.Task;
-                wallpaper = wallpaperFactory.CreateWallpaper(model,
+                var wallpaper = wallpaperFactory.CreateWallpaper(model,
                     display,
                     arrangement,
                     isWindowed: true);
+                lifetime.Own(wallpaper);
                 await wallpaper.ShowAsync();
 
                 //Attach wp hwnd to border ui element.
                 this.SetProgramToFramework(wallpaper.Handle, PreviewBorder);
+                attached = true;
                 //Fix for wallpaper overlapping window bordere in high dpi screens.
                 this.Width += 1;
             }
-            catch (Exception e)
-            {
-                Logger.Error(e.ToString());
-                if (propagateFailure)
-                    throw;
-            }
             finally
             {
-                //Allow closing.
-                _isInitialized = true;
                 LoadingPanel.Visibility = Visibility.Collapsed;
             }
         }
 
         public void SetWallpaperVolume(int volume)
         {
-            wallpaper?.SetVolume(volume);
+            Dispatcher.VerifyAccess();
+            if (lifetime.LoadSucceeded && !lifetime.CleanupStarted)
+                lifetime.Player?.SetVolume(volume);
         }
 
         private void Window_Loaded(object sender, RoutedEventArgs e)
@@ -96,7 +95,8 @@ namespace Lively.Views
 
         private void Window_SizeChanged(object sender, SizeChangedEventArgs e)
         {
-            if (wallpaper is null)
+            var wallpaper = lifetime.Player;
+            if (wallpaper is null || !attached || lifetime.CleanupStarted)
                 return;
 
             var item = PreviewBorder.GetAbsolutePlacement(true);
@@ -110,29 +110,22 @@ namespace Lively.Views
 
         private void Window_Closing(object sender, System.ComponentModel.CancelEventArgs e)
         {
-            if (loadStarted && !_isInitialized)
-            {
+            if (!lifetime.TryCleanup(
+                wallpaper =>
+                {
+                    // Preserve best-effort detachment; native return semantics
+                    // require separate interop review. Skip absent handles.
+                    var handle = wallpaper.Handle;
+                    if (handle != IntPtr.Zero)
+                        WindowUtil.TrySetParent(handle, IntPtr.Zero);
+                },
+                wallpaper => wallpaper.Close(),
+                wallpaper => wallpaper.Dispose(),
+                out var errors))
                 e.Cancel = true;
-                return;
-            }
 
-            if (wallpaper is null)
-                return;
-
-            try
-            {
-                //Detach wallpaper window from this dialogue.
-                WindowUtil.TrySetParent(wallpaper.Handle, IntPtr.Zero);
-                wallpaper.Close();
-                wallpaper.Dispose();
-                wallpaper = null;
-            }
-            catch (Exception error)
-            {
-                // Keep the window and player reference for a later cleanup attempt.
-                e.Cancel = true;
-                Logger.Error(error, "Wallpaper preview cleanup failed.");
-            }
+            foreach (var error in errors)
+                Logger.Error(error, "Wallpaper preview cleanup stage failed.");
         }
     }
 }
