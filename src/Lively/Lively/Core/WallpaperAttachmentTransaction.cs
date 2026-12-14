@@ -8,7 +8,7 @@ namespace Lively.Core
     // publishing any member; rollback every created instance on failure.
     internal static class WallpaperAttachmentTransaction
     {
-        internal static async Task RunAsync<TTarget, TWallpaper>(
+        internal static async Task<IReadOnlyList<TWallpaper>> RunAsync<TTarget, TWallpaper>(
             IEnumerable<TTarget> targets,
             Func<TTarget, TWallpaper> create,
             Func<TWallpaper, Task> prepare,
@@ -39,6 +39,7 @@ namespace Lively.Core
                 }
 
                 active.AddRange(staged);
+                return staged;
             }
             catch (Exception original)
             {
