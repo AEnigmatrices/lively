@@ -139,4 +139,71 @@ public sealed class ApplicationShutdownSequenceTests
         CollectionAssert.AreEqual(new[] { "failure", "shutdown" }, order);
         pending.TrySetResult(true);
     }
+
+    [TestMethod]
+    public async Task ScreensaverDrainPrecedesDisposalAndUnblocksDesktopDrain()
+    {
+        var screenEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var desktopDone = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var order = new List<string>();
+        var shutdown = ApplicationShutdownSequence.RunAsync(async token =>
+        {
+            await screenEntered.Task.WaitAsync(token);
+            desktopDone.TrySetResult();
+            return true;
+        }, () => Task.CompletedTask, () => order.Add("dispose"), Guard,
+            error => order.Add("failure"), () => order.Add("shutdown"), () =>
+            {
+                screenEntered.TrySetResult();
+                return release.Task;
+            });
+        try
+        {
+            await desktopDone.Task.WaitAsync(Guard);
+            Assert.IsFalse(shutdown.IsCompleted);
+            Assert.AreEqual(0, order.Count);
+        }
+        finally
+        {
+            release.TrySetResult();
+            await shutdown.WaitAsync(Guard);
+        }
+        CollectionAssert.AreEqual(new[] { "dispose", "shutdown" }, order);
+    }
+
+    [TestMethod]
+    public async Task FailedScreensaverDrainDoesNotSkipDesktopOrDisposeServices()
+    {
+        var order = new List<string>();
+        var failure = new InvalidOperationException("Synthetic screen drain fault.");
+        Exception? observed = null;
+        await ApplicationShutdownSequence.RunAsync(token =>
+        {
+            order.Add("desktop");
+            return Task.FromResult(true);
+        }, () => Task.CompletedTask, () => order.Add("dispose"), Guard,
+            error => { observed = error; order.Add("failure"); }, () => order.Add("shutdown"),
+            () => throw failure).WaitAsync(Guard);
+        Assert.AreSame(failure, observed);
+        CollectionAssert.AreEqual(new[] { "desktop", "failure", "shutdown" }, order);
+    }
+
+    [TestMethod]
+    public async Task PendingScreensaverDrainUsesExistingShutdownBudget()
+    {
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var order = new List<string>();
+        try
+        {
+            await ApplicationShutdownSequence.RunAsync(token => Task.FromResult(true), () => Task.CompletedTask,
+                () => order.Add("dispose"), TimeSpan.Zero, error =>
+                {
+                    Assert.IsInstanceOfType<TimeoutException>(error);
+                    order.Add("failure");
+                }, () => order.Add("shutdown"), () => release.Task).WaitAsync(Guard);
+            CollectionAssert.AreEqual(new[] { "failure", "shutdown" }, order);
+        }
+        finally { release.TrySetResult(); }
+    }
 }

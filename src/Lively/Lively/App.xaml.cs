@@ -45,6 +45,7 @@ namespace Lively
         private readonly NamedPipeServer grpcServer;
         private readonly RpcServerLifetime rpcLifetime = new RpcServerLifetime();
         private readonly IDesktopCore desktopCore;
+        private readonly ScreensaverService screensaverService;
         private int quitRequested;
         // Intentionally retained until OS process teardown, including shutdown of background writers.
         private static CoreInstanceLease instanceLease;
@@ -140,6 +141,7 @@ namespace Lively
             _serviceProvider = ConfigureServices();
             var userSettings = Services.GetRequiredService<IUserSettingsService>();
             desktopCore = Services.GetRequiredService<IDesktopCore>();
+            screensaverService = (ScreensaverService)Services.GetRequiredService<IScreensaverService>();
             grpcServer = ConfigureGrpcServer();
 
             try
@@ -377,6 +379,7 @@ namespace Lively
             if (Current is not App app || Interlocked.Exchange(ref app.quitRequested, 1) != 0)
                 return;
 
+            app.screensaverService?.SealForShutdown();
             _ = app.rpcLifetime.Stop();
 
             // Always queue, including RPC and startup callers. Do not block the
@@ -399,7 +402,8 @@ namespace Lively
                     () => (_serviceProvider as ServiceProvider)?.Dispose(),
                     TimeSpan.FromSeconds(30),
                     error => Logger.Error(error, "Application shutdown incomplete; watchdog retains registered processes."),
-                    Shutdown);
+                    Shutdown,
+                    () => screensaverService?.ShutdownAsync() ?? Task.CompletedTask);
             }
             catch (Exception error)
             {

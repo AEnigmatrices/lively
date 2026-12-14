@@ -174,7 +174,23 @@ namespace Lively.Services
                 Application.Current.Dispatcher.InvokeAsync<Task>(
                     () => StopCoreAsync(wasRunning), DispatcherPriority.Normal).Task.Unwrap(),
                 () => Application.Current.Dispatcher.InvokeAsync(
-                    () => Stopped?.Invoke(this, EventArgs.Empty), DispatcherPriority.Normal).Task);
+                    () =>
+                    {
+                        if (!transitions.IsSealed)
+                            Stopped?.Invoke(this, EventArgs.Empty);
+                    }, DispatcherPriority.Normal).Task);
+
+        internal void SealForShutdown() => transitions.Seal();
+
+        internal async Task ShutdownAsync()
+        {
+            Application.Current.Dispatcher.VerifyAccess();
+            SealForShutdown();
+            displayManager.DisplayUpdated -= DisplayManager_DisplayUpdated;
+            // Join any admitted start/stop, including automatic rollback.
+            await StopAsync();
+            StopInputListener();
+        }
 
         private async Task StopCoreAsync(bool wasRunning)
         {
@@ -183,7 +199,7 @@ namespace Lively.Services
 
             // Lock screen only after a successfully started screensaver.
             var elapsed = DateTime.UtcNow - (startTime ?? DateTime.UtcNow);
-            if (wasRunning && userSettings.Settings.ScreensaverLockOnResume &&
+            if (!transitions.IsSealed && wasRunning && userSettings.Settings.ScreensaverLockOnResume &&
                 elapsed.TotalSeconds > userSettings.Settings.ScreensaverGracePeriod)
                 await LockWorkstationAndWaitAsync(userSettings.Settings.ScreensaverLockWaitTimeout);
 
@@ -453,7 +469,7 @@ namespace Lively.Services
         public void CreatePreview(IntPtr hwnd)
         {
             //Issue: Multiple display setup with diff dpi - making the window child affects DisplayMonitor offset values.
-            if (transitions.HasActivity || displayManager.IsMultiScreen())
+            if (transitions.IsSealed || transitions.HasActivity || displayManager.IsMultiScreen())
                 return;
 
             //Verify if the hwnd is screensaver demo area.

@@ -10,7 +10,7 @@ namespace Lively.Services
     {
         private readonly object gate = new();
         private TaskCompletionSource? starting, stopping, stopRequested;
-        private bool running, cleanupRequired;
+        private bool running, cleanupRequired, sealedForShutdown;
 
         internal bool IsRunning
         {
@@ -22,6 +22,24 @@ namespace Lively.Services
             get { lock (gate) return running || cleanupRequired || starting != null || stopping != null; }
         }
 
+        internal bool IsSealed
+        {
+            get { lock (gate) return sealedForShutdown; }
+        }
+
+        // Permanent admission barrier; safe to invoke before dispatching exit.
+        // An admitted load still owns its resources until it finishes.
+        internal void Seal()
+        {
+            TaskCompletionSource? request;
+            lock (gate)
+            {
+                sealedForShutdown = true;
+                request = stopRequested;
+            }
+            request?.TrySetResult();
+        }
+
         private static TaskCompletionSource Signal() =>
             new(TaskCreationOptions.RunContinuationsAsynchronously);
 
@@ -31,7 +49,7 @@ namespace Lively.Services
             lock (gate)
             {
                 // Preserve the existing refusal to restart during stop.
-                if (stopping != null)
+                if (sealedForShutdown || stopping != null)
                     return Task.CompletedTask;
                 if (starting != null)
                     return starting.Task;

@@ -195,4 +195,64 @@ public sealed class ScreensaverTransitionCoordinatorTests
         }
         finally { release.TrySetResult(); }
     }
+
+    [TestMethod]
+    public async Task SealedIdleCoordinatorRejectsFutureStarts()
+    {
+        var coordinator = new ScreensaverTransitionCoordinator();
+        coordinator.Seal();
+        coordinator.Seal();
+        Assert.IsTrue(coordinator.IsSealed);
+        await coordinator.StartAsync(request => throw new InvalidOperationException("Sealed admission."));
+        Assert.IsFalse(coordinator.HasActivity);
+        await coordinator.StopAsync(running => throw new InvalidOperationException("Idle cleanup."), Notify);
+    }
+
+    [TestMethod]
+    public async Task SealSignalsAdmittedFadeAndPreventsRestart()
+    {
+        var coordinator = new ScreensaverTransitionCoordinator();
+        var signalled = Signal();
+        var release = Signal();
+        var start = coordinator.StartAsync(async request =>
+        {
+            await request;
+            signalled.TrySetResult();
+            await release.Task;
+            return false;
+        });
+        try
+        {
+            coordinator.Seal();
+            await signalled.Task.WaitAsync(Guard);
+            await coordinator.StartAsync(request => throw new InvalidOperationException("Sealed admission."));
+            var stop = coordinator.StopAsync(running => throw new InvalidOperationException("Aborted fade."), Notify);
+            Assert.IsFalse(stop.IsCompleted);
+            release.TrySetResult();
+            await Task.WhenAll(start, stop).WaitAsync(Guard);
+            Assert.IsFalse(coordinator.HasActivity);
+            Assert.IsTrue(coordinator.IsSealed);
+        }
+        finally { release.TrySetResult(); }
+    }
+
+    [TestMethod]
+    public async Task SealedRunningCoordinatorRetainsCleanupFailureAndAllowsRetry()
+    {
+        var coordinator = new ScreensaverTransitionCoordinator();
+        await coordinator.StartAsync(request => Task.FromResult(true));
+        coordinator.Seal();
+        var failure = new InvalidOperationException("Synthetic cleanup failure.");
+        Assert.AreSame(failure, await Assert.ThrowsExactlyAsync<InvalidOperationException>(() =>
+            coordinator.StopAsync(running => Task.FromException(failure), Notify)));
+        Assert.IsTrue(coordinator.HasActivity);
+        await coordinator.StartAsync(request => throw new InvalidOperationException("Sealed admission."));
+        await coordinator.StopAsync(running =>
+        {
+            Assert.IsTrue(running);
+            return Task.CompletedTask;
+        }, Notify).WaitAsync(Guard);
+        Assert.IsFalse(coordinator.HasActivity);
+        Assert.IsTrue(coordinator.IsSealed);
+    }
 }
