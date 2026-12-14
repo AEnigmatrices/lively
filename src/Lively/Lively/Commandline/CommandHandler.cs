@@ -70,7 +70,11 @@ namespace Lively.Commandline
                 .WithParsed<CloseWallpaperOptions>(async opts => await RunCloseWallpaperOptions(opts))
                 .WithParsed<SeekWallpaperOptions>(opts => RunSeekWallpaperOptions(opts))
                 .WithParsed<CustomiseWallpaperOptions>(opts => RunCustomiseWallpaperOptions(opts))
-                .WithParsed<ScreenSaverOptions>(async opts => await RunScreenSaverOptions(opts))
+                .WithParsed<ScreenSaverOptions>(async opts =>
+                {
+                    try { await RunScreenSaverOptions(opts); }
+                    catch (Exception error) { Logger.Error(error, "Screensaver command failed."); }
+                })
                 .WithParsed<ScreenshotOptions>(async opts => await RunScreenshotOptions(opts))
                 .WithNotParsed(errs => HandleParseError(errs));
         }

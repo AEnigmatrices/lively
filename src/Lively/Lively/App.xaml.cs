@@ -200,7 +200,7 @@ namespace Lively
                     App.QuitApp();
                 };
                 // Custom theme resources are not this early, make sure not to call any window or control using it.
-                _ = screenSaverService.StartAsync(false);
+                _ = StartExclusiveScreensaverAsync(screenSaverService);
             }
             else
             {
@@ -358,6 +358,16 @@ namespace Lively
             TaskScheduler.UnobservedTaskException += (s, e) => {
                 //LogUnhandledException(e.Exception, "TaskScheduler.UnobservedTaskException");
             };
+        }
+
+        private static async Task StartExclusiveScreensaverAsync(IScreensaverService service)
+        {
+            try { await service.StartAsync(false); }
+            catch (Exception error)
+            {
+                Logger.Error(error, "Exclusive screensaver startup failed.");
+                QuitApp();
+            }
         }
 
         private void LogUnhandledException(Exception exception, string source) => Logger.Error(exception);

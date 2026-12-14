@@ -32,14 +32,14 @@ namespace Lively.Services
 {
     public class ScreensaverService : IScreensaverService
     {
-        public bool IsRunning { get; private set; } = false;
+        public bool IsRunning => transitions.IsRunning;
         public ScreensaverApplyMode Mode => ScreensaverApplyMode.process;
 
         private static readonly NLog.Logger Logger = NLog.LogManager.GetCurrentClassLogger();
         private readonly List<Window> blankWindows = [];
         private readonly List<WallpaperPreview> screensaverWindows = [];
         private DwmThumbnailWindow dwmThumbnailWindow;
-        private bool startAsyncExecuting, stopAsyncExecuting;
+        private readonly ScreensaverTransitionCoordinator transitions = new();
         private DateTime? startTime;
 
         private readonly IUserSettingsService userSettings;
@@ -62,104 +62,109 @@ namespace Lively.Services
             displayManager.DisplayUpdated += DisplayManager_DisplayUpdated;
         }
 
-        public async Task StartAsync(bool isFadeIn)
+        public Task StartAsync(bool isFadeIn) =>
+            transitions.StartAsync(stopRequested =>
+                Application.Current.Dispatcher.InvokeAsync<Task<bool>>(
+                    () => StartCoreAsync(isFadeIn, stopRequested), DispatcherPriority.Normal).Task.Unwrap());
+
+        private async Task<bool> StartCoreAsync(bool isFadeIn, Task stopRequested)
         {
-            if (IsRunning || startAsyncExecuting || stopAsyncExecuting)
-                return;
+            if (stopRequested.IsCompleted)
+                return false;
 
-            startAsyncExecuting = true;
-            await Application.Current.Dispatcher.BeginInvoke(DispatcherPriority.Normal, async () =>
+            // Fade-in
+            // Ref: https://github.com/rocksdanister/lively/issues/2736
+            BlankWindow fadeInWindow = null;
+            try
             {
-                // Fade-in
-                // Ref: https://github.com/rocksdanister/lively/issues/2736
-                BlankWindow fadeInWindow = null;
-                try
+                if (isFadeIn)
                 {
-                    if (isFadeIn)
+                    Logger.Info("Showing screensaver transition..");
+                    var tcs = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+                    fadeInWindow = new BlankWindow(fadeInDuration: 10000, fadeOutDuration: 500)
                     {
-                        Logger.Info("Showing screensaver transition..");
-                        var tcs = new TaskCompletionSource<bool>();
-                        fadeInWindow = new BlankWindow(fadeInDuration: 10000, fadeOutDuration: 500)
-                        {
-                            WindowStartupLocation = WindowStartupLocation.CenterScreen,
-                            BorderThickness = new Thickness(0),
-                            ShowInTaskbar = false,
-                            ShowActivated = false,
-                            Topmost = true
-                        };
-                        fadeInWindow.Loaded += (s, e) =>
-                        {
-                            fadeInWindow.NativeResize(displayManager.VirtualScreenBounds);
-                            fadeInWindow.WindowStyle = WindowStyle.None;
-                            fadeInWindow.ResizeMode = ResizeMode.NoResize;
-                        };
-                        fadeInWindow.FadeInAnimationCompleted += (s, e) => tcs.TrySetResult(true);
-                        fadeInWindow.Show();
+                        WindowStartupLocation = WindowStartupLocation.CenterScreen,
+                        BorderThickness = new Thickness(0),
+                        ShowInTaskbar = false,
+                        ShowActivated = false,
+                        Topmost = true
+                    };
+                    fadeInWindow.Loaded += (s, e) =>
+                    {
+                        fadeInWindow.NativeResize(displayManager.VirtualScreenBounds);
+                        fadeInWindow.WindowStyle = WindowStyle.None;
+                        fadeInWindow.ResizeMode = ResizeMode.NoResize;
+                    };
+                    fadeInWindow.FadeInAnimationCompleted += (s, e) => tcs.TrySetResult(true);
 
-                        void RawInput_UserInput(object sender, object e) => tcs.TrySetResult(false);
+                    void RawInput_UserInput(object sender, object e) => tcs.TrySetResult(false);
+                    try
+                    {
                         rawInput.MouseMoveRaw += RawInput_UserInput;
                         rawInput.MouseDownRaw += RawInput_UserInput;
                         rawInput.KeyboardClickRaw += RawInput_UserInput;
-
-                        await tcs.Task;
+                        fadeInWindow.Show();
+                        await Task.WhenAny(tcs.Task, stopRequested);
+                        if (stopRequested.IsCompleted || !await tcs.Task)
+                            return false;
+                    }
+                    finally
+                    {
                         rawInput.MouseMoveRaw -= RawInput_UserInput;
                         rawInput.MouseDownRaw -= RawInput_UserInput;
                         rawInput.KeyboardClickRaw -= RawInput_UserInput;
-
-                        if (!tcs.Task.Result)
-                            return;
                     }
-
-                    IsRunning = true;
-                    startTime = DateTime.UtcNow;
-                    // Move cursor outside screen region.
-                    _ = NativeMethods.SetCursorPos(int.MaxValue, 0);
-                    Logger.Info("Starting screensaver..");
-                    await ShowScreensavers();
-                    StartInputListener();
                 }
-                finally
-                {
-                    startAsyncExecuting = false;
-                    fadeInWindow?.Close();
-                }
-            });
-        }
 
-        public async Task StopAsync()
-        {
-            if (!IsRunning || startAsyncExecuting || stopAsyncExecuting)
-                return;
+                if (stopRequested.IsCompleted)
+                    return false;
 
-            stopAsyncExecuting = true;
-            await Application.Current.Dispatcher.BeginInvoke(DispatcherPriority.Normal, async () =>
+                startTime = DateTime.UtcNow;
+                // Move cursor outside screen region.
+                _ = NativeMethods.SetCursorPos(int.MaxValue, 0);
+                Logger.Info("Starting screensaver..");
+                // Once admitted, finish the load before allowing Stop to close
+                // a preview whose player may still be initializing.
+                await ShowScreensavers();
+                StartInputListener();
+                return true;
+            }
+            finally
             {
-                try
-                {
-                    Logger.Info("Stopping screensaver..");
-                    StopInputListener();
-
-                    // Lock screen.
-                    var elapsed = DateTime.UtcNow - (startTime ?? DateTime.UtcNow);
-                    if (userSettings.Settings.ScreensaverLockOnResume && elapsed.TotalSeconds > userSettings.Settings.ScreensaverGracePeriod)
-                        await LockWorkstationAndWaitAsync(userSettings.Settings.ScreensaverLockWaitTimeout);
-
-                    IsRunning = false;
-                    CloseScreensavers();
-                    Stopped?.Invoke(this, EventArgs.Empty);
-                }
-                finally
-                { 
-                    stopAsyncExecuting = false;
-                    startTime = null;
-                }
-            });
+                fadeInWindow?.Close();
+            }
         }
 
-        private async void DisplayManager_DisplayUpdated(object sender, EventArgs e)
+        public Task StopAsync() =>
+            transitions.StopAsync(wasRunning =>
+                Application.Current.Dispatcher.InvokeAsync<Task>(
+                    () => StopCoreAsync(wasRunning), DispatcherPriority.Normal).Task.Unwrap(),
+                () => Application.Current.Dispatcher.InvokeAsync(
+                    () => Stopped?.Invoke(this, EventArgs.Empty), DispatcherPriority.Normal).Task);
+
+        private async Task StopCoreAsync(bool wasRunning)
         {
-            await StopAsync();
+            Logger.Info("Stopping screensaver..");
+            StopInputListener();
+
+            // Lock screen only after a successfully started screensaver.
+            var elapsed = DateTime.UtcNow - (startTime ?? DateTime.UtcNow);
+            if (wasRunning && userSettings.Settings.ScreensaverLockOnResume &&
+                elapsed.TotalSeconds > userSettings.Settings.ScreensaverGracePeriod)
+                await LockWorkstationAndWaitAsync(userSettings.Settings.ScreensaverLockWaitTimeout);
+
+            CloseScreensavers();
+            startTime = null;
         }
+
+        private async Task StopFromEventAsync()
+        {
+            try { await StopAsync(); }
+            catch (Exception error) { Logger.Error(error, "Screensaver stop failed."); }
+        }
+
+        private async void DisplayManager_DisplayUpdated(object sender, EventArgs e) =>
+            await StopFromEventAsync();
 
         private async Task ShowScreensavers()
         {
@@ -421,7 +426,7 @@ namespace Lively.Services
         public void CreatePreview(IntPtr hwnd)
         {
             //Issue: Multiple display setup with diff dpi - making the window child affects DisplayMonitor offset values.
-            if (IsRunning || displayManager.IsMultiScreen())
+            if (transitions.HasActivity || displayManager.IsMultiScreen())
                 return;
 
             //Verify if the hwnd is screensaver demo area.
@@ -482,11 +487,11 @@ namespace Lively.Services
             rawInput.KeyboardClickRaw -= RawInputHook_KeyboardClickRaw;
         }
 
-        private async void RawInputHook_KeyboardClickRaw(object sender, KeyboardClickRawArgs e) => await StopAsync();
+        private async void RawInputHook_KeyboardClickRaw(object sender, KeyboardClickRawArgs e) => await StopFromEventAsync();
 
-        private async void RawInputHook_MouseDownRaw(object sender, MouseClickRawArgs e) => await StopAsync();
+        private async void RawInputHook_MouseDownRaw(object sender, MouseClickRawArgs e) => await StopFromEventAsync();
 
-        private async void RawInputHook_MouseMoveRaw(object sender, MouseRawArgs e) => await StopAsync();
+        private async void RawInputHook_MouseMoveRaw(object sender, MouseRawArgs e) => await StopFromEventAsync();
 
         private static async Task LockWorkstationAndWaitAsync(double timeoutSeconds)
         {
