@@ -120,4 +120,103 @@ public sealed class ScreensaverWindowOwnershipTests
         await coordinator.StopAsync(_ => Task.CompletedTask, () => Task.CompletedTask).WaitAsync(Guard);
         Assert.IsFalse(coordinator.HasActivity);
     }
+
+    [TestMethod]
+    public async Task AsyncCloseRetainsOwnershipUntilCompletionAndConfirmation()
+    {
+        var owned = new ScreensaverWindowOwnership<object>();
+        var window = new object();
+        owned.Track(window);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var close = owned.CloseAsync(window, async item =>
+        {
+            await release.Task;
+            owned.ConfirmClosed(item);
+        });
+        try
+        {
+            Assert.IsFalse(close.IsCompleted);
+            Assert.AreEqual(1, owned.Count);
+            release.TrySetResult();
+            await close.WaitAsync(Guard);
+            Assert.AreEqual(0, owned.Count);
+        }
+        finally { release.TrySetResult(); }
+    }
+
+    [TestMethod]
+    public async Task AsyncCloseWithoutConfirmationFailsAndAllowsDirectRetry()
+    {
+        var owned = new ScreensaverWindowOwnership<object>();
+        var window = new object();
+        owned.Track(window);
+        await Assert.ThrowsExactlyAsync<InvalidOperationException>(() =>
+            owned.CloseAsync(window, _ => Task.CompletedTask).WaitAsync(Guard));
+        Assert.AreEqual(1, owned.Count);
+        owned.Close(window, owned.ConfirmClosed);
+        Assert.AreEqual(0, owned.Count);
+    }
+
+    [TestMethod]
+    public async Task AsyncCloseFaultRetainsOwnershipAndPropagatesOriginalError()
+    {
+        var owned = new ScreensaverWindowOwnership<object>();
+        var window = new object();
+        owned.Track(window);
+        var failure = new TimeoutException("Synthetic animation timeout.");
+        var error = await Assert.ThrowsExactlyAsync<TimeoutException>(() =>
+            owned.CloseAsync(window, _ => Task.FromException(failure)).WaitAsync(Guard));
+        Assert.AreSame(failure, error);
+        Assert.AreEqual(1, owned.Count);
+        owned.Close(window, owned.ConfirmClosed);
+        Assert.AreEqual(0, owned.Count);
+    }
+
+    [TestMethod]
+    public async Task AsyncCloseSkipsAlreadyConfirmedWindow()
+    {
+        var owned = new ScreensaverWindowOwnership<object>();
+        var window = new object();
+        owned.Track(window);
+        owned.ConfirmClosed(window);
+        await owned.CloseAsync(window, _ => throw new InvalidOperationException("Already closed."));
+        Assert.AreEqual(0, owned.Count);
+    }
+
+    [TestMethod]
+    public async Task StopWaitsForAbortedStartUntilFadeCloseConfirmed()
+    {
+        var coordinator = new ScreensaverTransitionCoordinator();
+        var owned = new ScreensaverWindowOwnership<object>();
+        var window = new object();
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var start = coordinator.StartAsync(async requested =>
+        {
+            owned.Track(window);
+            entered.TrySetResult();
+            await requested;
+            await owned.CloseAsync(window, async item =>
+            {
+                await release.Task;
+                owned.ConfirmClosed(item);
+            });
+            return false;
+        });
+        try
+        {
+            await entered.Task.WaitAsync(Guard);
+            var stop = coordinator.StopAsync(_ => throw new InvalidOperationException("Aborted start must not stop twice."),
+                () => throw new InvalidOperationException("Aborted start must not notify."));
+            Assert.IsFalse(start.IsCompleted);
+            Assert.IsFalse(stop.IsCompleted);
+            Assert.IsTrue(coordinator.HasActivity);
+            Assert.AreEqual(1, owned.Count);
+            release.TrySetResult();
+            await Task.WhenAll(start, stop).WaitAsync(Guard);
+            Assert.AreEqual(0, owned.Count);
+            Assert.IsFalse(coordinator.HasActivity);
+        }
+        finally { release.TrySetResult(); }
+    }
 }

@@ -79,13 +79,14 @@ namespace Lively.Services
             // Fade-in
             // Ref: https://github.com/rocksdanister/lively/issues/2736
             BlankWindow fadeInWindow = null;
+            Exception startupFailure = null;
             try
             {
                 if (isFadeIn)
                 {
                     Logger.Info("Showing screensaver transition..");
                     var tcs = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-                    fadeInWindow = new BlankWindow(fadeInDuration: 10000, fadeOutDuration: 500)
+                    fadeInWindow = new BlankWindow(fadeInDuration: 10000, fadeOutDuration: 500, ownerControlsClose: true)
                     {
                         WindowStartupLocation = WindowStartupLocation.CenterScreen,
                         BorderThickness = new Thickness(0),
@@ -93,11 +94,22 @@ namespace Lively.Services
                         ShowActivated = false,
                         Topmost = true
                     };
+                    TrackWindow(fadeInWindow);
+                    bool fadeClosed = false;
+                    fadeInWindow.Closed += (s, e) =>
+                    {
+                        fadeClosed = true;
+                        tcs.TrySetResult(false);
+                    };
                     fadeInWindow.Loaded += (s, e) =>
                     {
-                        fadeInWindow.NativeResize(displayManager.VirtualScreenBounds);
-                        fadeInWindow.WindowStyle = WindowStyle.None;
-                        fadeInWindow.ResizeMode = ResizeMode.NoResize;
+                        try
+                        {
+                            fadeInWindow.NativeResize(displayManager.VirtualScreenBounds);
+                            fadeInWindow.WindowStyle = WindowStyle.None;
+                            fadeInWindow.ResizeMode = ResizeMode.NoResize;
+                        }
+                        catch (Exception error) { tcs.TrySetException(error); }
                     };
                     fadeInWindow.FadeInAnimationCompleted += (s, e) => tcs.TrySetResult(true);
 
@@ -109,7 +121,7 @@ namespace Lively.Services
                         rawInput.KeyboardClickRaw += RawInput_UserInput;
                         fadeInWindow.Show();
                         await Task.WhenAny(tcs.Task, stopRequested);
-                        if (stopRequested.IsCompleted || !await tcs.Task)
+                        if (stopRequested.IsCompleted || !await tcs.Task || fadeClosed)
                             return false;
                     }
                     finally
@@ -133,9 +145,27 @@ namespace Lively.Services
                 StartInputListener();
                 return true;
             }
+            catch (Exception error)
+            {
+                startupFailure = error;
+                throw;
+            }
             finally
             {
-                fadeInWindow?.Close();
+                if (fadeInWindow != null)
+                {
+                    try
+                    {
+                        if (startupFailure == null)
+                            await windows.CloseAsync(fadeInWindow, _ => fadeInWindow.CloseWithFadeAsync());
+                        else
+                            windows.Close(fadeInWindow, window => window.Close());
+                    }
+                    catch (Exception cleanup) when (startupFailure != null)
+                    {
+                        throw new ScreensaverWindowCleanupException(startupFailure, cleanup);
+                    }
+                }
             }
         }
 

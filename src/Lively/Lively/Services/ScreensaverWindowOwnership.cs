@@ -34,6 +34,15 @@ namespace Lively.Services
                 throw new InvalidOperationException("Screensaver window closure was not confirmed.");
         }
 
+        internal async Task CloseAsync(T window, Func<T, Task> close)
+        {
+            if (!owned.Contains(window))
+                return;
+            await close(window);
+            if (owned.Contains(window))
+                throw new InvalidOperationException("Screensaver window closure was not confirmed.");
+        }
+
         internal void CloseAll(Action<T> close)
         {
             var errors = new List<Exception>();

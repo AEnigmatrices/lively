@@ -2,6 +2,7 @@
 using System.Collections.Generic;
 using System.Text;
 using System.Windows;
+using System.Threading.Tasks;
 using System.Windows.Media.Animation;
 
 namespace Lively.Views
@@ -20,7 +21,9 @@ namespace Lively.Views
             InitializeComponent();
         }
 
-        public BlankWindow(double fadeInDuration, double fadeOutDuration) : this()
+        public BlankWindow(double fadeInDuration, double fadeOutDuration) : this(fadeInDuration, fadeOutDuration, false) { }
+
+        internal BlankWindow(double fadeInDuration, double fadeOutDuration, bool ownerControlsClose) : this()
         {
             this.Opacity = 0;
             this.AllowsTransparency = true;
@@ -28,7 +31,47 @@ namespace Lively.Views
             this.fadeInDuration = fadeInDuration;
             this.fadeOutDuration = fadeOutDuration;
             this.Loaded += Window_Loaded;
-            this.Closing += Window_Closing;
+            if (!ownerControlsClose)
+                this.Closing += Window_Closing;
+        }
+
+        // The screensaver owns this window until Closed, not just until
+        // WPF accepts an animation request. Emergency rollback uses Close().
+        internal async Task CloseWithFadeAsync()
+        {
+            Dispatcher.VerifyAccess();
+            if (!IsVisible || fadeOutDuration <= 0)
+            {
+                Close();
+                return;
+            }
+
+            var completion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            bool closed = false;
+            void OnClosed(object sender, EventArgs args)
+            {
+                closed = true;
+                completion.TrySetResult();
+            }
+            Closed += OnClosed;
+            try
+            {
+                var animation = new DoubleAnimation(0, (Duration)TimeSpan.FromMilliseconds(fadeOutDuration))
+                {
+                    EasingFunction = new SineEase { EasingMode = EasingMode.EaseOut }
+                };
+                animation.Completed += (sender, args) => completion.TrySetResult();
+                BeginAnimation(UIElement.OpacityProperty, animation);
+                // Do not let a missing animation completion hold admission forever.
+                // A timeout propagates to the owner, which can close directly.
+                await completion.Task.WaitAsync(TimeSpan.FromMilliseconds(fadeOutDuration + 5000));
+                if (!closed)
+                    Close();
+            }
+            finally
+            {
+                Closed -= OnClosed;
+            }
         }
 
         private void Window_Closing(object sender, System.ComponentModel.CancelEventArgs e)
