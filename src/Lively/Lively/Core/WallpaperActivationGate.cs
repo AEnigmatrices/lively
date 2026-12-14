@@ -1,3 +1,7 @@
+using System;
+using System.Threading;
+using System.Threading.Tasks;
+
 namespace Lively.Core
 {
     // Successful readiness and transaction commit are independent signals.
@@ -13,6 +17,26 @@ namespace Lively.Core
         internal bool IsActive
         {
             get { lock (gate) return committed && !retired; }
+        }
+
+        // Queue only final synchronous desktop side effects. The caller must
+        // not await this while already owning the desktop mutation gate.
+        // The per-instance lock is never held during native or user code.
+        internal Task ApplyIfCurrentAsync(SemaphoreSlim mutationGate, Func<bool> relevant, Action apply)
+        {
+            return DesktopMutationSequence.RunIfAsync(mutationGate,
+                () => IsClaimedActive && relevant(),
+                () =>
+                {
+                    if (IsClaimedActive)
+                        apply();
+                    return Task.CompletedTask;
+                });
+        }
+
+        private bool IsClaimedActive
+        {
+            get { lock (gate) return claimed && committed && loaded && !retired; }
         }
 
         internal bool MarkLoaded()

@@ -559,80 +559,76 @@ namespace Lively.Core
             }
         }
 
+        private bool ShouldApplyWallpaperAccent(IWallpaper wallpaper) =>
+            (userSettings.Settings.SystemTaskbarTheme == TaskbarTheme.wallpaper ||
+             userSettings.Settings.SystemTaskbarTheme == TaskbarTheme.wallpaperFluent) &&
+            (!displayManager.IsMultiScreen() || userSettings.Settings.WallpaperArrangement == WallpaperArrangement.span ||
+             wallpaper.Screen.IsPrimary);
+
         private async Task SetDesktopPictureOrLockscreen(IWallpaper wallpaper, WallpaperActivationGate activation)
         {
-            //Only consider PrimaryScreen for calculating average color
-            var thumbRequiredAvgColor = (userSettings.Settings.SystemTaskbarTheme == TaskbarTheme.wallpaper || userSettings.Settings.SystemTaskbarTheme == TaskbarTheme.wallpaperFluent)
-                && (!displayManager.IsMultiScreen() || userSettings.Settings.WallpaperArrangement == WallpaperArrangement.span || wallpaper.Screen.IsPrimary);
-            if (userSettings.Settings.DesktopAutoWallpaper || thumbRequiredAvgColor)
+            var thumbRequiredAvgColor = ShouldApplyWallpaperAccent(wallpaper);
+            if (!userSettings.Settings.DesktopAutoWallpaper && !thumbRequiredAvgColor)
+                return;
+
+            // Screenshot IPC and image processing do not own the desktop mutation
+            // gate. A close/reset must be able to retire the wallpaper while they run.
+            var resolvedScreenshotDir = PackageUtil.ValidateAndResolvePath(Constants.CommonPaths.ScreenshotDir);
+            var imgPath = Path.Combine(resolvedScreenshotDir, Path.GetRandomFileName() + ".jpg");
+            await wallpaper.ScreenCapture(imgPath);
+            if (!CanApplyWallpaperActivation(wallpaper, activation))
+                return;
+
+            System.Drawing.Color? color = null;
+            if (thumbRequiredAvgColor)
             {
                 try
                 {
-                    // Desktop-bridge redirection not working IDesktopWallpaper COM/SystemParametersInfo.
-                    var resolvedScreenshotDir = PackageUtil.ValidateAndResolvePath(Constants.CommonPaths.ScreenshotDir);
-                    var imgPath = Path.Combine(resolvedScreenshotDir, Path.GetRandomFileName() + ".jpg");
-                    await wallpaper.ScreenCapture(imgPath);
-                    if (!CanApplyWallpaperActivation(wallpaper, activation))
-                        return;
+                    color = await Task.Run(() => ttbService.GetAverageColor(imgPath));
+                }
+                catch (Exception error)
+                {
+                    Logger.Error(error, "Failed to calculate taskbar accent.");
+                }
+            }
 
-                    //set accent color of taskbar..
-                    if (thumbRequiredAvgColor)
+            // The original Loaded/Commit caller never awaits this callback under
+            // the mutation gate. Recheck relevance after waiting for that gate.
+            await activation.ApplyIfCurrentAsync(semaphoreSlimWallpaperLoadingLock,
+                () => CanApplyWallpaperActivation(wallpaper, activation),
+                () =>
+                {
+                    if (color.HasValue && ShouldApplyWallpaperAccent(wallpaper))
                     {
                         try
                         {
-                            var color = await Task.Run(() => ttbService.GetAverageColor(imgPath));
-                            if (!CanApplyWallpaperActivation(wallpaper, activation))
-                                return;
-                            ttbService.SetAccentColor(color);
+                            ttbService.SetAccentColor(color.Value);
                         }
-                        catch (Exception ie1)
+                        catch (Exception error)
                         {
-                            Logger.Error($"Failed to set taskbar accent: {ie1.Message}");
+                            Logger.Error(error, "Failed to set taskbar accent.");
                         }
                     }
 
-                    //set desktop picture wallpaper..
-                    if (userSettings.Settings.DesktopAutoWallpaper && CanApplyWallpaperActivation(wallpaper, activation))
+                    // Recheck after the accent update; natural exit or disposal
+                    // can still retire the activation outside the mutation gate.
+                    if (!userSettings.Settings.DesktopAutoWallpaper ||
+                        !CanApplyWallpaperActivation(wallpaper, activation))
+                        return;
+
+                    var desktop = (IDesktopWallpaper)new DesktopWallpaperClass();
+                    var scaler = userSettings.Settings.WallpaperScaling switch
                     {
-                        if (true)//displayManager.IsMultiScreen())
-                        {
-                            //Has transition animation..
-                            var desktop = (IDesktopWallpaper)new DesktopWallpaperClass();
-                            DesktopWallpaperPosition scaler = DesktopWallpaperPosition.Fill;
-                            switch (userSettings.Settings.WallpaperScaling)
-                            {
-                                case WallpaperScaler.none:
-                                    scaler = DesktopWallpaperPosition.Center;
-                                    break;
-                                case WallpaperScaler.fill:
-                                    scaler = DesktopWallpaperPosition.Stretch;
-                                    break;
-                                case WallpaperScaler.uniform:
-                                    scaler = DesktopWallpaperPosition.Fit;
-                                    break;
-                                case WallpaperScaler.uniformFill:
-                                    //not exaclty the same, lively's uniform fill pivot is topleft whereas for windows its center.
-                                    scaler = DesktopWallpaperPosition.Fill;
-                                    break;
-                            }
-                            desktop.SetPosition(userSettings.Settings.WallpaperArrangement == WallpaperArrangement.span ? DesktopWallpaperPosition.Span : scaler);
-                            desktop.SetWallpaper(userSettings.Settings.WallpaperArrangement == WallpaperArrangement.span ? null : wallpaper.Screen.DeviceId, imgPath);
-                        }
-                        else
-                        {
-                            //No transition animation..
-                            _ = NativeMethods.SystemParametersInfo(NativeMethods.SPI_SETDESKWALLPAPER,
-                                0,
-                                imgPath,
-                                NativeMethods.SPIF_UPDATEINIFILE | NativeMethods.SPIF_SENDWININICHANGE);
-                        }
-                    }
-                }
-                catch (Exception ie2)
-                {
-                    Logger.Error($"Failed to set lockscreen/desktop wallpaper: {ie2.Message}");
-                }
-            }
+                        WallpaperScaler.none => DesktopWallpaperPosition.Center,
+                        WallpaperScaler.fill => DesktopWallpaperPosition.Stretch,
+                        WallpaperScaler.uniform => DesktopWallpaperPosition.Fit,
+                        _ => DesktopWallpaperPosition.Fill,
+                    };
+                    var span = userSettings.Settings.WallpaperArrangement == WallpaperArrangement.span;
+                    desktop.SetPosition(span ? DesktopWallpaperPosition.Span : scaler);
+                    if (CanApplyWallpaperActivation(wallpaper, activation))
+                        desktop.SetWallpaper(span ? null : wallpaper.Screen.DeviceId, imgPath);
+                });
         }
 
         /// <summary>

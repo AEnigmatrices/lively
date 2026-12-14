@@ -349,3 +349,5 @@ B8.3d.3 initial candidate 3470ad0 failed test compilation (CS1061, named tuple i
 B8.3d.3 superseding evidence: awaited display cleanup and restore intent handling verified at 3c07424, run 49219239006 (348 contracts). B8.3e.1 candidate replaces live collection exposure with stable snapshots; individual object lifetime and native mutation/shutdown ordering remain open.
 
 B8.3e.1 verified membership snapshot evidence at 1684c9e, run 49220122443 (353 contracts). B8.3e.2 candidate serializes WorkerW/Explorer/session recovery, without native acceptance or hook rebinding claim. F112/F129 remaining lifecycle and B10/B11 native gates open.
+
+B8.3e.2 shell recovery verified at 427f674, run 49222667141 (357 contracts). B8.3e.3 candidate serializes final activation side effects against ordinary desktop mutations; process-exit refresh, shutdown coordination and native acceptance remain open.

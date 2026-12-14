@@ -87,4 +87,97 @@ public sealed class WallpaperActivationGateTests
         CollectionAssert.AreEqual(new[] { first, second }, result.ToArray());
         CollectionAssert.AreEqual(new[] { existing, first, second }, active.ToArray());
     }
+
+    [TestMethod]
+    public async Task FinalActivationWaitsForMutationAndSkipsRetiredInstance()
+    {
+        using var gate = new SemaphoreSlim(1, 1);
+        var activation = new WallpaperActivationGate();
+        activation.MarkLoaded();
+        Assert.IsTrue(activation.Commit());
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var removal = DesktopMutationSequence.RunAsync(gate, async () =>
+        {
+            await release.Task;
+            activation.Retire();
+        });
+        int applied = 0;
+        var callback = activation.ApplyIfCurrentAsync(gate, () => true, () => applied++);
+        try
+        {
+            Assert.IsFalse(callback.IsCompleted);
+            Assert.AreEqual(0, applied);
+        }
+        finally
+        {
+            release.TrySetResult();
+            await Task.WhenAll(removal, callback).WaitAsync(Guard);
+        }
+        Assert.AreEqual(0, applied);
+        Assert.AreEqual(1, gate.CurrentCount);
+    }
+
+    [TestMethod]
+    public async Task FinalActivationRechecksExternalRelevanceAfterWait()
+    {
+        using var gate = new SemaphoreSlim(1, 1);
+        var activation = new WallpaperActivationGate();
+        activation.Commit();
+        Assert.IsTrue(activation.MarkLoaded());
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        bool relevant = true;
+        var mutation = DesktopMutationSequence.RunAsync(gate, async () =>
+        {
+            await release.Task;
+            relevant = false;
+        });
+        var callback = activation.ApplyIfCurrentAsync(gate, () => relevant,
+            () => throw new InvalidOperationException("Obsolete activation."));
+        try
+        {
+            Assert.IsFalse(callback.IsCompleted);
+        }
+        finally
+        {
+            release.TrySetResult();
+            await Task.WhenAll(mutation, callback).WaitAsync(Guard);
+        }
+        Assert.AreEqual(1, gate.CurrentCount);
+    }
+
+    [TestMethod]
+    public async Task UnclaimedActivationCannotApply()
+    {
+        using var gate = new SemaphoreSlim(1, 1);
+        var activation = new WallpaperActivationGate();
+        Assert.IsFalse(activation.Commit());
+        await activation.ApplyIfCurrentAsync(gate, () => true,
+            () => throw new InvalidOperationException("Wallpaper not loaded.")).WaitAsync(Guard);
+        Assert.AreEqual(1, gate.CurrentCount);
+    }
+
+    [TestMethod]
+    public async Task FinalActivationFailureReleasesMutationGate()
+    {
+        using var gate = new SemaphoreSlim(1, 1);
+        var activation = new WallpaperActivationGate();
+        activation.MarkLoaded();
+        Assert.IsTrue(activation.Commit());
+        var failure = new InvalidOperationException("Synthetic desktop update failure.");
+        var observed = await Assert.ThrowsExactlyAsync<InvalidOperationException>(() =>
+            activation.ApplyIfCurrentAsync(gate, () => true, () =>
+            {
+                Assert.AreEqual(0, gate.CurrentCount);
+                throw failure;
+            }).WaitAsync(Guard));
+        Assert.AreSame(failure, observed);
+        bool next = false;
+        await DesktopMutationSequence.RunAsync(gate, () =>
+        {
+            next = true;
+            return Task.CompletedTask;
+        }).WaitAsync(Guard);
+        Assert.IsTrue(next);
+        Assert.AreEqual(1, gate.CurrentCount);
+    }
 }
