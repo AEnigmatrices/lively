@@ -296,10 +296,10 @@ namespace Lively.Core
         }
 
         // Caller owns the wallpaper-loading semaphore. Do not reenter the public wrapper.
-        private async Task SetWallpaperCoreAsync(LibraryModel wallpaper, DisplayMonitor display)
+        private async Task<bool> SetWallpaperCoreAsync(LibraryModel wallpaper, DisplayMonitor display, bool fireEvent = true)
         {
-            if (disposedValue)
-                return;
+            if (disposedValue || display == null)
+                return false;
             Logger.Info($"Setting wallpaper: {wallpaper.Title} | {wallpaper.FilePath}");
 
             // Verify file exists if outside wallpaper install folder
@@ -308,8 +308,9 @@ namespace Lively.Core
             {
                 Logger.Info($"Skipping wallpaper, file {wallpaper.LivelyInfo.FileName} not found.");
                 WallpaperError?.Invoke(this, new WallpaperNotFoundException($"{Properties.Resources.TextFileNotFound}\n{wallpaper.LivelyInfo.FileName}"));
-                WallpaperChanged?.Invoke(this, EventArgs.Empty);
-                return;
+                if (fireEvent && !disposedValue)
+                    WallpaperChanged?.Invoke(this, EventArgs.Empty);
+                return false;
             }
 
             try
@@ -338,7 +339,7 @@ namespace Lively.Core
                 }
 
                 if (disposedValue)
-                    return;
+                    return false;
 
                 var committed = await WallpaperAttachmentTransaction.RunAsync(targets,
                     item =>
@@ -392,6 +393,13 @@ namespace Lively.Core
                     if (activationGates.TryGetValue(candidate, out var activation) && activation.Commit())
                         _ = ApplyWallpaperActivationAsync(candidate, activation);
                 }
+
+                // A successful explicit selection supersedes any older restore
+                // intent for this display, including failed reconnect attempts.
+                if (committed.Count > 0 && arrangement == WallpaperArrangement.per)
+                    wallpapersDisconnected.RemoveAll(x => x.Display != null && x.Display.Equals(display));
+
+                return committed.Count > 0;
             }
             catch (WallpaperPluginFactory.MsixNotAllowedException ex1)
             {
@@ -414,8 +422,10 @@ namespace Lively.Core
             finally
             {
                 // Publish the collection only after commit or rollback.
-                WallpaperChanged?.Invoke(this, EventArgs.Empty);
+                if (fireEvent && !disposedValue)
+                    WallpaperChanged?.Invoke(this, EventArgs.Empty);
             }
+            return false;
         }
 
         private void DisposeStagedWallpaper(IWallpaper wallpaper)
@@ -750,97 +760,87 @@ namespace Lively.Core
 
         private async void DisplaySettingsChanged_Hwnd(object sender, EventArgs e)
         {
-            // SetWallpaperAsync() is called here but not awaited so should be fine.
-            // Only possible case of deadlock is if both methods gets executed simulataneously which is unlikely.
-            // If required add a timeout to WaitAsync() for all the semaphore calls.
-            await semaphoreSlimWallpaperLoadingLock.WaitAsync();
             try
             {
-                if (disposedValue)
-                    return;
-                using (playback.DeferPlayback())
+                await DesktopMutationSequence.RunAsync(semaphoreSlimWallpaperLoadingLock, async () =>
                 {
-                    Logger.Info("Display settings changed, screen(s):");
-                    displayManager.DisplayMonitors.ToList().ForEach(x => Logger.Info(x.DeviceName + " " + x.Bounds));
-                    RefreshWallpaper();
-                    RestoreDisconnectedWallpapers();
-                    EnsureWorkerWZOrder();
-                }
+                    if (disposedValue)
+                        return;
+                    using (playback.DeferPlayback())
+                    {
+                        try
+                        {
+                            Logger.Info("Display settings changed, screen(s):");
+                            displayManager.DisplayMonitors.ToList().ForEach(x => Logger.Info(x.DeviceName + " " + x.Bounds));
+                            await RefreshWallpaperCoreAsync();
+                            if (disposedValue)
+                                return;
+                            await RestoreDisconnectedWallpapersCoreAsync();
+                            if (!disposedValue)
+                                EnsureWorkerWZOrder();
+                        }
+                        finally
+                        {
+                            // Save once after the actual cleanup and restore attempts.
+                            if (!disposedValue)
+                                WallpaperChanged?.Invoke(this, EventArgs.Empty);
+                        }
+                    }
+                });
             }
-            finally
+            catch (Exception error)
             {
-                semaphoreSlimWallpaperLoadingLock.Release();
+                Logger.Error(error, "Display change mutation failed.");
             }
         }
 
-        private void RefreshWallpaper()
+        // Caller owns the mutation gate. Preserve immediate disposal policy for
+        // disconnected displays rather than issuing a new graceful close request.
+        private async Task RefreshWallpaperCoreAsync()
         {
-            try
+            var allScreens = displayManager.DisplayMonitors.ToList();
+            var orphanWallpapers = wallpapers.FindAll(wallpaper =>
+                !allScreens.Any(screen => wallpaper.Screen.Equals(screen)));
+
+            userSettings.Settings.SelectedDisplay =
+                allScreens.Find(x => userSettings.Settings.SelectedDisplay?.Equals(x) == true) ??
+                displayManager.PrimaryDisplayMonitor;
+            userSettings.Save<SettingsModel>();
+
+            var arrangement = userSettings.Settings.WallpaperArrangement;
+            if (arrangement == WallpaperArrangement.per || arrangement == WallpaperArrangement.duplicate)
             {
-                //Wallpapers still running on disconnected screens.
-                var allScreens = displayManager.DisplayMonitors.ToList();
-                var orphanWallpapers = wallpapers.FindAll(
-                    wallpaper => allScreens.Find(
-                        screen => wallpaper.Screen.Equals(screen)) == null);
-
-                //Updating user selected screen to primary if disconnected.
-                userSettings.Settings.SelectedDisplay =
-                    allScreens.Find(x => userSettings.Settings.SelectedDisplay.Equals(x)) ??
-                    displayManager.PrimaryDisplayMonitor;
-                userSettings.Save<SettingsModel>();
-
-                switch (userSettings.Settings.WallpaperArrangement)
+                try
                 {
-                    case WallpaperArrangement.per:
-                        //No screens running wallpaper needs to be removed.
-                        if (orphanWallpapers.Count != 0)
+                    await WallpaperRemoval.RemoveActiveAsync(wallpapers, orphanWallpapers,
+                        RetireWallpaperActivation, async item =>
                         {
-                            var newOrphans = orphanWallpapers.FindAll(
-                                oldOrphan => wallpapersDisconnected.Find(
-                                    newOrphan => newOrphan.Display.Equals(oldOrphan.Screen)) == null);
-                            foreach (var item in newOrphans)
-                            {
-                                wallpapersDisconnected.Add(new WallpaperLayoutModel(item.Screen, item.Model.LivelyInfoFolderPath));
-                            }
-                            orphanWallpapers.ForEach(x =>
-                            {
-                                Logger.Info($"Disconnected Screen: {x.Screen.DeviceName} {x.Screen.Bounds}");
-                                RetireWallpaperActivation(x);
-                                x.Dispose();
-                                x.Exited -= Wallpaper_Exited;
-                            });
-                            wallpapers.RemoveAll(x => orphanWallpapers.Contains(x));
-                        }
-                        break;
-                    case WallpaperArrangement.duplicate:
-                        if (orphanWallpapers.Count != 0)
-                        {
-                            orphanWallpapers.ForEach(x =>
-                            {
-                                Logger.Info($"Disconnected Screen: {x.Screen.DeviceName} {x.Screen.Bounds}");
-                                RetireWallpaperActivation(x);
-                                x.Dispose();
-                                x.Exited -= Wallpaper_Exited;
-                            });
-                            wallpapers.RemoveAll(x => orphanWallpapers.Contains(x));
-                        }
-                        break;
-                    case WallpaperArrangement.span:
-                        //Only update wallpaper rect.
-                        break;
+                            Logger.Info($"Disconnected Screen: {item.Screen.DeviceName} {item.Screen.Bounds}");
+                            await WallpaperRemoval.RunAsync(item is IProcessBackedWallpaper, item.Dispose);
+                            item.Exited -= Wallpaper_Exited;
+                        });
                 }
-                //Desktop size change when screen is added/removed/property changed.
+                catch (Exception error)
+                {
+                    Logger.Error(error, "Disconnected wallpaper removal failed.");
+                }
+                finally
+                {
+                    if (arrangement == WallpaperArrangement.per)
+                    {
+                        // Successful removals become restore intents. A failed
+                        // removal remains active/owned and must not be saved twice.
+                        foreach (var item in orphanWallpapers)
+                        {
+                            if (!wallpapers.Contains(item))
+                                RememberDisconnectedWallpaper(new WallpaperLayoutModel(item.Screen, item.Model.LivelyInfoFolderPath));
+                        }
+                    }
+                }
+            }
+
+            if (!disposedValue)
                 UpdateWallpaperRect();
-            }
-            catch (Exception ex)
-            {
-                Logger.Error(ex.ToString());
-            }
-            finally
-            {
-                //Notifying display/wallpaper change.
-                WallpaperChanged?.Invoke(this, EventArgs.Empty);
-            }
         }
 
         private void UpdateWallpaperRect()
@@ -895,102 +895,116 @@ namespace Lively.Core
             RefreshDesktop();
         }
 
-        private void RestoreDisconnectedWallpapers()
+        private async Task RestoreDisconnectedWallpapersCoreAsync()
         {
-            try
+            switch (userSettings.Settings.WallpaperArrangement)
             {
-                switch (userSettings.Settings.WallpaperArrangement)
-                {
-                    case WallpaperArrangement.per:
-                        //Finding screens for previously removed wallpaper if screen reconnected..
-                        var wallpapersToRestore = wallpapersDisconnected.FindAll(wallpaper => displayManager.DisplayMonitors.FirstOrDefault(
-                            screen => wallpaper.Display.Equals(screen)) != null);
-                        RestoreWallpaper(wallpapersToRestore);
-                        break;
-                    case WallpaperArrangement.span:
-                        //UpdateWallpaperRect() should handle it normally.
-                        //todo: if all screens disconnect?
-                        break;
-                    case WallpaperArrangement.duplicate:
-                        if ((displayManager.DisplayMonitors.Count > Wallpapers.Count) && Wallpapers.Count != 0)
+                case WallpaperArrangement.per:
+                    await RestorePendingWallpapersCoreAsync();
+                    break;
+                case WallpaperArrangement.span:
+                    // UpdateWallpaperRect handles this arrangement.
+                    break;
+                case WallpaperArrangement.duplicate:
+                    if (wallpapers.Count != 0)
+                    {
+                        var newScreen = displayManager.DisplayMonitors.FirstOrDefault(screen =>
+                            !wallpapers.Any(wp => wp.Screen.Equals(screen)));
+                        if (newScreen != null)
                         {
-                            var newScreen = displayManager.DisplayMonitors.FirstOrDefault(screen => Wallpapers.FirstOrDefault(
-                                wp => wp.Screen.Equals(screen)) == null);
-                            if (newScreen != null)
-                            {
-                                //Only one call is required for multiple screens.
-                                _ = SetWallpaperAsync(Wallpapers[0].Model, newScreen);
-                            }
+                            // One lock-held load rebuilds the duplicate arrangement.
+                            await SetWallpaperCoreAsync(wallpapers[0].Model, newScreen, fireEvent: false);
                         }
-                        //todo: if all screens disconnect?
-                        break;
-                }
-            }
-            catch (Exception e)
-            {
-                Logger.Error("Failed to restore disconnected wallpaper(s): " + e.ToString());
+                    }
+                    break;
             }
         }
 
-        private void RestoreWallpaper(List<WallpaperLayoutModel> wallpaperLayout)
+        private void RememberDisconnectedWallpaper(WallpaperLayoutModel layout)
         {
-            foreach (var layout in wallpaperLayout)
+            DesktopMutationSequence.RememberPending(wallpapersDisconnected, layout,
+                (existing, incoming) => existing.Display != null && incoming.Display != null &&
+                    existing.Display.Equals(incoming.Display));
+        }
+
+        private Task RestorePendingWallpapersCoreAsync()
+        {
+            return DesktopMutationSequence.RestorePendingAsync(wallpapersDisconnected, async layout =>
             {
-                LibraryModel libraryItem = null;
+                if (disposedValue)
+                    return false;
+                var screen = displayManager.DisplayMonitors.FirstOrDefault(x =>
+                    layout.Display != null && x.Equals(layout.Display));
+                if (screen == null)
+                    return false;
+
                 try
                 {
-                    libraryItem = wallpaperLibraryFactory.CreateFromDirectory(WallpaperMetadataPolicy.RequireManagedEntry(layout.LivelyInfoPath));
-                }
-                catch (Exception e)
-                {
-                    Logger.Info($"Skipping restoration of {layout.LivelyInfoPath} | {e.Message}");
-                    wallpapersDisconnected.Remove(layout);
-                }
-
-                var screen = displayManager.DisplayMonitors.FirstOrDefault(x => x.Equals(layout.Display));
-                if (screen == null)
-                {
-                    Logger.Info($"Screen missing, skipping restoration of {layout.LivelyInfoPath} | {layout.Display.DeviceName}");
-                    if (!wallpapersDisconnected.Contains(layout))
-                    {
-                        Logger.Info($"Wallpaper queued to disconnected screenlist {layout.LivelyInfoPath} | {layout.Display.DeviceName}");
-                        wallpapersDisconnected.Add(new WallpaperLayoutModel((DisplayMonitor)layout.Display, layout.LivelyInfoPath));
-                    }
-                }
-                else
-                {
+                    var libraryItem = wallpaperLibraryFactory.CreateFromDirectory(
+                        WallpaperMetadataPolicy.RequireManagedEntry(layout.LivelyInfoPath));
                     Logger.Info($"Restoring wallpaper {libraryItem.Title} | {libraryItem.LivelyInfoFolderPath}");
-                    _ = SetWallpaperAsync(libraryItem, screen);
-                    wallpapersDisconnected.Remove(layout);
+                    return await SetWallpaperCoreAsync(libraryItem, screen, fireEvent: false);
                 }
-            }
+                catch (Exception error)
+                {
+                    // Keep the restore intent for retry, including metadata failures.
+                    Logger.Error(error, $"Failed to restore wallpaper {layout.LivelyInfoPath}.");
+                    return false;
+                }
+            });
         }
 
         /// <summary>
-        /// Restore wallpaper from save.
+        /// Restore wallpaper from save. Startup remains an observed asynchronous
+        /// boundary; no synchronous dispatcher wait or queued recursive load.
         /// </summary>
-        public void RestoreWallpaper()
+        public void RestoreWallpaper() => _ = RestoreSavedWallpaperAsync();
+
+        private async Task RestoreSavedWallpaperAsync()
         {
             try
             {
-                var wallpaperLayout = userSettings.WallpaperLayout;
-                if (userSettings.Settings.WallpaperArrangement == WallpaperArrangement.span ||
-                    userSettings.Settings.WallpaperArrangement == WallpaperArrangement.duplicate)
+                await DesktopMutationSequence.RunAsync(semaphoreSlimWallpaperLoadingLock, async () =>
                 {
-                    if (wallpaperLayout.Count != 0)
+                    if (disposedValue)
+                        return;
+
+                    // Layout publication clears the settings list. Never enumerate
+                    // that live list across an awaited load or notification.
+                    var saved = userSettings.WallpaperLayout.ToArray();
+                    var arrangement = userSettings.Settings.WallpaperArrangement;
+                    if (arrangement == WallpaperArrangement.span || arrangement == WallpaperArrangement.duplicate)
                     {
-                        var libraryItem = wallpaperLibraryFactory.CreateFromDirectory(WallpaperMetadataPolicy.RequireManagedEntry(wallpaperLayout[0].LivelyInfoPath));
-                        SetWallpaperAsync(libraryItem, displayManager.PrimaryDisplayMonitor);
+                        if (saved.Length != 0 && displayManager.PrimaryDisplayMonitor != null)
+                        {
+                            var libraryItem = wallpaperLibraryFactory.CreateFromDirectory(
+                                WallpaperMetadataPolicy.RequireManagedEntry(saved[0].LivelyInfoPath));
+                            if (await SetWallpaperCoreAsync(libraryItem, displayManager.PrimaryDisplayMonitor, fireEvent: false)
+                                && !disposedValue)
+                                WallpaperChanged?.Invoke(this, EventArgs.Empty);
+                        }
                     }
-                }
-                else if (userSettings.Settings.WallpaperArrangement == WallpaperArrangement.per)
-                {
-                    RestoreWallpaper(wallpaperLayout);
-                }
+                    else if (arrangement == WallpaperArrangement.per)
+                    {
+                        foreach (var layout in saved)
+                        {
+                            if (layout?.Display == null)
+                            {
+                                Logger.Warn("Skipping saved wallpaper without a display identity.");
+                                continue;
+                            }
+                            RememberDisconnectedWallpaper(layout);
+                        }
+
+                        await RestorePendingWallpapersCoreAsync();
+                        if (!disposedValue)
+                            WallpaperChanged?.Invoke(this, EventArgs.Empty);
+                    }
+                });
             }
-            catch (Exception e)
+            catch (Exception error)
             {
-                Logger.Error($"Failed to restore wallpaper: {e}");
+                Logger.Error(error, "Failed to restore saved wallpapers.");
             }
         }
 

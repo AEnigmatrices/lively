@@ -341,3 +341,5 @@ B8.3b superseding evidence for F113/F114: staged attachment and rollback compile
 B8.3c superseding evidence for F113/F114: commit-gated activation compiled and seven linked tests passed at 2d5b572, run 49215132849 (333 contracts). B8.3d.1 candidate begins awaited process-backed rollback; F112 and active removal, IPC and native acceptance remain open.
 
 B8.3d.1 superseding evidence: awaited staged rollback and worker bridge verified at 71e9550, run 49216278597 (338 contracts). B8.3d.2 candidate addresses F112/F116 by migrating active removal and awaited callers; display-change, shutdown boundaries and native acceptance remain open.
+
+B8.3d.2 superseding evidence for F112/F116: awaited active removal compiled and five linked contracts passed at e54829c, run 49217382096 (343 contracts). B8.3d.3 candidate extends gate coverage to display cleanup and reconnect/startup restoration, preserves failed restore intents. Direct collection readers, shutdown, settings/callback ordering and native acceptance remain open.
