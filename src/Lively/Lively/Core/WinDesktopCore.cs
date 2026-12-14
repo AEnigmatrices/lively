@@ -31,7 +31,6 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using WinEventHook;
-using Timer = System.Timers.Timer;
 
 namespace Lively.Core
 {
@@ -69,9 +68,7 @@ namespace Lively.Core
         public event EventHandler WallpaperReset;
 
         // Screensaver
-        private readonly Timer screensaverIdleTimer = new();
-        private readonly uint screensaverIdleCheckTime = 30000;
-        private uint screensaverIdleWaitTime = 300000;
+        private readonly PeriodicWorkLoop<uint> screensaverIdleLoop;
 
         private readonly IUserSettingsService userSettings;
         private readonly IWallpaperPluginFactory wallpaperFactory;
@@ -107,6 +104,8 @@ namespace Lively.Core
             this.screensaver = screensaver;
             this.wallpaperFactory = wallpaperFactory;
             this.wallpaperLibraryFactory = wallpaperLibraryFactory;
+            screensaverIdleLoop = new PeriodicWorkLoop<uint>(TimeSpan.FromSeconds(30),
+                CheckScreensaverIdleAsync, error => Logger.Error(error, "Screensaver idle check failed."));
 
             if (App.IsExclusiveScreensaverMode)
                 return;
@@ -126,7 +125,6 @@ namespace Lively.Core
             this.rawInput.MouseDownRaw += RawInput_MouseDownRaw;
             this.rawInput.MouseUpRaw += RawInput_MouseUpRaw;
             this.rawInput.KeyboardClickRaw += RawInput_KeyboardClickRaw;
-            this.screensaverIdleTimer.Elapsed += ScreensaverIdleTimer_Elapsed;
 
             // Initialize desktop and update handles.
             SetupDesktopLayer();
@@ -152,7 +150,6 @@ namespace Lively.Core
             }
 
             // Screensaver
-            screensaverIdleTimer.Interval = screensaverIdleCheckTime;
             if (userSettings.Settings.ScreensaverIdleDelay != ScreensaverIdleTime.none)
                 StartScreensaverIdleTimer(userSettings.Settings.ScreensaverIdleDelay.ToMilliseconds());
         }
@@ -1499,63 +1496,42 @@ namespace Lively.Core
 
         public void StartScreensaverIdleTimer(uint idleTime)
         {
-            if (disposedValue)
+            if (disposedValue || App.IsExclusiveScreensaverMode)
                 return;
 
             if (idleTime == 0)
-            {
                 StopScreensaverIdleTimer();
-            }
-            else
-            {
+            else if (screensaverIdleLoop.Start(idleTime))
                 Logger.Info("Starting screensaver idle wait {0}ms..", idleTime);
-                screensaverIdleWaitTime = idleTime;
-                screensaverIdleTimer.Start();
-            }
         }
 
         public void StopScreensaverIdleTimer()
         {
-            if (disposedValue)
-                return;
-
-            if (screensaverIdleTimer.Enabled)
-            {
+            if (screensaverIdleLoop.Stop())
                 Logger.Info("Stopping screensaver idle wait..");
-                screensaverIdleTimer.Stop();
-            }
         }
 
-        private async void ScreensaverIdleTimer_Elapsed(object sender, System.Timers.ElapsedEventArgs e)
+        private async Task CheckScreensaverIdleAsync(uint idleTime, Func<bool> isCurrent)
         {
-            if (disposedValue)
+            if (disposedValue || !isCurrent())
                 return;
 
-            try
+            // Only start if input idle, non exclusive window and smtc media playback.
+            if (SystemIdleUtil.GetLastInputTime() >= idleTime
+                && !SystemIdleUtil.IsExclusiveFullScreenAppRunning()
+                && !await SystemIdleUtil.IsSmtcPlayingAsync().ConfigureAwait(false)
+                && !disposedValue && isCurrent())
             {
-                // Only start if input idle, non exclusive window and smtc media playback.
-                if (SystemIdleUtil.GetLastInputTime() >= screensaverIdleWaitTime
-                    && !SystemIdleUtil.IsExclusiveFullScreenAppRunning()
-                    && !await SystemIdleUtil.IsSmtcPlayingAsync() && !disposedValue)
+                // Use one membership snapshot for this entire audio-session decision.
+                var currentWallpapers = Wallpapers;
+                if (!userSettings.Settings.ScreensaverAudioIdleCheck ||
+                    SystemIdleUtil.GetActiveAudioSessionPids().All(p => currentWallpapers.Any(w => w.Pid != null && w.Pid == p)))
                 {
-                    // Use one membership snapshot for this entire audio-session decision.
-                    var currentWallpapers = Wallpapers;
-                    // Check active audio session for application not supporting smtc (games and older media players.)
-                    if (!userSettings.Settings.ScreensaverAudioIdleCheck ||
-                        SystemIdleUtil.GetActiveAudioSessionPids().All(p => currentWallpapers.Any(w => w.Pid != null && w.Pid == p)))
-                    {
-                        // All audio is from wallpapers.
-                        if (!disposedValue)
-                            await screensaver.StartAsync(userSettings.Settings.ScreensaverFadeIn);
-                    }
-                    else
-                    {
-                        // Audio session active, skipping screensaver.
-                    }
+                    // A stop/reconfiguration invalidates the old sample. A start
+                    // already admitted by the screensaver retains its own lifetime.
+                    if (!disposedValue && isCurrent())
+                        await screensaver.StartAsync(userSettings.Settings.ScreensaverFadeIn).ConfigureAwait(false);
                 }
-            }
-            catch (Exception ex) {
-                Logger.Error(ex);
             }
         }
 
@@ -1582,6 +1558,10 @@ namespace Lively.Core
                 async () =>
                 {
                     var errors = new List<Exception>();
+                    // The source was sealed before taking the mutation gate.
+                    // Join the actual idle check before dependency disposal.
+                    try { await screensaverIdleLoop.SealAsync(); }
+                    catch (Exception error) { errors.Add(error); }
                     try { await CloseWallpapersCoreAsync(_ => true, false); }
                     catch (Exception error) { errors.Add(error); }
                     try { await WallpaperAttachmentTransaction.RetryCleanupAsync(pendingWallpaperCleanup, DisposeStagedWallpaperAsync); }
@@ -1603,7 +1583,7 @@ namespace Lively.Core
             rawInput.MouseDownRaw -= RawInput_MouseDownRaw;
             rawInput.MouseUpRaw -= RawInput_MouseUpRaw;
             rawInput.KeyboardClickRaw -= RawInput_KeyboardClickRaw;
-            screensaverIdleTimer.Elapsed -= ScreensaverIdleTimer_Elapsed;
+            _ = screensaverIdleLoop.SealAsync();
 
             // Even a busy mutation must no longer apply its activation
             // effects. Concurrent new registrations also see IsStopping
@@ -1616,7 +1596,6 @@ namespace Lively.Core
                 workerWHook.EventReceived -= WorkerWHook_EventReceived;
                 workerWHook.Dispose();
             }
-            screensaverIdleTimer.Dispose();
         }
 
         protected virtual void Dispose(bool disposing)
