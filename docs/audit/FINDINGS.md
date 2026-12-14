@@ -373,3 +373,5 @@ B8.4e.1 display reconnection verified at 0dcf2a3, run 49233147182 (398 contracts
 B8.4e.2 display cancellation and non-joining stop verified at c7ccde5, run 49234051725 (404 contracts). B8.4e.3 candidate migrates wallpaper change/error streams to independent reconnect attempts and shared non-joining lifetime, with cancellation of finite refresh waits. Server delivery, interactive ownership and actual transport remain open.
 
 B8.4e.3 wallpaper reconnect and cancellation verified at 4995b0f, run 49235348289 (410 contracts). B8.4f.1 candidate removes per-write handler registration gaps for server display/wallpaper invalidations with a bounded coalescing queue and post-registration initial signal. Error delivery, global server admission/drain and actual transport remain open.
+
+B8.4f.1 server change stream ownership verified at ee8f5dd, run 49236348408 (415 contracts). B8.4f.2 candidate replaces per-write error handler gaps with bounded FIFO and explicit overflow failure; no guaranteed replay or actual transport acceptance. Global admission/drain and interactive ownership remain open.

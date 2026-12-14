@@ -340,34 +340,28 @@ namespace Lively.RPC
         {
             try
             {
-                while (!context.CancellationToken.IsCancellationRequested)
-                {
-                    var resp = new WallpaperErrorResponse();
-                    var tcs = new TaskCompletionSource<bool>();
-                    desktopCore.WallpaperError += WallpaperError;
-                    void WallpaperError(object s, Exception e)
+                await ServerErrorStream.RunAsync(
+                    handler => desktopCore.WallpaperError += handler,
+                    handler => desktopCore.WallpaperError -= handler,
+                    error => responseStream.WriteAsync(new WallpaperErrorResponse
                     {
-                        desktopCore.WallpaperError -= WallpaperError;
-
-                        resp.ErrorMsg = e.Message ?? string.Empty;
-                        resp.Error = GetError(e);
-                        tcs.TrySetResult(true);
-                    }
-                    using var item = context.CancellationToken.Register(() => { tcs.TrySetResult(false); });
-                    await tcs.Task;
-
-                    if (context.CancellationToken.IsCancellationRequested)
-                    {
-                        desktopCore.WallpaperError -= WallpaperError;
-                        break;
-                    }
-
-                    await responseStream.WriteAsync(resp);
-                }
+                        ErrorMsg = error.Message ?? string.Empty,
+                        Error = GetError(error)
+                    }), 64, context.CancellationToken).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (context.CancellationToken.IsCancellationRequested)
+            {
+                // Normal subscription cancellation.
+            }
+            catch (ServerErrorStreamOverflowException)
+            {
+                Logger.Warn("Wallpaper error subscription exceeded pending notification capacity.");
+                throw new RpcException(new Status(StatusCode.ResourceExhausted, "Wallpaper error subscription overflow."));
             }
             catch (Exception e)
             {
                 Logger.Error(e);
+                throw new RpcException(new Status(StatusCode.Internal, "Wallpaper error subscription failed."));
             }
         }
 
