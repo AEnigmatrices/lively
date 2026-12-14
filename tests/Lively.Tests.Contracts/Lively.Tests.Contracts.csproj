@@ -8,6 +8,7 @@
     <EnableMicrosoftTestingExtensionsTrxReport>true</EnableMicrosoftTestingExtensionsTrxReport>
   </PropertyGroup>
   <ItemGroup>
+    <PackageReference Include="GrpcDotNetNamedPipes" Version="[3.1.0]" />
     <PackageReference Include="Magick.NET-Q8-AnyCPU" Version="[15.1.2]" />
     <ProjectReference Include="../../src/Lively/Lively.Models/Lively.Models.csproj" />
     <ProjectReference Include="../../src/Lively/Lively.Common/Lively.Common.csproj" />
