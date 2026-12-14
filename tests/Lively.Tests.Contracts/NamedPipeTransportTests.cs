@@ -144,13 +144,27 @@ public sealed class NamedPipeTransportTests
         using var fixture = new PipeFixture();
         var entered = Signal();
         var cancelled = Signal();
+        var exited = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         var release = Signal();
         fixture.Desktop.Stats = async context =>
         {
             entered.TrySetResult();
-            using var registration = context.CancellationToken.Register(() => cancelled.TrySetResult());
-            await release.Task.WaitAsync(context.CancellationToken);
-            return new GetCoreStatsResponse();
+            try
+            {
+                await release.Task.WaitAsync(context.CancellationToken);
+                return new GetCoreStatsResponse();
+            }
+            catch (OperationCanceledException) when (context.CancellationToken.IsCancellationRequested)
+            {
+                // Observe the handler's cancelled wait directly. A separate token
+                // callback can be unregistered during cancellation unwinding.
+                cancelled.TrySetResult();
+                throw;
+            }
+            finally
+            {
+                exited.TrySetResult(context.CancellationToken.IsCancellationRequested);
+            }
         };
         var wait = BoundedUnaryCall.RunAsync(
             token => fixture.Client.GetCoreStatsAsync(new Empty(), cancellationToken: token), TimeSpan.FromSeconds(5));
@@ -158,7 +172,17 @@ public sealed class NamedPipeTransportTests
         {
             await entered.Task.WaitAsync(Guard);
             await Assert.ThrowsExactlyAsync<TimeoutException>(() => wait.WaitAsync(Guard));
-            await cancelled.Task.WaitAsync(Guard);
+            try
+            {
+                await cancelled.Task.WaitAsync(Guard);
+            }
+            catch (TimeoutException)
+            {
+                Assert.Fail(exited.Task.IsCompletedSuccessfully
+                    ? $"Server handler exited; cancellation token signalled: {exited.Task.Result}."
+                    : "Server handler is still awaiting request cancellation.");
+            }
+            Assert.IsTrue(await exited.Task.WaitAsync(Guard), "Server request token must be cancelled.");
             await fixture.Lifetime.Stop().WaitAsync(Guard);
         }
         finally

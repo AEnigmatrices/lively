@@ -385,3 +385,5 @@ B8.4g.2 preview cancellation policy verified at 3323209, run 49239494765 (434 co
 B8.4g.3 interactive client lifetime verified at b22d5f0, run 49240598297 (440 contracts). B8.4h.1 candidate gates all generated RPC handlers and drains admitted calls before desktop cleanup, with cooperative shutdown cancellation and existing bounded application fallback. Detached work and actual transport/native acceptance remain open.
 
 B8.4h.1 server-wide RPC admission/drain verified at 117bf12, run 49252444650 (447 contracts). B8.4i.1 candidate adds actual Windows same-user named-pipe roundtrip, cancellation, streaming and status contracts with exact test-only transport package pin. Cross-process restart, ACL/session boundaries and native acceptance remain open.
+
+B8.4i.1 run 49254085089 at 3002a3e failed (451/452); four transport contracts passed, cancellation notification observation timed out. Locked restore/graph checks passed, B4 final gate not reached. B8.4i.1a candidate eliminates potential observation-registration disposal race while requiring actual server token cancellation and drain. Transport cancellation is still unverified.
