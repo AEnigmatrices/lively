@@ -219,4 +219,66 @@ public sealed class ScreensaverWindowOwnershipTests
         }
         finally { release.TrySetResult(); }
     }
+
+    [TestMethod]
+    public async Task SettingsPreviewDrainIsIndependentOfFullScreenRegistry()
+    {
+        var previews = new ScreensaverWindowOwnership<object>();
+        var fullScreen = new ScreensaverWindowOwnership<object>();
+        var preview = new object();
+        var wallpaper = new object();
+        previews.Track(preview);
+        fullScreen.Track(wallpaper);
+        fullScreen.CloseAll(fullScreen.ConfirmClosed);
+        Assert.AreEqual(1, previews.Count);
+        Assert.AreEqual(0, fullScreen.Count);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var shutdown = previews.DrainWithAsync(previews.ConfirmClosed, () => release.Task);
+        try
+        {
+            Assert.AreEqual(0, previews.Count);
+            Assert.IsFalse(shutdown.IsCompleted);
+        }
+        finally
+        {
+            release.TrySetResult();
+            await shutdown.WaitAsync(Guard);
+        }
+    }
+
+    [TestMethod]
+    public async Task PreviewCleanupFailureStillDrainsFullScreenAndRetainsPreview()
+    {
+        var previews = new ScreensaverWindowOwnership<object>();
+        var preview = new object();
+        var failure = new InvalidOperationException("Synthetic preview close fault.");
+        previews.Track(preview);
+        int drains = 0;
+        var error = await Assert.ThrowsExactlyAsync<InvalidOperationException>(() =>
+            previews.DrainWithAsync(item => throw failure, () =>
+            {
+                drains++;
+                return Task.CompletedTask;
+            }).WaitAsync(Guard));
+        Assert.AreSame(failure, error);
+        Assert.AreEqual(1, drains);
+        Assert.AreEqual(1, previews.Count);
+        previews.CloseAll(previews.ConfirmClosed);
+        Assert.AreEqual(0, previews.Count);
+    }
+
+    [TestMethod]
+    public async Task PreviewAndFullScreenDrainFailuresAreBothRetained()
+    {
+        var previews = new ScreensaverWindowOwnership<object>();
+        previews.Track(new object());
+        var previewFailure = new InvalidOperationException("Synthetic preview close fault.");
+        var drainFailure = new InvalidOperationException("Synthetic full-screen drain fault.");
+        var error = await Assert.ThrowsExactlyAsync<AggregateException>(() =>
+            previews.DrainWithAsync(item => throw previewFailure,
+                () => Task.FromException(drainFailure)).WaitAsync(Guard));
+        Assert.AreSame(previewFailure, error.InnerExceptions[0]);
+        Assert.AreSame(drainFailure, error.InnerExceptions[1]);
+        Assert.AreEqual(1, previews.Count);
+    }
 }

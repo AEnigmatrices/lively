@@ -37,6 +37,7 @@ namespace Lively.Services
 
         private static readonly NLog.Logger Logger = NLog.LogManager.GetCurrentClassLogger();
         private readonly ScreensaverWindowOwnership<Window> windows = new();
+        private readonly ScreensaverWindowOwnership<Window> settingsPreviews = new();
         private readonly ScreensaverTransitionCoordinator transitions = new();
         private DateTime? startTime;
 
@@ -187,9 +188,13 @@ namespace Lively.Services
             Application.Current.Dispatcher.VerifyAccess();
             SealForShutdown();
             displayManager.DisplayUpdated -= DisplayManager_DisplayUpdated;
-            // Join any admitted start/stop, including automatic rollback.
-            await StopAsync();
-            StopInputListener();
+            // Settings previews belong to a distinct lifetime. Attempt their
+            // closure even if an admitted full-screen transition cannot drain.
+            await settingsPreviews.DrainWithAsync(window => window.Close(), async () =>
+            {
+                try { await StopAsync(); }
+                finally { StopInputListener(); }
+            });
         }
 
         private async Task StopCoreAsync(bool wasRunning)
@@ -233,15 +238,16 @@ namespace Lively.Services
 
         private void CloseScreensavers() => windows.CloseAll(window => window.Close());
 
-        private void TrackWindow(Window window)
+        private void TrackWindow(Window window, ScreensaverWindowOwnership<Window> ownership = null)
         {
-            windows.Track(window);
+            ownership ??= windows;
+            ownership.Track(window);
             window.Closed += WindowClosed;
 
             void WindowClosed(object sender, EventArgs args)
             {
                 window.Closed -= WindowClosed;
-                windows.ConfirmClosed(window);
+                ownership.ConfirmClosed(window);
             }
         }
 
@@ -468,6 +474,7 @@ namespace Lively.Services
         /// <param name="hwnd"></param>
         public void CreatePreview(IntPtr hwnd)
         {
+            Application.Current.Dispatcher.VerifyAccess();
             //Issue: Multiple display setup with diff dpi - making the window child affects DisplayMonitor offset values.
             if (transitions.IsSealed || transitions.HasActivity || displayManager.IsMultiScreen())
                 return;
@@ -499,20 +506,30 @@ namespace Lively.Services
                 WindowStartupLocation = WindowStartupLocation.Manual,
                 Left = -9999,
             };
-            preview.Show();
-            var previewHandle = new WindowInteropHelper(preview).Handle;
-            //Set child of target.
-            WindowUtil.TrySetParent(previewHandle, hwnd);
-            //Make this a child window so it will close when the parent dialog closes.
-            NativeMethods.SetWindowLongPtr(new HandleRef(null, previewHandle),
-                (int)NativeMethods.GWL.GWL_STYLE,
-                new IntPtr(NativeMethods.GetWindowLong(previewHandle, (int)NativeMethods.GWL.GWL_STYLE) | NativeMethods.WindowStyles.WS_CHILD));
-            //Get size of target.
-            NativeMethods.GetClientRect(hwnd, out NativeMethods.RECT prct);
-            //Update preview size and position.
-            if (!NativeMethods.SetWindowPos(previewHandle, 1, 0, 0, prct.Right - prct.Left, prct.Bottom - prct.Top, 0x0010))
+            try
             {
-                //TODO
+                TrackWindow(preview, settingsPreviews);
+                settingsPreviews.Initialize(preview, () =>
+                {
+                    preview.Show();
+                    var previewHandle = new WindowInteropHelper(preview).Handle;
+                    // Preserve the existing native parenting path. SetParent's
+                    // previous-parent return value needs separate interop review.
+                    WindowUtil.TrySetParent(previewHandle, hwnd);
+                    NativeMethods.SetWindowLongPtr(new HandleRef(null, previewHandle),
+                        (int)NativeMethods.GWL.GWL_STYLE,
+                        new IntPtr(NativeMethods.GetWindowLong(previewHandle, (int)NativeMethods.GWL.GWL_STYLE) | NativeMethods.WindowStyles.WS_CHILD));
+                    if (!NativeMethods.GetClientRect(hwnd, out NativeMethods.RECT prct))
+                        throw new InvalidOperationException("Unable to read screensaver preview parent bounds.");
+                    if (!NativeMethods.SetWindowPos(previewHandle, 1, 0, 0, prct.Right - prct.Left, prct.Bottom - prct.Top, 0x0010))
+                        throw new InvalidOperationException("Unable to position screensaver settings preview.");
+                }, window => window.Close());
+            }
+            catch (Exception error)
+            {
+                // This entry is queued by the command handler. Keep failures
+                // observable without throwing from a detached dispatcher callback.
+                Logger.Error(error, "Screensaver settings preview initialization failed.");
             }
         }
 

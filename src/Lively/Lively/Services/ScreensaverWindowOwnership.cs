@@ -51,6 +51,23 @@ namespace Lively.Services
                 try { Close(window, close); }
                 catch (Exception error) { errors.Add(error); }
             }
+            ThrowFailures(errors);
+        }
+
+        // Both lifetimes get an independent cleanup attempt. A fault in the
+        // settings preview cannot prevent the full-screen drain (or vice versa).
+        internal async Task DrainWithAsync(Action<T> close, Func<Task> drain)
+        {
+            var errors = new List<Exception>();
+            try { CloseAll(close); }
+            catch (Exception error) { errors.Add(error); }
+            try { await drain(); }
+            catch (Exception error) { errors.Add(error); }
+            ThrowFailures(errors);
+        }
+
+        private static void ThrowFailures(List<Exception> errors)
+        {
             if (errors.Count == 1)
                 ExceptionDispatchInfo.Capture(errors[0]).Throw();
             if (errors.Count > 1)
