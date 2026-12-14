@@ -209,7 +209,7 @@ namespace Lively.Services
                         return;
                     try
                     {
-                        _ = MessageBox.Show($"{Properties.Resources.LivelyExceptionGeneral}\\nEXCEPTION:\\n{error.Message}",
+                        _ = MessageBox.Show($"{Properties.Resources.LivelyExceptionGeneral}\nEXCEPTION:\n{error.Message}",
                             Properties.Resources.TextError, MessageBoxButton.OK, MessageBoxImage.Error);
                     }
                     catch (Exception displayError) { Logger.Error(displayError, "UI launch error notification failed."); }
