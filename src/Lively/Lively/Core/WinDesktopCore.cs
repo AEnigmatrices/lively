@@ -39,12 +39,17 @@ namespace Lively.Core
     {
         private static readonly NLog.Logger Logger = NLog.LogManager.GetCurrentClassLogger();
         private readonly SemaphoreSlim semaphoreSlimWallpaperLoadingLock = new(1, 1);
+        // The mutation gate owns this list. Outside readers use the published snapshot.
         private readonly List<IWallpaper> wallpapers = new(2);
+        private readonly WallpaperMembershipSnapshot<IWallpaper> publishedWallpapers = new();
         // Failed rollback is not an active wallpaper; retain ownership for retry.
         private readonly List<IWallpaper> pendingWallpaperCleanup = new();
         private readonly ConcurrentDictionary<IWallpaper, WallpaperActivationGate> activationGates =
             new(ReferenceEqualityComparer.Instance);
-        public ReadOnlyCollection<IWallpaper> Wallpapers => wallpapers.AsReadOnly();
+        public ReadOnlyCollection<IWallpaper> Wallpapers => publishedWallpapers.Current;
+
+        // Only the mutation-gate owner publishes membership changes.
+        private void PublishWallpaperMembership() => publishedWallpapers.Publish(wallpapers);
         private IntPtr workerW, progman, shellDLL_DefView, original_WorkerW;
         public IntPtr DesktopWorkerW => workerW;
         private volatile bool disposedValue;
@@ -268,7 +273,7 @@ namespace Lively.Core
                     NativeMethods.SetWindowPosFlags.SWP_NOSIZE |
                     NativeMethods.SetWindowPosFlags.SWP_NOACTIVATE);
 
-                foreach (var item in wallpapers)
+                foreach (var item in Wallpapers)
                 {
                     NativeMethods.SetWindowPos(item.Handle,
                         (int)shellDLL_DefView,
@@ -385,6 +390,9 @@ namespace Lively.Core
                         }
                     },
                     IsWallpaperAttached, wallpapers, pendingWallpaperCleanup, DisposeStagedWallpaperAsync);
+
+                // Publish the whole committed arrangement before activation callbacks.
+                PublishWallpaperMembership();
 
                 // AddRange has completed for the entire arrangement. Loaded may have
                 // arrived during preparation, or may arrive later on a player callback.
@@ -674,7 +682,7 @@ namespace Lively.Core
                     return;
                 Logger.Info("Restarting wallpaper service..");
                 // Copy existing wallpapers before stopping them.
-                var originalWallpapers = Wallpapers.ToList();
+                var originalWallpapers = wallpapers.ToList();
                 var duplicate = userSettings.Settings.WallpaperArrangement == WallpaperArrangement.duplicate;
                 await CloseAllWallpapersCoreAsync(false);
                 if (disposedValue)
@@ -826,6 +834,7 @@ namespace Lively.Core
                 }
                 finally
                 {
+                    PublishWallpaperMembership();
                     if (arrangement == WallpaperArrangement.per)
                     {
                         // Successful removals become restore intents. A failed
@@ -849,12 +858,12 @@ namespace Lively.Core
             {
                 if (wallpapers.Count != 0)
                 {
-                    //Wallpapers[0].Play();
+                    //wallpapers[0].Play();
                     var screenArea = displayManager.VirtualScreenBounds;
                     Logger.Info($"Updating wallpaper rect(Span): ({screenArea.Width}, {screenArea.Height}).");
                     //For play/pause, setting the new metadata.
-                    Wallpapers[0].Screen = displayManager.PrimaryDisplayMonitor;
-                    if (!NativeMethods.SetWindowPos(Wallpapers[0].Handle,
+                    wallpapers[0].Screen = displayManager.PrimaryDisplayMonitor;
+                    if (!NativeMethods.SetWindowPos(wallpapers[0].Handle,
                         1,
                         0,
                         0,
@@ -873,13 +882,13 @@ namespace Lively.Core
                 {
                     if ((i = wallpapers.FindIndex(x => x.Screen.Equals(screen))) != -1)
                     {
-                        //Wallpapers[i].Play();
-                        Logger.Info($"Updating wallpaper rect(Screen): {Wallpapers[i].Screen.Bounds} -> {screen.Bounds}.");
+                        //wallpapers[i].Play();
+                        Logger.Info($"Updating wallpaper rect(Screen): {wallpapers[i].Screen.Bounds} -> {screen.Bounds}.");
                         //For play/pause, setting the new metadata.
-                        Wallpapers[i].Screen = screen;
+                        wallpapers[i].Screen = screen;
 
                         var screenArea = displayManager.VirtualScreenBounds;
-                        if (!NativeMethods.SetWindowPos(Wallpapers[i].Handle,
+                        if (!NativeMethods.SetWindowPos(wallpapers[i].Handle,
                             1,
                             (screen.Bounds.X - screenArea.Location.X),
                             (screen.Bounds.Y - screenArea.Location.Y),
@@ -1059,8 +1068,12 @@ namespace Lively.Core
             }
             finally
             {
-                if (fireEvent && before != wallpapers.Count && !disposedValue)
-                    WallpaperChanged?.Invoke(this, EventArgs.Empty);
+                if (before != wallpapers.Count)
+                {
+                    PublishWallpaperMembership();
+                    if (fireEvent && !disposedValue)
+                        WallpaperChanged?.Invoke(this, EventArgs.Empty);
+                }
             }
         }
 
@@ -1091,6 +1104,7 @@ namespace Lively.Core
                         Logger.Error(error, "Wallpaper shutdown cleanup failed.");
                     }
                 }
+                PublishWallpaperMembership();
                 try { WallpaperAttachmentTransaction.RetryCleanup(pendingWallpaperCleanup, DisposeStagedWallpaper); }
                 catch (Exception error) { Logger.Error(error, "Pending wallpaper shutdown cleanup failed."); }
             }
@@ -1102,20 +1116,20 @@ namespace Lively.Core
 
         public void SendMessageWallpaper(string info_path, IpcMessage msg)
         {
-            wallpapers.ForEach(x =>
+            foreach (var item in Wallpapers)
             {
-                if (x.Model.LivelyInfoFolderPath == info_path)
-                    x.SendMessage(msg);
-            });
+                if (item.Model.LivelyInfoFolderPath == info_path)
+                    item.SendMessage(msg);
+            }
         }
 
         public void SendMessageWallpaper(DisplayMonitor display, string info_path, IpcMessage msg)
         {
-            wallpapers.ForEach(x =>
+            foreach (var item in Wallpapers)
             {
-                if (x.Screen.Equals(display) && info_path == x.Model.LivelyInfoFolderPath)
-                    x.SendMessage(msg);
-            });
+                if (display != null && item.Screen.Equals(display) && info_path == item.Model.LivelyInfoFolderPath)
+                    item.SendMessage(msg);
+            }
         }
 
         /// <summary>
@@ -1428,9 +1442,11 @@ namespace Lively.Core
                     && !SystemIdleUtil.IsExclusiveFullScreenAppRunning()
                     && !await SystemIdleUtil.IsSmtcPlayingAsync())
                 {
+                    // Use one membership snapshot for this entire audio-session decision.
+                    var currentWallpapers = Wallpapers;
                     // Check active audio session for application not supporting smtc (games and older media players.)
                     if (!userSettings.Settings.ScreensaverAudioIdleCheck ||
-                        SystemIdleUtil.GetActiveAudioSessionPids().All(p => Wallpapers.Any(w => w.Pid != null && w.Pid == p)))
+                        SystemIdleUtil.GetActiveAudioSessionPids().All(p => currentWallpapers.Any(w => w.Pid != null && w.Pid == p)))
                     {
                         // All audio is from wallpapers.
                         await screensaver.StartAsync(userSettings.Settings.ScreensaverFadeIn);

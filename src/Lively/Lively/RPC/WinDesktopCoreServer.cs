@@ -400,11 +400,12 @@ namespace Lively.RPC
         {
             try
             {
+                var wallpapers = desktopCore.Wallpapers;
                 switch (userSettings.Settings.WallpaperArrangement)
                 {
                     case WallpaperArrangement.per:
                         {
-                            var wallpaper = desktopCore.Wallpapers.FirstOrDefault(x => request.MonitorId == x.Screen.DeviceId);
+                            var wallpaper = wallpapers.FirstOrDefault(x => request.MonitorId == x.Screen.DeviceId);
                             if (wallpaper is not null)
                             {
                                 await wallpaper.ScreenCapture(request.SavePath);
@@ -413,9 +414,9 @@ namespace Lively.RPC
                         break;
                     case WallpaperArrangement.span:
                     case WallpaperArrangement.duplicate:
-                        if (desktopCore.Wallpapers.Any())
+                        if (wallpapers.Count != 0)
                         {
-                            await desktopCore.Wallpapers[0].ScreenCapture(request.SavePath);
+                            await wallpapers[0].ScreenCapture(request.SavePath);
                         }
                         break;
                 }

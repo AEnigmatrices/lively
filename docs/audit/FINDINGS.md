@@ -345,3 +345,5 @@ B8.3d.1 superseding evidence: awaited staged rollback and worker bridge verified
 B8.3d.2 superseding evidence for F112/F116: awaited active removal compiled and five linked contracts passed at e54829c, run 49217382096 (343 contracts). B8.3d.3 candidate extends gate coverage to display cleanup and reconnect/startup restoration, preserves failed restore intents. Direct collection readers, shutdown, settings/callback ordering and native acceptance remain open.
 
 B8.3d.3 initial candidate 3470ad0 failed test compilation (CS1061, named tuple inference) at run 49218439854; production build succeeded. Test-only correction pending cumulative verification, 348 contracts still required. F112 and native acceptance remain open.
+
+B8.3d.3 superseding evidence: awaited display cleanup and restore intent handling verified at 3c07424, run 49219239006 (348 contracts). B8.3e.1 candidate replaces live collection exposure with stable snapshots; individual object lifetime and native mutation/shutdown ordering remain open.

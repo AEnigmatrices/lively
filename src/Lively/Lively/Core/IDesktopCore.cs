@@ -11,7 +11,7 @@ namespace Lively.Core
     {
         IntPtr DesktopWorkerW { get; }
         /// <summary>
-        /// Running wallpapers.
+        /// Stable snapshot of running wallpaper membership. Instances themselves remain mutable.
         /// </summary>
         ReadOnlyCollection<IWallpaper> Wallpapers { get; }
         Task CloseAllWallpapersAsync();

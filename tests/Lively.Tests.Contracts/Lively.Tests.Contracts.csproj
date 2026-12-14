@@ -35,6 +35,7 @@
     <Compile Include="../../src/Lively/Lively/Core/WallpaperAttachmentTransaction.cs" Link="WallpaperAttachmentTransaction.cs" />
     <Compile Include="../../src/Lively/Lively/Core/WallpaperActivationGate.cs" Link="WallpaperActivationGate.cs" />
     <Compile Include="../../src/Lively/Lively/Core/WallpaperRemoval.cs" Link="WallpaperRemoval.cs" />
+    <Compile Include="../../src/Lively/Lively/Core/WallpaperMembershipSnapshot.cs" Link="WallpaperMembershipSnapshot.cs" />
     <Compile Include="../../src/Lively/Lively.Common/Extensions/ProcessWindowStartup.cs" Link="ProcessWindowStartup.cs" />
     <Compile Include="../../src/Lively/Lively/Services/UiProcessOwnership.cs" Link="UiProcessOwnership.cs" />
     <None Include="../../docs/architecture/installation-identity.json" Link="Fixtures/Identity/installation-identity.json" CopyToOutputDirectory="PreserveNewest" />
