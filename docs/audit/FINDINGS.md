@@ -343,3 +343,5 @@ B8.3c superseding evidence for F113/F114: commit-gated activation compiled and s
 B8.3d.1 superseding evidence: awaited staged rollback and worker bridge verified at 71e9550, run 49216278597 (338 contracts). B8.3d.2 candidate addresses F112/F116 by migrating active removal and awaited callers; display-change, shutdown boundaries and native acceptance remain open.
 
 B8.3d.2 superseding evidence for F112/F116: awaited active removal compiled and five linked contracts passed at e54829c, run 49217382096 (343 contracts). B8.3d.3 candidate extends gate coverage to display cleanup and reconnect/startup restoration, preserves failed restore intents. Direct collection readers, shutdown, settings/callback ordering and native acceptance remain open.
+
+B8.3d.3 initial candidate 3470ad0 failed test compilation (CS1061, named tuple inference) at run 49218439854; production build succeeded. Test-only correction pending cumulative verification, 348 contracts still required. F112 and native acceptance remain open.

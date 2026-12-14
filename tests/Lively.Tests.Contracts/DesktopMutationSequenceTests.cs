@@ -128,7 +128,8 @@ public sealed class DesktopMutationSequenceTests
     public void NewRestoreIntentSupersedesEarlierEntryForSameDisplay()
     {
         var pending = new List<(int Display, string Wallpaper)> { (1, "old"), (2, "other") };
-        DesktopMutationSequence.RememberPending(pending, (1, "new"),
+        // Fix the generic tuple type explicitly so the display field name is preserved.
+        DesktopMutationSequence.RememberPending<(int Display, string Wallpaper)>(pending, (1, "new"),
             (existing, incoming) => existing.Display == incoming.Display);
         CollectionAssert.AreEqual(new[] { (2, "other"), (1, "new") }, pending);
     }
