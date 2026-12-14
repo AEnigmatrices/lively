@@ -1,11 +1,8 @@
 ﻿using Google.Protobuf.WellKnownTypes;
-using GrpcDotNetNamedPipes;
-using Lively.Common;
+using Grpc.Core;
 using Lively.Grpc.Common.Proto.Commands;
 using System;
-using System.Collections.Generic;
-using System.Linq;
-using System.Text;
+using System.Threading;
 using System.Threading.Tasks;
 
 namespace Lively.Grpc.Client
@@ -13,6 +10,17 @@ namespace Lively.Grpc.Client
     public class CommandsClient : ICommandsClient
     {
         private readonly CommandsService.CommandsServiceClient client;
+        private static readonly TimeSpan CommandBudget = TimeSpan.FromSeconds(30);
+        private static readonly TimeSpan ExtendedCommandBudget = TimeSpan.FromSeconds(60);
+
+        private static Task InvokeAsync(Func<CancellationToken, AsyncUnaryCall<Empty>> start, TimeSpan budget)
+        {
+            return BoundedCommandWait.RunAsync(async token =>
+            {
+                using var call = start(token);
+                await call.ResponseAsync.ConfigureAwait(false);
+            }, budget);
+        }
 
         public CommandsClient()
         {
@@ -24,90 +32,88 @@ namespace Lively.Grpc.Client
 
         public async Task ShowUI()
         {
-            await client.ShowUIAsync(new Empty());
+            await InvokeAsync(token => client.ShowUIAsync(new Empty(), cancellationToken: token), CommandBudget).ConfigureAwait(false);
         }
 
         public async Task CloseUI()
         {
-            await client.CloseUIAsync(new Empty());
+            await InvokeAsync(token => client.CloseUIAsync(new Empty(), cancellationToken: token), CommandBudget).ConfigureAwait(false);
         }
 
         public async Task RestartUI()
         {
-            await client.RestartUIAsync(new Empty());
+            await InvokeAsync(token => client.RestartUIAsync(new Empty(), cancellationToken: token), CommandBudget).ConfigureAwait(false);
         }
 
         public async Task RestartUI(string startArgs)
         {
-            await client.RestartUIWithArgsAsync(new RestartRequest() { StartArgs = startArgs });
+            await InvokeAsync(token => client.RestartUIWithArgsAsync(new RestartRequest() { StartArgs = startArgs }, cancellationToken: token), CommandBudget).ConfigureAwait(false);
         }
 
         public async Task ShowDebugger()
         {
-            await client.ShowDebuggerAsync(new Empty());
+            await InvokeAsync(token => client.ShowDebuggerAsync(new Empty(), cancellationToken: token), CommandBudget).ConfigureAwait(false);
         }
 
         public async Task ShowScreensaver(bool isFadeIn)
         {
-            await client.ScreensaverAsync(new ScreensaverRequest()
+            await InvokeAsync(token => client.ScreensaverAsync(new ScreensaverRequest()
             {
                 State =ScreensaverState.Start,
                 FadeIn = isFadeIn
-            });
+            }, cancellationToken: token), ExtendedCommandBudget).ConfigureAwait(false);
         }
 
         public async Task StopScreensaver()
         {
-            await client.ScreensaverAsync(new ScreensaverRequest()
+            await InvokeAsync(token => client.ScreensaverAsync(new ScreensaverRequest()
             {
                 State = ScreensaverState.Stop
-            });
+            }, cancellationToken: token), ExtendedCommandBudget).ConfigureAwait(false);
         }
 
         public async Task ScreensaverConfigure()
         {
-            await client.ScreensaverAsync(new ScreensaverRequest()
+            await InvokeAsync(token => client.ScreensaverAsync(new ScreensaverRequest()
             {
                 State = ScreensaverState.Configure,
-            });
+            }, cancellationToken: token), CommandBudget).ConfigureAwait(false);
         }
 
         public async Task ScreensaverPreview(int previewHandle)
         {
-            await client.ScreensaverAsync(new ScreensaverRequest()
+            await InvokeAsync(token => client.ScreensaverAsync(new ScreensaverRequest()
             {
                 State = ScreensaverState.Preview,
                 PreviewHwnd = previewHandle,
-            });
+            }, cancellationToken: token), CommandBudget).ConfigureAwait(false);
         }
 
         public async Task ShutDown()
         {
-            await client.ShutDownAsync(new Empty());
+            await InvokeAsync(token => client.ShutDownAsync(new Empty(), cancellationToken: token), CommandBudget).ConfigureAwait(false);
         }
 
         public async Task AutomationCommandAsync(string[] args)
         {
             var request = new AutomationCommandRequest();
             request.Args.AddRange(args);
-            await client.AutomationCommandAsync(request);
+            await InvokeAsync(token => client.AutomationCommandAsync(request, cancellationToken: token), ExtendedCommandBudget).ConfigureAwait(false);
         }
 
         public void AutomationCommand(string[] args)
         {
-            var request = new AutomationCommandRequest();
-            request.Args.AddRange(args);
-            _ = client.AutomationCommand(request);
+            AutomationCommandAsync(args).GetAwaiter().GetResult();
         }
 
         public void SaveRectUI()
         {
-           client.SaveRectUI(new Empty());
+            SaveRectUIAsync().GetAwaiter().GetResult();
         }
 
         public async Task SaveRectUIAsync()
         {
-            await client.SaveRectUIAsync(new Empty());
+            await InvokeAsync(token => client.SaveRectUIAsync(new Empty(), cancellationToken: token), CommandBudget).ConfigureAwait(false);
         }
     }
 }
