@@ -1,6 +1,5 @@
 ﻿using Google.Protobuf.WellKnownTypes;
 using Grpc.Core;
-using GrpcDotNetNamedPipes;
 using Lively.Common;
 using Lively.Common.Exceptions;
 using Lively.Common.Helpers.Storage;
@@ -29,6 +28,9 @@ namespace Lively.Grpc.Client
         public bool IsCoreInitialized { get; private set; }
 
         private readonly DesktopService.DesktopServiceClient client;
+        private static readonly TimeSpan OrdinaryBudget = TimeSpan.FromSeconds(30);
+        private static readonly TimeSpan MutationBudget = TimeSpan.FromSeconds(120);
+        private static readonly TimeSpan ScreenshotBudget = TimeSpan.FromSeconds(60);
         private readonly SemaphoreSlim wallpaperChangedLock = new SemaphoreSlim(1, 1);
         private readonly CancellationTokenSource cancellationTokenWallpaperChanged, cancellationTokenWallpaperError;
         private readonly Task wallpaperChangedTask, wallpaperErrorTask;
@@ -53,7 +55,7 @@ namespace Lively.Grpc.Client
             wallpaperErrorTask = Task.Run(() => SubscribeWallpaperErrorStream(cancellationTokenWallpaperError.Token));
         }
 
-        private async Task<GetCoreStatsResponse> GetCoreStats() => await client.GetCoreStatsAsync(new Empty());
+        private Task<GetCoreStatsResponse> GetCoreStats() => BoundedUnaryCall.RunAsync(token => client.GetCoreStatsAsync(new Empty(), cancellationToken: token), OrdinaryBudget);
 
         public async Task SetWallpaper(string livelyInfoPath, string monitorId)
         {
@@ -63,7 +65,7 @@ namespace Lively.Grpc.Client
                 MonitorId = monitorId,
                 Type = LibraryItemCategory.Ready,
             };
-            _ = await client.SetWallpaperAsync(request);
+            _ = await BoundedUnaryCall.RunAsync(token => client.SetWallpaperAsync(request, cancellationToken: token), MutationBudget);
         }
 
         public async Task SetWallpaper(LibraryModel item, DisplayMonitor display)
@@ -73,7 +75,7 @@ namespace Lively.Grpc.Client
                 LivelyInfoPath = item.LivelyInfoFolderPath,
                 MonitorId = display.DeviceId,
             };
-            _ = await client.SetWallpaperAsync(request);
+            _ = await BoundedUnaryCall.RunAsync(token => client.SetWallpaperAsync(request, cancellationToken: token), MutationBudget);
         }
 
         public async Task<bool> EditWallpaper(string livelyInfoPath)
@@ -150,65 +152,65 @@ namespace Lively.Grpc.Client
 
         public async Task PreviewWallpaper(string livelyInfoPath)
         {
-            await client.PreviewWallpaperAsync(new PreviewWallpaperRequest() { LivelyInfoPath = livelyInfoPath });
+            await BoundedUnaryCall.RunAsync(token => client.PreviewWallpaperAsync(new PreviewWallpaperRequest() { LivelyInfoPath = livelyInfoPath }, cancellationToken: token), OrdinaryBudget);
         }
 
         public async Task CloseAllWallpapers()
         {
-            await client.CloseAllWallpapersAsync(new CloseAllWallpapersRequest() { });
+            await BoundedUnaryCall.RunAsync(token => client.CloseAllWallpapersAsync(new CloseAllWallpapersRequest(), cancellationToken: token), MutationBudget);
         }
 
         public async Task CloseWallpaper(WallpaperType type)
         {
-            await client.CloseWallpaperCategoryAsync(new CloseWallpaperCategoryRequest()
+            await BoundedUnaryCall.RunAsync(token => client.CloseWallpaperCategoryAsync(new CloseWallpaperCategoryRequest()
             {
                 Category = (WallpaperCategory)((int)type)
-            });
+            }, cancellationToken: token), MutationBudget);
         }
 
         public async Task CloseWallpaper(LibraryModel item)
         {
-            await client.CloseWallpaperLibraryAsync(new CloseWallpaperLibraryRequest()
+            await BoundedUnaryCall.RunAsync(token => client.CloseWallpaperLibraryAsync(new CloseWallpaperLibraryRequest()
             {
                 LivelyInfoPath = item.LivelyInfoFolderPath
-            });
+            }, cancellationToken: token), MutationBudget);
         }
 
         public async Task CloseWallpaper(DisplayMonitor monitor)
         {
-            await client.CloseWallpaperMonitorAsync(new CloseWallpaperMonitorRequest()
+            await BoundedUnaryCall.RunAsync(token => client.CloseWallpaperMonitorAsync(new CloseWallpaperMonitorRequest()
             {
                 MonitorId = monitor.DeviceId
-            });
+            }, cancellationToken: token), MutationBudget);
         }
 
         public void SendMessageWallpaper(LibraryModel obj, IpcMessage msg)
         {
-            client.SendMessageWallpaper(new WallpaperMessageRequest()
+            BoundedUnaryCall.RunAsync(token => client.SendMessageWallpaperAsync(new WallpaperMessageRequest()
             {
                 MonitorId = string.Empty,
                 LivelyInfoPath = obj.LivelyInfoFolderPath,
                 Msg = JsonUtil.Serialize(msg),
-            });
+            }, cancellationToken: token), OrdinaryBudget).GetAwaiter().GetResult();
         }
 
         public void SendMessageWallpaper(DisplayMonitor display, LibraryModel obj, IpcMessage msg)
         {
-            client.SendMessageWallpaper(new WallpaperMessageRequest()
+            BoundedUnaryCall.RunAsync(token => client.SendMessageWallpaperAsync(new WallpaperMessageRequest()
             {
                 MonitorId = display.DeviceId,
                 LivelyInfoPath = obj.LivelyInfoFolderPath,
                 Msg = JsonUtil.Serialize(msg),
-            });
+            }, cancellationToken: token), OrdinaryBudget).GetAwaiter().GetResult();
         }
 
         public async Task TakeScreenshot(string monitorId, string savePath)
         {
-            await client.TakeScreenshotAsync(new WallpaperScreenshotRequest()
+            await BoundedUnaryCall.RunAsync(token => client.TakeScreenshotAsync(new WallpaperScreenshotRequest()
             {
                 MonitorId = monitorId,
                 SavePath = savePath,
-            });
+            }, cancellationToken: token), ScreenshotBudget);
         }
 
         private async Task SubscribeWallpaperChangedStream(CancellationToken token)
