@@ -160,7 +160,10 @@ namespace Lively.Core
         {
             Logger.Info($"Initializing WorkerW");
 
-            // Update program manager
+            // Re-discover the shell windows rather than retaining a destroyed
+            // WorkerW or DefView when enumeration finds no replacement.
+            workerW = IntPtr.Zero;
+            shellDLL_DefView = IntPtr.Zero;
             progman = DesktopUtil.GetProgman();
 
             /*
@@ -260,35 +263,68 @@ namespace Lively.Core
 
         private async void WorkerWHook_EventReceived(object sender, WinEventHookEventArgs e)
         {
-            if (e.WindowHandle != workerW || e.EventType != WindowEvent.EVENT_OBJECT_DESTROY)
+            if (disposedValue || e.EventType != WindowEvent.EVENT_OBJECT_DESTROY ||
+                e.WindowHandle == IntPtr.Zero || e.WindowHandle != workerW)
                 return;
 
-            // Should we verify the thread of new workerW and re-attach the hook?
+            var destroyedWorker = e.WindowHandle;
+            try
+            {
+                // A replacement or reset may complete before this event acquires
+                // the mutation gate. Do not recover a stale WorkerW notification.
+                await DesktopMutationSequence.RunIfAsync(semaphoreSlimWallpaperLoadingLock,
+                    () => !disposedValue && destroyedWorker == workerW,
+                    RecoverDestroyedWorkerCoreAsync);
+            }
+            catch (Exception error)
+            {
+                Logger.Error(error, "WorkerW recovery failed.");
+            }
+        }
+
+        // Caller owns the desktop mutation gate.
+        private async Task RecoverDestroyedWorkerCoreAsync()
+        {
             Logger.Error("WorkerW destroyed.");
             if (isRaisedDesktopWithLayeredShellView && !isWorkerWParent)
             {
                 SetupDesktopLayer();
+                if (disposedValue)
+                    return;
 
                 var windowFlags = (int)(NativeMethods.SetWindowPosFlags.SWP_NOMOVE |
                     NativeMethods.SetWindowPosFlags.SWP_NOSIZE |
                     NativeMethods.SetWindowPosFlags.SWP_NOACTIVATE);
 
-                foreach (var item in Wallpapers)
+                // Keep existing windows if the raised desktop still owns them.
+                // If the shell changed or any placement failed, rebuild instead.
+                var recovered = isRaisedDesktopWithLayeredShellView &&
+                    workerW != IntPtr.Zero && NativeMethods.IsWindow(workerW) &&
+                    shellDLL_DefView != IntPtr.Zero && NativeMethods.IsWindow(shellDLL_DefView);
+                if (recovered)
                 {
-                    NativeMethods.SetWindowPos(item.Handle,
-                        (int)shellDLL_DefView,
-                        0,
-                        0,
-                        0,
-                        0,
-                        windowFlags);
+                    foreach (var item in wallpapers)
+                    {
+                        if (!IsWallpaperAttached(item) ||
+                            !NativeMethods.SetWindowPos(item.Handle,
+                                (int)shellDLL_DefView, 0, 0, 0, 0, windowFlags))
+                        {
+                            recovered = false;
+                            break;
+                        }
+                    }
                 }
-                EnsureWorkerWZOrder();
+
+                if (recovered)
+                {
+                    EnsureWorkerWZOrder();
+                    return;
+                }
+
+                Logger.Warn("Raised-desktop recovery incomplete; resetting wallpapers.");
             }
-            else
-            {
-                await ResetWallpaperAsync();
-            }
+
+            await ResetWallpaperCoreAsync();
         }
 
         /// <summary>
@@ -674,35 +710,35 @@ namespace Lively.Core
         /// <summary>
         /// Reset workerw.
         /// </summary>
-        public Task ResetWallpaperAsync()
-        {
-            return DesktopMutationSequence.RunAsync(semaphoreSlimWallpaperLoadingLock, async () =>
-            {
-                if (disposedValue)
-                    return;
-                Logger.Info("Restarting wallpaper service..");
-                // Copy existing wallpapers before stopping them.
-                var originalWallpapers = wallpapers.ToList();
-                var duplicate = userSettings.Settings.WallpaperArrangement == WallpaperArrangement.duplicate;
-                await CloseAllWallpapersCoreAsync(false);
-                if (disposedValue)
-                    return;
-                // Restart workerw
-                SetupDesktopLayer();
-                if (workerW == IntPtr.Zero)
-                {
-                    Logger.Info("Retry creating WorkerW after delay..");
-                    await Task.Delay(500);
-                    if (disposedValue)
-                        return;
-                    SetupDesktopLayer();
-                }
+        public Task ResetWallpaperAsync() =>
+            DesktopMutationSequence.RunAsync(semaphoreSlimWallpaperLoadingLock, ResetWallpaperCoreAsync);
 
-                // The reset already owns the gate. Await the lock-held operation
-                // rather than queueing public SetWallpaperAsync calls behind it.
-                await DesktopMutationSequence.RestoreAsync(originalWallpapers, duplicate,
-                    item => SetWallpaperCoreAsync(item.Model, item.Screen));
-            });
+        // Caller owns the desktop mutation gate.
+        private async Task ResetWallpaperCoreAsync()
+        {
+            if (disposedValue)
+                return;
+            Logger.Info("Restarting wallpaper service..");
+            var originalWallpapers = wallpapers.ToList();
+            var duplicate = userSettings.Settings.WallpaperArrangement == WallpaperArrangement.duplicate;
+            await CloseAllWallpapersCoreAsync(false);
+            if (disposedValue)
+                return;
+
+            SetupDesktopLayer();
+            if (workerW == IntPtr.Zero || !NativeMethods.IsWindow(workerW))
+            {
+                Logger.Info("Retry creating WorkerW after delay..");
+                await Task.Delay(500);
+                if (disposedValue)
+                    return;
+                SetupDesktopLayer();
+            }
+
+            // The reset already owns the gate. Await the lock-held operation
+            // rather than queueing public SetWallpaperAsync calls behind it.
+            await DesktopMutationSequence.RestoreAsync(originalWallpapers, duplicate,
+                item => SetWallpaperCoreAsync(item.Model, item.Screen));
         }
 
         public Task RestartWallpaper() => RestartWallpaperCoreAsync(_ => true, all: true);
@@ -1210,58 +1246,70 @@ namespace Lively.Core
 
         private async void WndProc_TaskbarCreated(object sender, EventArgs e)
         {
-            Logger.Info("WM_TASKBARCREATED: New taskbar created.");
-            int newExplorerPid = GetTaskbarExplorerPid();
-            if (prevExplorerPid != newExplorerPid)
+            try
             {
-                // Detect explorer crash because otherwise dpi change also sends WM_TASKBARCREATED.
-                Logger.Info($"Explorer crashed, pid mismatch: {prevExplorerPid} != {newExplorerPid}");
-                if ((DateTime.Now - prevExplorerCrashTime).TotalSeconds > userSettings.Settings.TaskbarCrashTimeOutDelay)
-                {
-                    await ResetWallpaperAsync();
-                }
-                else
-                {
-                    Logger.Warn("Explorer restarted multiple times in the last 30s.");
-                    _ = Task.Run(() => MessageBox.Show(Properties.Resources.DescExplorerCrash,
-                            $"{Properties.Resources.TitleAppName} - {Properties.Resources.TextError}",
-                            MessageBoxButton.OK, MessageBoxImage.Error));
-                    await CloseAllWallpapersAsync();
-                    await ResetWallpaperAsync();
-                }
-                prevExplorerCrashTime = DateTime.Now;
-                prevExplorerPid = newExplorerPid;
-            }
+                await DesktopMutationSequence.RunIfAsync(semaphoreSlimWallpaperLoadingLock,
+                    () => !disposedValue, async () =>
+                    {
+                        Logger.Info("WM_TASKBARCREATED: New taskbar created.");
+                        // Read the current Explorer identity inside the gate: several
+                        // notifications may have arrived while a reset was running.
+                        int newExplorerPid = GetTaskbarExplorerPid();
+                        if (newExplorerPid == 0 || prevExplorerPid == newExplorerPid)
+                            return;
 
+                        Logger.Info($"Explorer crashed, pid mismatch: {prevExplorerPid} != {newExplorerPid}");
+                        if ((DateTime.Now - prevExplorerCrashTime).TotalSeconds <= userSettings.Settings.TaskbarCrashTimeOutDelay)
+                        {
+                            Logger.Warn("Explorer restarted multiple times in the last 30s.");
+                            _ = Task.Run(() => MessageBox.Show(Properties.Resources.DescExplorerCrash,
+                                    $"{Properties.Resources.TitleAppName} - {Properties.Resources.TextError}",
+                                    MessageBoxButton.OK, MessageBoxImage.Error));
+                            // Preserve repeated-crash close-first policy without
+                            // letting a competing load interleave close and reset.
+                            await CloseAllWallpapersCoreAsync(true);
+                        }
+
+                        await ResetWallpaperCoreAsync();
+                        if (!disposedValue)
+                        {
+                            prevExplorerCrashTime = DateTime.Now;
+                            prevExplorerPid = newExplorerPid;
+                        }
+                    });
+            }
+            catch (Exception error)
+            {
+                Logger.Error(error, "Explorer recovery failed.");
+            }
         }
 
         private async void SystemEvents_SessionSwitch(object sender, SessionSwitchEventArgs e)
         {
-            if (e.Reason == SessionSwitchReason.SessionUnlock)
+            if (disposedValue || e.Reason != SessionSwitchReason.SessionUnlock)
+                return;
+
+            try
             {
-                if (userSettings.Settings.IsRestartAfterLockscreen)
-                {
-                    Logger.Info("Desktop unlocked, resetting wallpaper service.");
-                    await ResetWallpaperAsync();
-                }
-                else
-                {
-                    //Issue: https://github.com/rocksdanister/lively/issues/802
-                    if (!(DesktopWorkerW == IntPtr.Zero || NativeMethods.IsWindow(DesktopWorkerW)))
+                // Allow the desktop to settle without holding the mutation gate.
+                if (!userSettings.Settings.IsRestartAfterLockscreen &&
+                    DesktopWorkerW != IntPtr.Zero && NativeMethods.IsWindow(DesktopWorkerW))
+                    await Task.Delay(1000);
+
+                await DesktopMutationSequence.RunIfAsync(semaphoreSlimWallpaperLoadingLock,
+                    () => !disposedValue &&
+                        (userSettings.Settings.IsRestartAfterLockscreen ||
+                         workerW == IntPtr.Zero || !NativeMethods.IsWindow(workerW) ||
+                         wallpapers.Any(x => x.IsExited)),
+                    async () =>
                     {
-                        Logger.Info("WorkerW invalid after unlock, resetting..");
-                        await ResetWallpaperAsync();
-                    }
-                    else
-                    {
-                        await Task.Delay(1000);
-                        if (Wallpapers.Any(x => x.IsExited))
-                        {
-                            Logger.Info("Wallpaper crashed after unlock, resetting..");
-                            await ResetWallpaperAsync();
-                        }
-                    }
-                }
+                        Logger.Info("Desktop unlocked, recovering wallpaper service.");
+                        await ResetWallpaperCoreAsync();
+                    });
+            }
+            catch (Exception error)
+            {
+                Logger.Error(error, "Session unlock recovery failed.");
             }
         }
 
@@ -1485,7 +1533,14 @@ namespace Lively.Core
                 if (disposing)
                 {
                     WallpaperChanged -= SetupDesktop_WallpaperChanged;
-                    workerWHook?.Dispose();
+                    SystemEvents.SessionSwitch -= SystemEvents_SessionSwitch;
+                    displayManager.DisplayUpdated -= DisplaySettingsChanged_Hwnd;
+                    WndProc.TaskbarCreated -= WndProc_TaskbarCreated;
+                    if (workerWHook != null)
+                    {
+                        workerWHook.EventReceived -= WorkerWHook_EventReceived;
+                        workerWHook.Dispose();
+                    }
                     screensaverIdleTimer?.Dispose();
                     CloseWallpapersForShutdown();
                     RefreshDesktop();

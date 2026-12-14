@@ -347,3 +347,5 @@ B8.3d.2 superseding evidence for F112/F116: awaited active removal compiled and 
 B8.3d.3 initial candidate 3470ad0 failed test compilation (CS1061, named tuple inference) at run 49218439854; production build succeeded. Test-only correction pending cumulative verification, 348 contracts still required. F112 and native acceptance remain open.
 
 B8.3d.3 superseding evidence: awaited display cleanup and restore intent handling verified at 3c07424, run 49219239006 (348 contracts). B8.3e.1 candidate replaces live collection exposure with stable snapshots; individual object lifetime and native mutation/shutdown ordering remain open.
+
+B8.3e.1 verified membership snapshot evidence at 1684c9e, run 49220122443 (353 contracts). B8.3e.2 candidate serializes WorkerW/Explorer/session recovery, without native acceptance or hook rebinding claim. F112/F129 remaining lifecycle and B10/B11 native gates open.

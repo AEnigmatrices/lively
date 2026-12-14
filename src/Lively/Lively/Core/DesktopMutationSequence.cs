@@ -23,6 +23,13 @@ namespace Lively.Core
             }
         }
 
+        // Re-evaluate event relevance after entering the gate, not before
+        // waiting behind a competing mutation. Exceptions still release it.
+        internal static Task RunIfAsync(SemaphoreSlim gate, Func<bool> shouldRun, Func<Task> operation)
+        {
+            return RunAsync(gate, () => shouldRun() ? operation() : Task.CompletedTask);
+        }
+
         // One restore intent per display. Caller serializes mutations and uses
         // the established display identity comparison rather than object identity.
         internal static void RememberPending<T>(List<T> pending, T item, Func<T, T, bool> sameTarget)

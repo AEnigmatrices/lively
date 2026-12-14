@@ -212,4 +212,95 @@ public sealed class DesktopMutationSequenceTests
             await Task.WhenAll(displayChange, competing).WaitAsync(Guard);
         }
     }
+
+    [TestMethod]
+    public async Task QueuedRecoveryRechecksEventAfterCompetingMutation()
+    {
+        using var gate = new SemaphoreSlim(1, 1);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        int currentWorker = 1;
+        int calls = 0;
+        var replacing = DesktopMutationSequence.RunAsync(gate, async () =>
+        {
+            await release.Task;
+            currentWorker = 2;
+        });
+        var staleRecovery = DesktopMutationSequence.RunIfAsync(gate,
+            () => currentWorker == 1, () =>
+            {
+                calls++;
+                return Task.CompletedTask;
+            });
+        try
+        {
+            Assert.IsFalse(staleRecovery.IsCompleted);
+        }
+        finally
+        {
+            release.TrySetResult();
+            await Task.WhenAll(replacing, staleRecovery).WaitAsync(Guard);
+        }
+        Assert.AreEqual(0, calls);
+        Assert.AreEqual(1, gate.CurrentCount);
+    }
+
+    [TestMethod]
+    public async Task RepeatedRecoveryNotificationObservesUpdatedIdentity()
+    {
+        using var gate = new SemaphoreSlim(1, 1);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        int recovered = 0;
+        int calls = 0;
+        Task Recover() => DesktopMutationSequence.RunIfAsync(gate, () => recovered != 2, async () =>
+        {
+            calls++;
+            await release.Task;
+            recovered = 2;
+        });
+        var first = Recover();
+        var second = Recover();
+        try
+        {
+            Assert.AreEqual(1, calls);
+            Assert.IsFalse(second.IsCompleted);
+        }
+        finally
+        {
+            release.TrySetResult();
+            await Task.WhenAll(first, second).WaitAsync(Guard);
+        }
+        Assert.AreEqual(1, calls);
+        Assert.AreEqual(2, recovered);
+    }
+
+    [TestMethod]
+    public async Task RecoveryFailureReleasesGateAndAllowsRetry()
+    {
+        using var gate = new SemaphoreSlim(1, 1);
+        var expected = new InvalidOperationException("Synthetic recovery failure.");
+        var error = await Assert.ThrowsExactlyAsync<InvalidOperationException>(() =>
+            DesktopMutationSequence.RunIfAsync(gate, () => true,
+                () => Task.FromException(expected)).WaitAsync(Guard));
+        Assert.AreSame(expected, error);
+        bool recovered = false;
+        await DesktopMutationSequence.RunIfAsync(gate, () => true, () =>
+        {
+            recovered = true;
+            return Task.CompletedTask;
+        }).WaitAsync(Guard);
+        Assert.IsTrue(recovered);
+        Assert.AreEqual(1, gate.CurrentCount);
+    }
+
+    [TestMethod]
+    public async Task RecoveryPredicateFailureReleasesGate()
+    {
+        using var gate = new SemaphoreSlim(1, 1);
+        var expected = new InvalidOperationException("Synthetic relevance failure.");
+        var error = await Assert.ThrowsExactlyAsync<InvalidOperationException>(() =>
+            DesktopMutationSequence.RunIfAsync(gate, () => throw expected,
+                () => throw new InvalidOperationException("Unexpected recovery.")).WaitAsync(Guard));
+        Assert.AreSame(expected, error);
+        Assert.AreEqual(1, gate.CurrentCount);
+    }
 }
