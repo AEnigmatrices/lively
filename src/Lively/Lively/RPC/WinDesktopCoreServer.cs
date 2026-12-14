@@ -41,6 +41,7 @@ namespace Lively.RPC
         private readonly IWindowService windowService;
         private readonly IWallpaperLibraryFactory wallpaperLibraryFactory;
         private readonly IWallpaperPluginFactory wallpaperFactory;
+        private readonly InteractiveWallpaperSession interactiveSession = new InteractiveWallpaperSession();
 
         public WinDesktopCoreServer(IDesktopCore desktopCore,
             IRunnerService runner,
@@ -89,6 +90,21 @@ namespace Lively.RPC
 
         public override async Task<CreateWallpaperResponse> CreateWallpaper(CreateWallpaperRequest request, ServerCallContext context)
         {
+            var token = context.CancellationToken;
+            if (token.IsCancellationRequested)
+                throw new RpcException(new Status(StatusCode.Cancelled, "Wallpaper session cancelled."));
+            using var session = interactiveSession.TryEnter(token);
+            if (session == null)
+                return new CreateWallpaperResponse
+                {
+                    IsSuccess = false,
+                    Error = new WallpaperErrorResponse
+                    {
+                        Error = ErrorCategory.General,
+                        ErrorMsg = "Another wallpaper creation or editing session is active."
+                    }
+                };
+
             bool isSuccess = false;
             IWallpaper wallpaper = null;
             WallpaperErrorResponse error = null;
@@ -96,10 +112,14 @@ namespace Lively.RPC
             string libraryRoot = null;
             try
             {
+                token.ThrowIfCancellationRequested();
+                runner.SetBusyUI(true);
+                token.ThrowIfCancellationRequested();
                 libraryRoot = StartupStoragePolicy.RequireDefaultLibrary(userSettings.Settings.WallpaperDir);
                 wallpaperDirectory = ManagedWallpaperStorage.AllocateLinkedEntry(libraryRoot);
-                runner.SetBusyUI(true);
+                token.ThrowIfCancellationRequested();
                 _ = wallpaperLibraryFactory.CreateWallpaperPackage(request.FilePath, wallpaperDirectory, (WallpaperType)request.Category);
+                token.ThrowIfCancellationRequested();
                 var model = wallpaperLibraryFactory.CreateFromDirectory(WallpaperMetadataPolicy.RequireManagedEntry(wallpaperDirectory));
                 wallpaper = wallpaperFactory.CreateWallpaper(model,
                     displayManager.PrimaryDisplayMonitor,
@@ -107,9 +127,16 @@ namespace Lively.RPC
                     isWindowed: true);
 
                 // Closing since absolute location can be changed to relative.
+                token.ThrowIfCancellationRequested();
                 await desktopCore.CloseWallpaperAsync(model);
+                token.ThrowIfCancellationRequested();
                 await wallpaper.ShowAsync();
+                token.ThrowIfCancellationRequested();
                 isSuccess = await windowService.ShowWallpaperDialogWindowAsync(wallpaper);
+            }
+            catch (OperationCanceledException) when (token.IsCancellationRequested)
+            {
+                throw new RpcException(new Status(StatusCode.Cancelled, "Wallpaper session cancelled."));
             }
             catch (Exception ex)
             {
@@ -122,24 +149,34 @@ namespace Lively.RPC
             }
             finally
             {
-                runner.SetBusyUI(false);
-                if (wallpaper != null)
+                try
                 {
-                    wallpaper.Close();
-                    wallpaper.Dispose();
-                }
+                    var cleaned = wallpaper == null || InteractiveWallpaperSession.CleanupPlayer(
+                        wallpaper.Close, wallpaper.Dispose, ex => Logger.Error(ex));
 
-                if (!isSuccess && wallpaperDirectory != null)
+                    if (!isSuccess && wallpaperDirectory != null)
+                    {
+                        if (cleaned)
+                        {
+                            try
+                            {
+                                var retained = await Task.Run(() => ManagedWallpaperStorage.RetireEntry(libraryRoot, wallpaperDirectory));
+                                Logger.Info($"Incomplete wallpaper entry retained at: {retained}");
+                            }
+                            catch (Exception ex)
+                            {
+                                Logger.Error(ex);
+                            }
+                        }
+                        else
+                        {
+                            Logger.Warn("Incomplete wallpaper entry retained in place because player cleanup failed.");
+                        }
+                    }
+                }
+                finally
                 {
-                    try
-                    {
-                        var retained = await Task.Run(() => ManagedWallpaperStorage.RetireEntry(libraryRoot, wallpaperDirectory));
-                        Logger.Info($"Incomplete wallpaper entry retained at: {retained}");
-                    }
-                    catch (Exception ex)
-                    {
-                        Logger.Error(ex);
-                    }
+                    InteractiveWallpaperSession.TryCleanup(() => runner.SetBusyUI(false), ex => Logger.Error(ex));
                 }
             }
 
@@ -153,12 +190,29 @@ namespace Lively.RPC
 
         public override async Task<EditWallpaperResponse> EditWallpaper(EditWallpaperRequest request, ServerCallContext context)
         {
+            var token = context.CancellationToken;
+            if (token.IsCancellationRequested)
+                throw new RpcException(new Status(StatusCode.Cancelled, "Wallpaper session cancelled."));
+            using var session = interactiveSession.TryEnter(token);
+            if (session == null)
+                return new EditWallpaperResponse
+                {
+                    IsSuccess = false,
+                    Error = new WallpaperErrorResponse
+                    {
+                        Error = ErrorCategory.General,
+                        ErrorMsg = "Another wallpaper creation or editing session is active."
+                    }
+                };
+
             var isSuccess = false;
             IWallpaper wallpaper = null;
             WallpaperErrorResponse error = null;
             try
             {
+                token.ThrowIfCancellationRequested();
                 runner.SetBusyUI(true);
+                token.ThrowIfCancellationRequested();
                 var model = wallpaperLibraryFactory.CreateFromDirectory(WallpaperMetadataPolicy.RequireManagedEntry(request.LivelyInfoPath));
                 wallpaper = wallpaperFactory.CreateWallpaper(model,
                     displayManager.PrimaryDisplayMonitor,
@@ -166,9 +220,16 @@ namespace Lively.RPC
                     isWindowed: true);
 
                 // Closing since absolute location can be changed to relative.
+                token.ThrowIfCancellationRequested();
                 await desktopCore.CloseWallpaperAsync(model);
+                token.ThrowIfCancellationRequested();
                 await wallpaper.ShowAsync();
+                token.ThrowIfCancellationRequested();
                 isSuccess = await windowService.ShowWallpaperDialogWindowAsync(wallpaper);
+            }
+            catch (OperationCanceledException) when (token.IsCancellationRequested)
+            {
+                throw new RpcException(new Status(StatusCode.Cancelled, "Wallpaper session cancelled."));
             }
             catch (Exception ex)
             {
@@ -181,9 +242,15 @@ namespace Lively.RPC
             }
             finally 
             {
-                runner.SetBusyUI(false);
-                wallpaper?.Close();
-                wallpaper?.Dispose();
+                try
+                {
+                    if (wallpaper != null)
+                        InteractiveWallpaperSession.CleanupPlayer(wallpaper.Close, wallpaper.Dispose, ex => Logger.Error(ex));
+                }
+                finally
+                {
+                    InteractiveWallpaperSession.TryCleanup(() => runner.SetBusyUI(false), ex => Logger.Error(ex));
+                }
             }
 
             return await Task.FromResult(new EditWallpaperResponse()
