@@ -28,6 +28,7 @@
     <Compile Include="../../src/Lively/Lively.Grpc.Client/BoundedFiniteStream.cs" Link="BoundedFiniteStream.cs" />
     <Compile Include="../../src/Lively/Lively.Grpc.Client/SubscriptionLoop.cs" Link="SubscriptionLoop.cs" />
     <Compile Include="../../src/Lively/Lively.Grpc.Client/SubscriptionLifetime.cs" Link="SubscriptionLifetime.cs" />
+    <Compile Include="../../src/Lively/Lively.Grpc.Client/InteractiveCallLifetime.cs" Link="InteractiveCallLifetime.cs" />
     <Compile Include="../../src/Lively/Lively.Grpc.Client/SubscriptionStream.cs" Link="SubscriptionStream.cs" />
     <Compile Include="../../src/Lively/Lively.Grpc.Client/RpcMembershipSnapshot.cs" Link="RpcMembershipSnapshot.cs" />
     <Compile Include="../../src/Lively/Lively.Grpc.Client/DisplaySnapshotState.cs" Link="DisplaySnapshotState.cs" />

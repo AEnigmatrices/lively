@@ -379,3 +379,5 @@ B8.4f.1 server change stream ownership verified at ee8f5dd, run 49236348408 (415
 B8.4f.2 server error stream verified at a8588d3, run 49237249796 (421 contracts). B8.4g.1 candidate serializes interactive create/edit ownership, checks cancellation between preparation stages and isolates cleanup failures. Active dialog cancellation, native player exit proof, global RPC admission/drain and actual transport remain open.
 
 B8.4g.1 exclusive interactive session verified at e9a5507, run 49238316941 (427 contracts). B8.4g.2 candidate posts request cancellation to preview dispatcher and preserves admitted save/commit. Client lifetime, global admission/drain and native transport/UI acceptance remain open.
+
+B8.4g.2 preview cancellation policy verified at 3323209, run 49239494765 (434 contracts). B8.4g.3 candidate owns interactive client calls through response/disposal and cancels waits during client stop without an arbitrary deadline or retry. Actual transport, global server admission/drain and native acceptance remain open.

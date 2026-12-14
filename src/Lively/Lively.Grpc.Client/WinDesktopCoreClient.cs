@@ -33,6 +33,8 @@ namespace Lively.Grpc.Client
         private static readonly TimeSpan ScreenshotBudget = TimeSpan.FromSeconds(60);
         private readonly SemaphoreSlim wallpaperChangedLock = new SemaphoreSlim(1, 1);
         private readonly SubscriptionLifetime wallpaperSubscriptions;
+        private readonly InteractiveCallLifetime interactiveCalls = new InteractiveCallLifetime(
+            error => Console.WriteLine("Interactive RPC stop failed: " + error.GetType().Name));
 
         public WinDesktopCoreClient()
         {
@@ -78,11 +80,12 @@ namespace Lively.Grpc.Client
 
         public async Task<bool> EditWallpaper(string livelyInfoPath)
         {
-            var response = await client.EditWallpaperAsync(new EditWallpaperRequest() { 
+            var response = await interactiveCalls.RunAsync(token => client.EditWallpaperAsync(new EditWallpaperRequest()
+            {
                 LivelyInfoPath = livelyInfoPath
-            });
+            }, cancellationToken: token));
 
-            if (response.Error != null)
+            if (!interactiveCalls.IsStopping && response.Error != null)
                 WallpaperError?.Invoke(this, GetException(response.Error));
 
             return response.IsSuccess;
@@ -90,14 +93,14 @@ namespace Lively.Grpc.Client
 
         public async Task<string> CreateWallpaper(string filePath, WallpaperType type, string arguments = null)
         {
-            var response = await client.CreateWallpaperAsync(new CreateWallpaperRequest()
+            var response = await interactiveCalls.RunAsync(token => client.CreateWallpaperAsync(new CreateWallpaperRequest()
             {
                 FilePath = filePath,
                 Category = (WallpaperCategory)(int)type,
                 Arguments = string.IsNullOrWhiteSpace(arguments) ? string.Empty : arguments,
-            });
+            }, cancellationToken: token));
 
-            if (response.Error != null)
+            if (!interactiveCalls.IsStopping && response.Error != null)
                 WallpaperError?.Invoke(this, GetException(response.Error));
 
             return response.IsSuccess ? response.LivelyInfoPath : null;
@@ -262,7 +265,10 @@ namespace Lively.Grpc.Client
         protected virtual void Dispose(bool disposing)
         {
             if (disposing)
+            {
+                _ = interactiveCalls.Stop();
                 _ = wallpaperSubscriptions.Stop();
+            }
         }
 
         public void Dispose()
