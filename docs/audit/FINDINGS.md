@@ -365,3 +365,5 @@ B8.4b typed settings waits verified at f3de983, run 49229567839 (380 contracts).
 B8.4c bounded display reads and staged snapshots verified at 4fe605c, run 49230353007 (384 contracts). B8.4d.1 candidate bounds nine non-interactive desktop unary RPCs; interactive edit/create, finite wallpaper enumeration, subscriptions and native transport remain open.
 
 B8.4d.1 non-interactive desktop unary RPCs verified at 28eec0e, run 49231418800 (387 contracts). B8.4d.2 candidate bounds finite enumeration, preserves stable client membership on failure and returns explicit server stream failure rather than silent partial success. Subscription, interactive lifecycle and actual transport remain open.
+
+B8.4d.2 finite wallpaper enumeration and snapshots verified at 4fcc23a, run 49232264752 (393 contracts). B8.4e.1 candidate introduces sequential display subscription reconnection after EOF or failure, with resync and cancellation-aware delay; bounded disposal, desktop subscriptions, server event lifetime and actual transport remain open.

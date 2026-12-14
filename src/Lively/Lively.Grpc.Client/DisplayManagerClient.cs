@@ -86,29 +86,36 @@ namespace Lively.Grpc.Client
             return vsb;
         }
 
-        private async Task SubscribeDisplayChangedStream(CancellationToken token)
+        private Task SubscribeDisplayChangedStream(CancellationToken token) =>
+            SubscriptionLoop.RunAsync(ReadDisplayChangesAsync,
+                retryToken => Task.Delay(TimeSpan.FromSeconds(1), retryToken),
+                error => Console.WriteLine("Display subscription failed: " + error.GetType().Name), token);
+
+        private async Task ReadDisplayChangesAsync(CancellationToken token)
         {
+            using var call = client.SubscribeDisplayChanged(new Empty(), cancellationToken: token);
+
+            // Resync after opening, including reconnects where notifications may have been missed.
+            await RefreshDisplaysAsync(token).ConfigureAwait(false);
+            while (!token.IsCancellationRequested &&
+                await call.ResponseStream.MoveNext(token).ConfigureAwait(false))
+            {
+                await RefreshDisplaysAsync(token).ConfigureAwait(false);
+            }
+        }
+
+        private async Task RefreshDisplaysAsync(CancellationToken token)
+        {
+            await displayChangedLock.WaitAsync(token).ConfigureAwait(false);
             try
             {
-                using var call = client.SubscribeDisplayChanged(new Empty());
-                while (await call.ResponseStream.MoveNext(token))
-                {
-                    await displayChangedLock.WaitAsync(token).ConfigureAwait(false);
-                    try
-                    {
-                        await displays.RefreshAsync(GetScreens, GetVirtualScreenBounds, token).ConfigureAwait(false);
-                        if (!token.IsCancellationRequested)
-                            DisplayChanged?.Invoke(this, EventArgs.Empty);
-                    }
-                    finally
-                    {
-                        displayChangedLock.Release();
-                    }
-                }
+                await displays.RefreshAsync(GetScreens, GetVirtualScreenBounds, token).ConfigureAwait(false);
+                if (!token.IsCancellationRequested)
+                    DisplayChanged?.Invoke(this, EventArgs.Empty);
             }
-            catch (Exception e)
+            finally
             {
-                Console.WriteLine(e.ToString());
+                displayChangedLock.Release();
             }
         }
 
