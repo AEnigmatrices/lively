@@ -142,7 +142,7 @@ try {
     }
     $runtimeConfig | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath (Join-Path $LogDirectory 'contract-runtime.json') -Encoding utf8
     Write-Host 'Verified contract runner net11.0 runtime configuration.'
-    Invoke-TestCommand -Arguments @('run', '--project', $project, '--no-build', '--no-restore', '--configuration', 'Release', '--', '--minimum-expected-tests', '455', '--report-trx', '--results-directory', $results) -LogName 'contract-test.txt'
+    Invoke-TestCommand -Arguments @('run', '--project', $project, '--no-build', '--no-restore', '--configuration', 'Release', '--', '--minimum-expected-tests', '457', '--report-trx', '--results-directory', $results) -LogName 'contract-test.txt'
     $reports = @(Get-ChildItem -LiteralPath $results -Filter '*.trx' -File)
     if ($reports.Count -ne 1) { throw "Expected one TRX report; found $($reports.Count)." }
     [xml]$trx = Get-Content -Raw -LiteralPath $reports[0].FullName
@@ -152,7 +152,7 @@ try {
     $passed = [int]$counters.GetAttribute('passed')
     $failed = [int]$counters.GetAttribute('failed')
     Write-Host "Contract test evidence: total=$total passed=$passed failed=$failed"
-    if ($total -lt 455 -or $passed -ne $total -or $failed -ne 0) {
+    if ($total -lt 457 -or $passed -ne $total -or $failed -ne 0) {
         throw 'Contract suite did not execute and pass all expected tests.'
     }
     & (Join-Path $PSScriptRoot 'Test-B3Isolation.ps1') -LogDirectory $LogDirectory

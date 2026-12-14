@@ -389,3 +389,5 @@ B8.4h.1 server-wide RPC admission/drain verified at 117bf12, run 49252444650 (44
 B8.4i.1 run 49254085089 at 3002a3e failed (451/452); four transport contracts passed, cancellation notification observation timed out. Locked restore/graph checks passed, B4 final gate not reached. B8.4i.1a candidate eliminates potential observation-registration disposal race while requiring actual server token cancellation and drain. Transport cancellation is still unverified.
 
 B8.4i.1a verified at 5dad17c, run 49255610567 (452 contracts), including actual server request cancellation with revised observation. B8.4i.2 adds controlled same-endpoint replacement, idle client subscription cancellation and interactive client stop over real pipe; abrupt process loss, ACL/session and native acceptance remain open.
+
+B8.4i.2 verified at 10e9c24, run 49256962874 (455 contracts). B8.4i.3 candidate adds absent endpoint and owned synthetic cross-process abrupt termination, explicit failure and same-channel recovery. Installed Core, ACL/session boundaries and native acceptance remain open.

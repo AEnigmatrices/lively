@@ -7,6 +7,7 @@ using Lively.Grpc.Common.Proto.Display;
 using Lively.RPC;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using System.Security.Principal;
+using System.Diagnostics;
 
 namespace Lively.Tests.Contracts;
 
@@ -368,6 +369,151 @@ public sealed class NamedPipeTransportTests
         {
             release.TrySetResult();
             await lifetime.Stop().WaitAsync(Guard);
+        }
+    }
+
+    private const string ChildPipeVariable = "LIVELY_CONTRACT_ABRUPT_PIPE";
+    private const string ChildParentVariable = "LIVELY_CONTRACT_ABRUPT_PARENT";
+
+    private static NamedPipeChannel CreateSyntheticChannel(string pipe, int connectionTimeout)
+    {
+        Assert.IsTrue(pipe.StartsWith("lively-contract-", StringComparison.Ordinal));
+        return new NamedPipeChannel(".", pipe, new NamedPipeChannelOptions
+        {
+            ImpersonationLevel = TokenImpersonationLevel.Identification,
+            ConnectionTimeout = connectionTimeout
+        });
+    }
+
+    [TestMethod]
+    public async Task ActualPipeMissingEndpointFailsAndSameClientRecovers()
+    {
+        Assert.IsTrue(OperatingSystem.IsWindows());
+        var pipe = "lively-contract-" + Guid.NewGuid().ToString("N");
+        var client = new DesktopService.DesktopServiceClient(CreateSyntheticChannel(pipe, 1000));
+        var error = await Assert.ThrowsExactlyAsync<RpcException>(() => BoundedUnaryCall.RunAsync(
+            token => client.GetCoreStatsAsync(new Empty(), cancellationToken: token), Guard));
+        Assert.AreEqual(StatusCode.Unavailable, error.StatusCode);
+        using var replacement = new PipeFixture(pipe);
+        var response = await BoundedUnaryCall.RunAsync(
+            token => client.GetCoreStatsAsync(new Empty(), cancellationToken: token), Guard);
+        Assert.AreEqual("synthetic-library", response.BaseDirectory);
+        Assert.IsTrue(response.IsCoreInitialized);
+        await replacement.Lifetime.Stop().WaitAsync(Guard);
+    }
+
+    // The same filtered test executable acts as an isolated synthetic server in
+    // the child. It cannot return a passing test result on its own; the parent
+    // must prove wire identity, admission, process exit and recovery.
+    private static async Task RunAbruptLossChildAsync(string pipe)
+    {
+        Assert.IsTrue(pipe.StartsWith("lively-contract-", StringComparison.Ordinal));
+        Assert.IsTrue(int.TryParse(Environment.GetEnvironmentVariable(ChildParentVariable), out int parentId));
+        Assert.AreNotEqual(Environment.ProcessId, parentId);
+        using var parent = Process.GetProcessById(parentId);
+        Assert.IsFalse(parent.HasExited);
+        using var fixture = new PipeFixture(pipe);
+        int admitted = 0;
+        fixture.Desktop.Stats = _ => Task.FromResult(new GetCoreStatsResponse
+        {
+            BaseDirectory = pipe,
+            AssemblyVersion = Environment.ProcessId.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            IsCoreInitialized = Volatile.Read(ref admitted) != 0
+        });
+        fixture.Desktop.Create = async (request, context) =>
+        {
+            if (request.FilePath != pipe)
+                throw new RpcException(new Status(StatusCode.InvalidArgument, "Wrong synthetic marker."));
+            Interlocked.Increment(ref admitted);
+            await Task.Delay(Timeout.InfiniteTimeSpan, context.CancellationToken);
+            return new CreateWallpaperResponse();
+        };
+        // No indefinite child if the parent fails to reach its termination step.
+        using var guard = new CancellationTokenSource(TimeSpan.FromSeconds(90));
+        try { await parent.WaitForExitAsync(guard.Token); }
+        catch (OperationCanceledException) when (guard.IsCancellationRequested) { }
+        Assert.Fail("Synthetic server was not terminated by its owning test.");
+    }
+
+    [TestMethod]
+    public async Task ActualPipeAbruptOwnedServerExitFailsAdmittedCallAndRecovers()
+    {
+        var childPipe = Environment.GetEnvironmentVariable(ChildPipeVariable);
+        if (!string.IsNullOrEmpty(childPipe))
+        {
+            await RunAbruptLossChildAsync(childPipe);
+            return;
+        }
+
+        Assert.IsTrue(OperatingSystem.IsWindows());
+        var pipe = "lively-contract-" + Guid.NewGuid().ToString("N");
+        var executable = Environment.ProcessPath ?? throw new InvalidOperationException("Missing test executable path.");
+        var info = new ProcessStartInfo(executable)
+        {
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true
+        };
+        if (string.Equals(Path.GetFileNameWithoutExtension(executable), "dotnet", StringComparison.OrdinalIgnoreCase))
+            info.ArgumentList.Add(typeof(NamedPipeTransportTests).Assembly.Location);
+        info.ArgumentList.Add("--filter");
+        info.ArgumentList.Add("FullyQualifiedName=" + typeof(NamedPipeTransportTests).FullName + "." +
+            nameof(ActualPipeAbruptOwnedServerExitFailsAdmittedCallAndRecovers));
+        info.Environment[ChildPipeVariable] = pipe;
+        info.Environment[ChildParentVariable] = Environment.ProcessId.ToString(System.Globalization.CultureInfo.InvariantCulture);
+
+        using var child = Process.Start(info) ?? throw new InvalidOperationException("Synthetic server process did not start.");
+        var stdout = child.StandardOutput.ReadToEndAsync();
+        var stderr = child.StandardError.ReadToEndAsync();
+        try
+        {
+            var client = new DesktopService.DesktopServiceClient(CreateSyntheticChannel(pipe, 15000));
+            var identity = await BoundedUnaryCall.RunAsync(
+                token => client.GetCoreStatsAsync(new Empty(), cancellationToken: token), Guard);
+            Assert.AreEqual(pipe, identity.BaseDirectory);
+            Assert.AreEqual(child.Id.ToString(System.Globalization.CultureInfo.InvariantCulture), identity.AssemblyVersion);
+            Assert.IsFalse(identity.IsCoreInitialized);
+
+            using var cancellation = new CancellationTokenSource();
+            using var pending = client.CreateWallpaperAsync(new CreateWallpaperRequest { FilePath = pipe },
+                cancellationToken: cancellation.Token);
+            try
+            {
+                using var admissionGuard = new CancellationTokenSource(Guard);
+                while (true)
+                {
+                    admissionGuard.Token.ThrowIfCancellationRequested();
+                    var stats = await BoundedUnaryCall.RunAsync(
+                        token => client.GetCoreStatsAsync(new Empty(), cancellationToken: token), TimeSpan.FromSeconds(3));
+                    Assert.AreEqual(identity.AssemblyVersion, stats.AssemblyVersion);
+                    if (stats.IsCoreInitialized)
+                        break;
+                    await Task.Delay(100, admissionGuard.Token);
+                }
+                Assert.IsFalse(pending.ResponseAsync.IsCompleted);
+                // Never terminate by name; only the child returned by Process.Start.
+                child.Kill();
+                await child.WaitForExitAsync().WaitAsync(Guard);
+                var error = await Assert.ThrowsExactlyAsync<RpcException>(() => pending.ResponseAsync.WaitAsync(Guard));
+                Assert.AreEqual(StatusCode.Unavailable, error.StatusCode);
+            }
+            finally { cancellation.Cancel(); }
+
+            using var replacement = new PipeFixture(pipe);
+            var recovered = await BoundedUnaryCall.RunAsync(
+                token => client.GetCoreStatsAsync(new Empty(), cancellationToken: token), Guard);
+            Assert.AreEqual("synthetic-library", recovered.BaseDirectory);
+            Assert.AreEqual("1.2.3", recovered.AssemblyVersion);
+            Assert.IsTrue(recovered.IsCoreInitialized);
+            await replacement.Lifetime.Stop().WaitAsync(Guard);
+        }
+        finally
+        {
+            if (!child.HasExited)
+                child.Kill();
+            await child.WaitForExitAsync().WaitAsync(Guard);
+            await Task.WhenAll(stdout, stderr).WaitAsync(Guard);
         }
     }
 }
