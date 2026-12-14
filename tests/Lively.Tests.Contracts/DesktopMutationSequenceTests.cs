@@ -303,4 +303,101 @@ public sealed class DesktopMutationSequenceTests
         Assert.AreSame(expected, error);
         Assert.AreEqual(1, gate.CurrentCount);
     }
+
+    [TestMethod]
+    public async Task ShutdownAdmissionHasOneConcurrentWinner()
+    {
+        var lifetime = new DesktopMutationLifetime();
+        Assert.IsFalse(lifetime.IsStopping);
+        var results = await Task.WhenAll(Enumerable.Range(0, 32)
+            .Select(_ => Task.Run(lifetime.TryBeginShutdown))).WaitAsync(Guard);
+        Assert.AreEqual(1, results.Count(x => x));
+        Assert.IsTrue(lifetime.IsStopping);
+        Assert.IsFalse(lifetime.TryBeginShutdown());
+    }
+
+    [TestMethod]
+    public async Task ExitRefreshForRemovedInstanceIsSkippedAfterMutation()
+    {
+        using var gate = new SemaphoreSlim(1, 1);
+        var lifetime = new DesktopMutationLifetime();
+        var exited = new object();
+        var active = new List<object> { exited };
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var removal = DesktopMutationSequence.RunAsync(gate, async () =>
+        {
+            await release.Task;
+            active.Remove(exited);
+            active.Add(new object());
+        });
+        var refresh = lifetime.RefreshExitedAsync(gate, active, exited,
+            () => throw new InvalidOperationException("Stale exit refresh."));
+        try
+        {
+            Assert.IsFalse(refresh.IsCompleted);
+        }
+        finally
+        {
+            release.TrySetResult();
+            await Task.WhenAll(removal, refresh).WaitAsync(Guard);
+        }
+        Assert.AreEqual(1, active.Count);
+        Assert.AreEqual(1, gate.CurrentCount);
+    }
+
+    [TestMethod]
+    public async Task NaturalExitRefreshRunsForRetainedInstanceUnderGate()
+    {
+        using var gate = new SemaphoreSlim(1, 1);
+        var lifetime = new DesktopMutationLifetime();
+        var exited = new object();
+        var active = new List<object> { exited };
+        var calls = 0;
+        await lifetime.RefreshExitedAsync(gate, active, exited, () =>
+        {
+            Assert.AreEqual(0, gate.CurrentCount);
+            calls++;
+        }).WaitAsync(Guard);
+        Assert.AreEqual(1, calls);
+        Assert.AreSame(exited, active.Single());
+        Assert.AreEqual(1, gate.CurrentCount);
+    }
+
+    [TestMethod]
+    public async Task QueuedExitRefreshSkipsAfterShutdownBegins()
+    {
+        using var gate = new SemaphoreSlim(1, 1);
+        var lifetime = new DesktopMutationLifetime();
+        var exited = new object();
+        var active = new List<object> { exited };
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var mutation = DesktopMutationSequence.RunAsync(gate, () => release.Task);
+        var refresh = lifetime.RefreshExitedAsync(gate, active, exited,
+            () => throw new InvalidOperationException("Refresh after shutdown."));
+        try
+        {
+            Assert.IsFalse(refresh.IsCompleted);
+            Assert.IsTrue(lifetime.TryBeginShutdown());
+        }
+        finally
+        {
+            release.TrySetResult();
+            await Task.WhenAll(mutation, refresh).WaitAsync(Guard);
+        }
+        Assert.AreEqual(1, gate.CurrentCount);
+    }
+
+    [TestMethod]
+    public async Task ExitRefreshFailureReleasesMutationGate()
+    {
+        using var gate = new SemaphoreSlim(1, 1);
+        var lifetime = new DesktopMutationLifetime();
+        var exited = new object();
+        var active = new List<object> { exited };
+        var failure = new InvalidOperationException("Synthetic refresh failure.");
+        var observed = await Assert.ThrowsExactlyAsync<InvalidOperationException>(() =>
+            lifetime.RefreshExitedAsync(gate, active, exited, () => throw failure).WaitAsync(Guard));
+        Assert.AreSame(failure, observed);
+        Assert.AreEqual(1, gate.CurrentCount);
+    }
 }

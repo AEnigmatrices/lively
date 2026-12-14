@@ -52,7 +52,8 @@ namespace Lively.Core
         private void PublishWallpaperMembership() => publishedWallpapers.Publish(wallpapers);
         private IntPtr workerW, progman, shellDLL_DefView, original_WorkerW;
         public IntPtr DesktopWorkerW => workerW;
-        private volatile bool disposedValue;
+        private readonly DesktopMutationLifetime mutationLifetime = new();
+        private bool disposedValue => mutationLifetime.IsStopping;
         private bool isRaisedDesktopWithLayeredShellView;
         /// <summary>
         /// Set wallpaper as child of WorkerW.
@@ -516,7 +517,7 @@ namespace Lively.Core
 
         private void Wallpaper_Loaded(object sender, EventArgs e)
         {
-            if (sender is IWallpaper wallpaper && wallpaper.IsLoaded && !wallpaper.IsExited &&
+            if (!disposedValue && sender is IWallpaper wallpaper && wallpaper.IsLoaded && !wallpaper.IsExited &&
                 activationGates.TryGetValue(wallpaper, out var activation) && activation.MarkLoaded())
                 _ = ApplyWallpaperActivationAsync(wallpaper, activation);
         }
@@ -531,14 +532,27 @@ namespace Lively.Core
             wallpaper.Loaded -= Wallpaper_Loaded;
         }
 
-        private void Wallpaper_Exited(object sender, EventArgs e)
+        private async void Wallpaper_Exited(object sender, EventArgs e)
         {
-            if (sender is IWallpaper wallpaper)
+            if (sender is not IWallpaper wallpaper)
+                return;
+
+            // Retire synchronously: process shutdown must not wait for a
+            // refresh callback that may need the desktop mutation gate.
+            RetireWallpaperActivation(wallpaper);
+            wallpaper.Exited -= Wallpaper_Exited;
+            if (disposedValue)
+                return;
+
+            try
             {
-                RetireWallpaperActivation(wallpaper);
-                wallpaper.Exited -= Wallpaper_Exited;
+                await mutationLifetime.RefreshExitedAsync(semaphoreSlimWallpaperLoadingLock,
+                    wallpapers, wallpaper, RefreshDesktop);
             }
-            RefreshDesktop();
+            catch (Exception error)
+            {
+                Logger.Error(error, "Wallpaper exit refresh failed.");
+            }
         }
 
         private bool CanApplyWallpaperActivation(IWallpaper wallpaper, WallpaperActivationGate activation) =>
@@ -1103,8 +1117,14 @@ namespace Lively.Core
                 if (before != wallpapers.Count)
                 {
                     PublishWallpaperMembership();
-                    if (fireEvent && !disposedValue)
-                        WallpaperChanged?.Invoke(this, EventArgs.Empty);
+                    if (!disposedValue)
+                    {
+                        // Explicit removal owns its refresh. Any queued exit
+                        // callback for a removed instance becomes obsolete.
+                        RefreshDesktop();
+                        if (fireEvent)
+                            WallpaperChanged?.Invoke(this, EventArgs.Empty);
+                    }
                 }
             }
         }
@@ -1139,6 +1159,7 @@ namespace Lively.Core
                 PublishWallpaperMembership();
                 try { WallpaperAttachmentTransaction.RetryCleanup(pendingWallpaperCleanup, DisposeStagedWallpaper); }
                 catch (Exception error) { Logger.Error(error, "Pending wallpaper shutdown cleanup failed."); }
+                RefreshDesktop();
             }
             finally
             {
@@ -1148,6 +1169,9 @@ namespace Lively.Core
 
         public void SendMessageWallpaper(string info_path, IpcMessage msg)
         {
+            if (disposedValue)
+                return;
+
             foreach (var item in Wallpapers)
             {
                 if (item.Model.LivelyInfoFolderPath == info_path)
@@ -1157,6 +1181,9 @@ namespace Lively.Core
 
         public void SendMessageWallpaper(DisplayMonitor display, string info_path, IpcMessage msg)
         {
+            if (disposedValue)
+                return;
+
             foreach (var item in Wallpapers)
             {
                 if (display != null && item.Screen.Equals(display) && info_path == item.Model.LivelyInfoFolderPath)
@@ -1311,6 +1338,9 @@ namespace Lively.Core
 
         private void RawInput_MouseMoveRaw(object sender, MouseRawArgs e)
         {
+            if (disposedValue)
+                return;
+
             // Don't forward when not on desktop unless configured.
             if (userSettings.Settings.InputForward == InputForwardMode.off || !IsDesktop() && !userSettings.Settings.MouseInputMovAlways)
                 return;
@@ -1327,6 +1357,9 @@ namespace Lively.Core
 
         private void RawInput_MouseDownRaw(object sender, MouseClickRawArgs e)
         {
+            if (disposedValue)
+                return;
+
             if (userSettings.Settings.InputForward == InputForwardMode.off || !IsDesktop())
                 return;
 
@@ -1352,6 +1385,9 @@ namespace Lively.Core
 
         private void RawInput_MouseUpRaw(object sender, MouseClickRawArgs e)
         {
+            if (disposedValue)
+                return;
+
             if (userSettings.Settings.InputForward == InputForwardMode.off || !IsDesktop())
                 return;
 
@@ -1377,6 +1413,9 @@ namespace Lively.Core
 
         private void RawInput_KeyboardClickRaw(object sender, KeyboardClickRawArgs e)
         {
+            if (disposedValue)
+                return;
+
             try
             {
                 // Don't forward when not on desktop.
@@ -1426,6 +1465,9 @@ namespace Lively.Core
 
         private void Playback_WallpaperControlChanged(object sender, WallpaperControlEventArgs e)
         {
+            if (disposedValue)
+                return;
+
             try
             {
                 foreach (var wallpaper in Wallpapers)
@@ -1456,6 +1498,9 @@ namespace Lively.Core
 
         public void StartScreensaverIdleTimer(uint idleTime)
         {
+            if (disposedValue)
+                return;
+
             if (idleTime == 0)
             {
                 StopScreensaverIdleTimer();
@@ -1470,6 +1515,9 @@ namespace Lively.Core
 
         public void StopScreensaverIdleTimer()
         {
+            if (disposedValue)
+                return;
+
             if (screensaverIdleTimer.Enabled)
             {
                 Logger.Info("Stopping screensaver idle wait..");
@@ -1479,12 +1527,15 @@ namespace Lively.Core
 
         private async void ScreensaverIdleTimer_Elapsed(object sender, System.Timers.ElapsedEventArgs e)
         {
+            if (disposedValue)
+                return;
+
             try
             {
                 // Only start if input idle, non exclusive window and smtc media playback.
                 if (SystemIdleUtil.GetLastInputTime() >= screensaverIdleWaitTime
                     && !SystemIdleUtil.IsExclusiveFullScreenAppRunning()
-                    && !await SystemIdleUtil.IsSmtcPlayingAsync())
+                    && !await SystemIdleUtil.IsSmtcPlayingAsync() && !disposedValue)
                 {
                     // Use one membership snapshot for this entire audio-session decision.
                     var currentWallpapers = Wallpapers;
@@ -1493,7 +1544,8 @@ namespace Lively.Core
                         SystemIdleUtil.GetActiveAudioSessionPids().All(p => currentWallpapers.Any(w => w.Pid != null && w.Pid == p)))
                     {
                         // All audio is from wallpapers.
-                        await screensaver.StartAsync(userSettings.Settings.ScreensaverFadeIn);
+                        if (!disposedValue)
+                            await screensaver.StartAsync(userSettings.Settings.ScreensaverFadeIn);
                     }
                     else
                     {
@@ -1523,30 +1575,35 @@ namespace Lively.Core
 
         protected virtual void Dispose(bool disposing)
         {
-            if (!disposedValue)
+            if (!mutationLifetime.TryBeginShutdown())
+                return;
+
+            if (disposing)
             {
-                disposedValue = true;
-                if (disposing)
+                WallpaperChanged -= SetupDesktop_WallpaperChanged;
+                SystemEvents.SessionSwitch -= SystemEvents_SessionSwitch;
+                displayManager.DisplayUpdated -= DisplaySettingsChanged_Hwnd;
+                WndProc.TaskbarCreated -= WndProc_TaskbarCreated;
+                playback.WallpaperControlChanged -= Playback_WallpaperControlChanged;
+                rawInput.MouseMoveRaw -= RawInput_MouseMoveRaw;
+                rawInput.MouseDownRaw -= RawInput_MouseDownRaw;
+                rawInput.MouseUpRaw -= RawInput_MouseUpRaw;
+                rawInput.KeyboardClickRaw -= RawInput_KeyboardClickRaw;
+                screensaverIdleTimer.Elapsed -= ScreensaverIdleTimer_Elapsed;
+
+                // Even a busy mutation must no longer apply its activation
+                // effects. Concurrent new registrations also see IsStopping
+                // at the next attachment/application validity check.
+                foreach (var entry in activationGates)
+                    entry.Value.Retire();
+
+                if (workerWHook != null)
                 {
-                    WallpaperChanged -= SetupDesktop_WallpaperChanged;
-                    SystemEvents.SessionSwitch -= SystemEvents_SessionSwitch;
-                    displayManager.DisplayUpdated -= DisplaySettingsChanged_Hwnd;
-                    WndProc.TaskbarCreated -= WndProc_TaskbarCreated;
-                    if (workerWHook != null)
-                    {
-                        workerWHook.EventReceived -= WorkerWHook_EventReceived;
-                        workerWHook.Dispose();
-                    }
-                    screensaverIdleTimer?.Dispose();
-                    CloseWallpapersForShutdown();
-                    RefreshDesktop();
-
-                    //not required.. (need to restart if used.)
-                    //NativeMethods.SendMessage(workerw, (int)NativeMethods.WM.CLOSE, IntPtr.Zero, IntPtr.Zero);
+                    workerWHook.EventReceived -= WorkerWHook_EventReceived;
+                    workerWHook.Dispose();
                 }
-
-                // TODO: free unmanaged resources (unmanaged objects) and override finalizer
-                // TODO: set large fields to null
+                screensaverIdleTimer.Dispose();
+                CloseWallpapersForShutdown();
             }
         }
 

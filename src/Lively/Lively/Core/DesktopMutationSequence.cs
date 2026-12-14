@@ -6,6 +6,29 @@ using System.Threading.Tasks;
 
 namespace Lively.Core
 {
+    // Stop admission once, including concurrent Dispose callers. The gate is
+    // still owned by the desktop; this flag is not a completed-shutdown signal.
+    internal sealed class DesktopMutationLifetime
+    {
+        private int stopping;
+
+        internal bool IsStopping => Volatile.Read(ref stopping) != 0;
+
+        internal bool TryBeginShutdown() => Interlocked.Exchange(ref stopping, 1) == 0;
+
+        internal Task RefreshExitedAsync<T>(SemaphoreSlim gate, List<T> active, T exited, Action refresh)
+            where T : class
+        {
+            return DesktopMutationSequence.RunIfAsync(gate,
+                () => !IsStopping && active.Any(item => ReferenceEquals(item, exited)),
+                () =>
+                {
+                    refresh();
+                    return Task.CompletedTask;
+                });
+        }
+    }
+
     internal static class DesktopMutationSequence
     {
         // Do not change synchronization context: the desktop caller may own a dispatcher.
