@@ -353,3 +353,5 @@ B8.3e.1 verified membership snapshot evidence at 1684c9e, run 49220122443 (353 c
 B8.3e.2 shell recovery verified at 427f674, run 49222667141 (357 contracts). B8.3e.3 candidate serializes final activation side effects against ordinary desktop mutations; process-exit refresh, shutdown coordination and native acceptance remain open.
 
 B8.3e.3 final activation verification at d626cb0, run 49223664046 (361 contracts). B8.3e.4 candidate serializes natural exit refresh and guards shutdown admission; application-level drain, native acceptance and individual IPC lifetime remain open.
+
+B8.3e.4 verified exit/admission at c3ec0d9, run 49225454510 (366 contracts). B8.3e.5 candidate introduces asynchronous desktop drain and dispatcher-owned application quit, retaining watchdog fallback and no native acceptance claim.

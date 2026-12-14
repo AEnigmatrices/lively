@@ -1132,12 +1132,12 @@ namespace Lively.Core
         // IDisposable runs during application shutdown. Do not wait for a gate
         // held by an async continuation that may require this dispatcher.
         // If busy, the independent watchdog still owns registered processes.
-        private void CloseWallpapersForShutdown()
+        private bool CloseWallpapersForShutdown()
         {
             if (!semaphoreSlimWallpaperLoadingLock.Wait(0))
             {
                 Logger.Warn("Desktop mutation in progress during shutdown; watchdog retains registered process cleanup.");
-                return;
+                return false;
             }
             try
             {
@@ -1160,6 +1160,7 @@ namespace Lively.Core
                 try { WallpaperAttachmentTransaction.RetryCleanup(pendingWallpaperCleanup, DisposeStagedWallpaper); }
                 catch (Exception error) { Logger.Error(error, "Pending wallpaper shutdown cleanup failed."); }
                 RefreshDesktop();
+                return wallpapers.Count == 0 && pendingWallpaperCleanup.Count == 0;
             }
             finally
             {
@@ -1573,37 +1574,74 @@ namespace Lively.Core
         private static bool IsWindows7 => 
             Environment.OSVersion.Version.Major == 6 && Environment.OSVersion.Version.Minor == 1;
 
+        // Called from the dispatcher before service-provider disposal. Stop
+        // admission immediately, then await the existing mutation and drain
+        // active plus staged ownership without publishing an empty saved layout.
+        public Task<bool> ShutdownAsync(CancellationToken cancellationToken) =>
+            mutationLifetime.DrainAsync(semaphoreSlimWallpaperLoadingLock, StopDesktopSources,
+                async () =>
+                {
+                    var errors = new List<Exception>();
+                    try { await CloseWallpapersCoreAsync(_ => true, false); }
+                    catch (Exception error) { errors.Add(error); }
+                    try { await WallpaperAttachmentTransaction.RetryCleanupAsync(pendingWallpaperCleanup, DisposeStagedWallpaperAsync); }
+                    catch (Exception error) { errors.Add(error); }
+                    try { RefreshDesktop(); }
+                    catch (Exception error) { errors.Add(error); }
+                    WallpaperRemoval.ThrowFailures(errors);
+                    return wallpapers.Count == 0 && pendingWallpaperCleanup.Count == 0;
+                }, cancellationToken);
+
+        private void StopDesktopSources()
+        {
+            WallpaperChanged -= SetupDesktop_WallpaperChanged;
+            SystemEvents.SessionSwitch -= SystemEvents_SessionSwitch;
+            displayManager.DisplayUpdated -= DisplaySettingsChanged_Hwnd;
+            WndProc.TaskbarCreated -= WndProc_TaskbarCreated;
+            playback.WallpaperControlChanged -= Playback_WallpaperControlChanged;
+            rawInput.MouseMoveRaw -= RawInput_MouseMoveRaw;
+            rawInput.MouseDownRaw -= RawInput_MouseDownRaw;
+            rawInput.MouseUpRaw -= RawInput_MouseUpRaw;
+            rawInput.KeyboardClickRaw -= RawInput_KeyboardClickRaw;
+            screensaverIdleTimer.Elapsed -= ScreensaverIdleTimer_Elapsed;
+
+            // Even a busy mutation must no longer apply its activation
+            // effects. Concurrent new registrations also see IsStopping
+            // at the next attachment/application validity check.
+            foreach (var entry in activationGates)
+                entry.Value.Retire();
+
+            if (workerWHook != null)
+            {
+                workerWHook.EventReceived -= WorkerWHook_EventReceived;
+                workerWHook.Dispose();
+            }
+            screensaverIdleTimer.Dispose();
+        }
+
         protected virtual void Dispose(bool disposing)
         {
+            // The normal application path has already awaited ShutdownAsync.
+            // Preserve a non-waiting synchronous fallback for direct disposal.
             if (!mutationLifetime.TryBeginShutdown())
                 return;
 
-            if (disposing)
+            bool drained = false;
+            try
             {
-                WallpaperChanged -= SetupDesktop_WallpaperChanged;
-                SystemEvents.SessionSwitch -= SystemEvents_SessionSwitch;
-                displayManager.DisplayUpdated -= DisplaySettingsChanged_Hwnd;
-                WndProc.TaskbarCreated -= WndProc_TaskbarCreated;
-                playback.WallpaperControlChanged -= Playback_WallpaperControlChanged;
-                rawInput.MouseMoveRaw -= RawInput_MouseMoveRaw;
-                rawInput.MouseDownRaw -= RawInput_MouseDownRaw;
-                rawInput.MouseUpRaw -= RawInput_MouseUpRaw;
-                rawInput.KeyboardClickRaw -= RawInput_KeyboardClickRaw;
-                screensaverIdleTimer.Elapsed -= ScreensaverIdleTimer_Elapsed;
-
-                // Even a busy mutation must no longer apply its activation
-                // effects. Concurrent new registrations also see IsStopping
-                // at the next attachment/application validity check.
-                foreach (var entry in activationGates)
-                    entry.Value.Retire();
-
-                if (workerWHook != null)
+                if (disposing)
                 {
-                    workerWHook.EventReceived -= WorkerWHook_EventReceived;
-                    workerWHook.Dispose();
+                    StopDesktopSources();
+                    drained = CloseWallpapersForShutdown();
                 }
-                screensaverIdleTimer.Dispose();
-                CloseWallpapersForShutdown();
+            }
+            catch (Exception error)
+            {
+                Logger.Error(error, "Synchronous desktop shutdown failed.");
+            }
+            finally
+            {
+                mutationLifetime.CompleteShutdown(drained);
             }
         }
 

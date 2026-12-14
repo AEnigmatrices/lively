@@ -32,6 +32,7 @@
     <Compile Include="../../src/Lively/Lively/Core/Wallpapers/PlayerOutputRequest.cs" Link="PlayerOutputRequest.cs" />
     <Compile Include="../../src/Lively/Lively/Core/Wallpapers/PlayerInputStream.cs" Link="PlayerInputStream.cs" />
     <Compile Include="../../src/Lively/Lively/Core/DesktopMutationSequence.cs" Link="DesktopMutationSequence.cs" />
+    <Compile Include="../../src/Lively/Lively/Core/ApplicationShutdownSequence.cs" Link="ApplicationShutdownSequence.cs" />
     <Compile Include="../../src/Lively/Lively/Core/WallpaperAttachmentTransaction.cs" Link="WallpaperAttachmentTransaction.cs" />
     <Compile Include="../../src/Lively/Lively/Core/WallpaperActivationGate.cs" Link="WallpaperActivationGate.cs" />
     <Compile Include="../../src/Lively/Lively/Core/WallpaperRemoval.cs" Link="WallpaperRemoval.cs" />

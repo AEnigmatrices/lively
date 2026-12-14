@@ -11,10 +11,43 @@ namespace Lively.Core
     internal sealed class DesktopMutationLifetime
     {
         private int stopping;
+        private readonly TaskCompletionSource<bool> shutdownCompletion =
+            new(TaskCreationOptions.RunContinuationsAsynchronously);
 
         internal bool IsStopping => Volatile.Read(ref stopping) != 0;
 
         internal bool TryBeginShutdown() => Interlocked.Exchange(ref stopping, 1) == 0;
+
+        internal void CompleteShutdown(bool drained) => shutdownCompletion.TrySetResult(drained);
+
+        internal async Task<bool> DrainAsync(SemaphoreSlim gate, Action stopSources,
+            Func<Task<bool>> cleanup, CancellationToken cancellationToken)
+        {
+            if (TryBeginShutdown())
+            {
+                try
+                {
+                    stopSources();
+                    // Cancellation only abandons a queued gate acquisition.
+                    // Once cleanup starts it retains ownership until it settles.
+                    await gate.WaitAsync(cancellationToken);
+                    try
+                    {
+                        CompleteShutdown(await cleanup());
+                    }
+                    finally
+                    {
+                        gate.Release();
+                    }
+                }
+                catch (Exception error)
+                {
+                    shutdownCompletion.TrySetException(error);
+                }
+            }
+
+            return await shutdownCompletion.Task;
+        }
 
         internal Task RefreshExitedAsync<T>(SemaphoreSlim gate, List<T> active, T exited, Action refresh)
             where T : class

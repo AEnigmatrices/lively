@@ -122,6 +122,7 @@ namespace Lively.Commandline
             if (opts.ShutdownApp != null)
             {
                 App.QuitApp();
+                return;
             }
 
             if (opts.RestartApp != null)

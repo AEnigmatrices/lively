@@ -43,6 +43,8 @@ namespace Lively
     {
         private static readonly NLog.Logger Logger = NLog.LogManager.GetCurrentClassLogger();
         private readonly NamedPipeServer grpcServer;
+        private readonly IDesktopCore desktopCore;
+        private int quitRequested;
         // Intentionally retained until OS process teardown, including shutdown of background writers.
         private static CoreInstanceLease instanceLease;
 
@@ -136,6 +138,7 @@ namespace Lively
             //App() -> OnStartup() -> App.Startup event.
             _serviceProvider = ConfigureServices();
             var userSettings = Services.GetRequiredService<IUserSettingsService>();
+            desktopCore = Services.GetRequiredService<IDesktopCore>();
             grpcServer = ConfigureGrpcServer();
 
             try
@@ -358,14 +361,35 @@ namespace Lively
 
         public static void QuitApp()
         {
+            if (Current is not App app || Interlocked.Exchange(ref app.quitRequested, 1) != 0)
+                return;
+
+            // Always queue, including RPC and startup callers. Do not block the
+            // dispatcher or dispose a server from inside its own request handler.
+            _ = app.Dispatcher.BeginInvoke(DispatcherPriority.Normal, new Action(async () =>
+                await app.QuitCoreAsync()));
+        }
+
+        private async Task QuitCoreAsync()
+        {
             try
             {
-                ((ServiceProvider)App.Services)?.Dispose();
+                // Closing the last window during dependency disposal must not
+                // end the dispatcher before our explicit shutdown boundary.
+                ShutdownMode = System.Windows.ShutdownMode.OnExplicitShutdown;
+                await ApplicationShutdownSequence.RunAsync(
+                    token => desktopCore?.ShutdownAsync(token) ?? Task.FromResult(true),
+                    () => Task.Run(() => grpcServer?.Dispose()),
+                    () => (_serviceProvider as ServiceProvider)?.Dispose(),
+                    TimeSpan.FromSeconds(30),
+                    error => Logger.Error(error, "Application shutdown incomplete; watchdog retains registered processes."),
+                    Shutdown);
             }
-            catch (InvalidOperationException) { /* not initialised */ }
-            ((App)Current).grpcServer?.Dispose();
-            // Shutdown needs to be called from dispatcher.
-            Application.Current.Dispatcher.Invoke(Application.Current.Shutdown);
+            catch (Exception error)
+            {
+                Logger.Error(error, "Application quit failed.");
+                Shutdown();
+            }
         }
     }
 }

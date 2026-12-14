@@ -3,6 +3,7 @@ using Lively.Models.Enums;
 using Lively.Models.Message;
 using System;
 using System.Collections.ObjectModel;
+using System.Threading;
 using System.Threading.Tasks;
 
 namespace Lively.Core
@@ -14,6 +15,7 @@ namespace Lively.Core
         /// Stable snapshot of running wallpaper membership. Instances themselves remain mutable.
         /// </summary>
         ReadOnlyCollection<IWallpaper> Wallpapers { get; }
+        Task<bool> ShutdownAsync(CancellationToken cancellationToken);
         Task CloseAllWallpapersAsync();
         Task CloseWallpaperAsync(LibraryModel wp);
         Task CloseWallpaperAsync(DisplayMonitor display);
