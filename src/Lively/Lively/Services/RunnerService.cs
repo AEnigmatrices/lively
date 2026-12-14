@@ -26,7 +26,8 @@ namespace Lively.Services
         private readonly IWatchdogService watchdog;
         private readonly object uiGate = new();
         private readonly UiMainTransition mainTransition = new();
-        private bool disposedValue;
+        private readonly UiShutdownDrain shutdownDrain;
+        private bool drainingOwnedUi;
         private readonly IDisplayManager displayManager;
         private bool _isFirstRun = true;
         private NativeMethods.RECT prevWindowRect = new() { Left = 50, Top = 50, Right = 925, Bottom = 925 };
@@ -36,6 +37,7 @@ namespace Lively.Services
         {
             this.displayManager = displayManager;
             this.watchdog = watchdog;
+            shutdownDrain = new UiShutdownDrain(DrainOwnedUiAsync);
 
             if (UAC.IsElevated)
             {
@@ -61,7 +63,7 @@ namespace Lively.Services
         {
             lock (uiGate)
             {
-                if (disposedValue || mainTransition.IsActive)
+                if (shutdownDrain.IsSealed || mainTransition.IsActive)
                     return;
                 try
                 {
@@ -87,7 +89,7 @@ namespace Lively.Services
             bool admitted;
             lock (uiGate)
             {
-                if (disposedValue)
+                if (shutdownDrain.IsSealed)
                     return;
                 if (!mainTransition.IsActive && processUI == null)
                 {
@@ -127,7 +129,7 @@ namespace Lively.Services
                         // Exited callbacks defer release while this reservation
                         // is active. Recheck even if the stop attempt failed.
                         bool released = ReleaseExitedUi(child);
-                        if (released && mainTransition.RestartRequested && !disposedValue)
+                        if (released && mainTransition.RestartRequested && !shutdownDrain.IsSealed)
                             ShowUI(startArgs, null, allowDuringTransition: true);
                     }
                     catch (Exception error) { Logger.Error(error, "UI transition cleanup failed."); }
@@ -140,7 +142,7 @@ namespace Lively.Services
         {
             lock (uiGate)
             {
-                if (!disposedValue && !mainTransition.IsActive && processUI != null)
+                if (!shutdownDrain.IsSealed && !mainTransition.IsActive && processUI != null)
                     SaveWindowRect(processUI);
             }
         }
@@ -149,7 +151,7 @@ namespace Lively.Services
         {
             lock (uiGate)
             {
-                if (!disposedValue && !mainTransition.IsActive && processUI != null)
+                if (!shutdownDrain.IsSealed && !mainTransition.IsActive && processUI != null)
                     QueueMainCommand(isBusy ? "LM SHOWBUSY" : "LM HIDEBUSY");
             }
         }
@@ -159,7 +161,7 @@ namespace Lively.Services
             get
             {
                 lock (uiGate)
-                    return disposedValue || mainTransition.IsActive
+                    return shutdownDrain.IsSealed || mainTransition.IsActive
                         ? IntPtr.Zero : processUI?.MainWindowHandle ?? IntPtr.Zero;
             }
         }
@@ -170,7 +172,7 @@ namespace Lively.Services
         {
             lock (uiGate)
             {
-                if (disposedValue || (mainTransition.IsActive && !allowDuringTransition))
+                if (shutdownDrain.IsSealed || (mainTransition.IsActive && !allowDuringTransition))
                     return;
                 try
                 {
@@ -346,7 +348,7 @@ namespace Lively.Services
             lock (uiGate)
             {
                 // The admitted stop uses this Process object outside the gate.
-                if (mainTransition.IsActive && ReferenceEquals(processUI, child))
+                if (drainingOwnedUi || (mainTransition.IsActive && ReferenceEquals(processUI, child)))
                     return;
                 try { ReleaseExitedUi(child); }
                 catch (Exception error) { Logger.Error(error); }
@@ -391,7 +393,7 @@ namespace Lively.Services
             lock (uiGate)
             {
                 // Do not touch a disposed, stopping or superseded process.
-                if (disposedValue || !ReferenceEquals(processUI, child) ||
+                if (shutdownDrain.IsSealed || !ReferenceEquals(processUI, child) ||
                     !ReferenceEquals(restoreTarget, child) || !ownedUi.Contains(child) || child.HasExited)
                     return true;
 
@@ -444,28 +446,58 @@ namespace Lively.Services
 
         #region dispose
 
-        protected virtual void Dispose(bool disposing)
+        internal void SealForShutdown() => shutdownDrain.Seal();
+
+        internal Task ShutdownAsync() => shutdownDrain.RunAsync();
+
+        private async Task DrainOwnedUiAsync()
         {
             Task pending;
             lock (uiGate)
             {
-                if (disposedValue)
-                    return;
-                disposedValue = true;
+                restoreTarget = null;
+                StopMainCommands();
                 pending = mainTransition.Completion;
             }
 
-            // Do not dispose an object still used by an admitted stop, or
-            // wait for its completion while holding the ownership gate.
-            pending.GetAwaiter().GetResult();
+            // This runs on the worker, never synchronously waits on the
+            // application dispatcher, and joins any admitted transition.
+            await pending.ConfigureAwait(false);
+
+            Process[] children;
             lock (uiGate)
             {
-                if (disposing)
-                {
-                    foreach (var child in ownedUi.Snapshot())
-                        StopOwnedUi(child, 0, false);
-                }
+                children = ownedUi.Snapshot();
+                drainingOwnedUi = true;
             }
+
+            try
+            {
+                UiShutdownDrain.DrainChildren(children,
+                    child => { StopChild(child, 0); },
+                    child =>
+                    {
+                        lock (uiGate)
+                            return ReleaseExitedUi(child);
+                    });
+            }
+            finally
+            {
+                lock (uiGate)
+                    drainingOwnedUi = false;
+            }
+        }
+
+        protected virtual void Dispose(bool disposing)
+        {
+            SealForShutdown();
+            if (!disposing)
+                return;
+
+            // Application shutdown already awaits this task before disposing
+            // dependencies. Preserve direct synchronous disposal as fallback.
+            try { ShutdownAsync().GetAwaiter().GetResult(); }
+            catch (Exception error) { Logger.Error(error, "UI shutdown incomplete."); }
         }
 
         public void Dispose()

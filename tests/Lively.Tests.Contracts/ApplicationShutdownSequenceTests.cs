@@ -268,4 +268,64 @@ public sealed class ApplicationShutdownSequenceTests
             screen.TrySetResult();
         }
     }
+
+    [TestMethod]
+    public async Task UiDrainMustCompleteBeforeDisposal()
+    {
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var order = new List<string>();
+        var shutdown = ApplicationShutdownSequence.RunAsync(token => Task.FromResult(true),
+            () => Task.CompletedTask, () => order.Add("dispose"), Guard,
+            error => order.Add("failure"), () => order.Add("shutdown"),
+            drainUi: () => release.Task);
+        try
+        {
+            Assert.IsFalse(shutdown.IsCompleted);
+            Assert.AreEqual(0, order.Count);
+        }
+        finally
+        {
+            release.TrySetResult();
+            await shutdown.WaitAsync(Guard);
+        }
+        CollectionAssert.AreEqual(new[] { "dispose", "shutdown" }, order);
+    }
+
+    [TestMethod]
+    public async Task UiDrainFailurePreventsDisposalAndOtherDrainsStillRun()
+    {
+        var failure = new InvalidOperationException("Synthetic UI drain fault.");
+        var order = new List<string>();
+        Exception? observed = null;
+        await ApplicationShutdownSequence.RunAsync(token =>
+        {
+            order.Add("desktop");
+            return Task.FromResult(true);
+        }, () => { order.Add("transport"); return Task.CompletedTask; },
+            () => order.Add("dispose"), Guard,
+            error => { observed = error; order.Add("failure"); }, () => order.Add("shutdown"),
+            () => { order.Add("screensaver"); return Task.CompletedTask; },
+            () => throw failure).WaitAsync(Guard);
+        Assert.AreSame(failure, observed);
+        CollectionAssert.AreEqual(new[] { "screensaver", "desktop", "transport", "failure", "shutdown" }, order);
+    }
+
+    [TestMethod]
+    public async Task PendingUiDrainUsesCombinedShutdownBudget()
+    {
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var order = new List<string>();
+        try
+        {
+            await ApplicationShutdownSequence.RunAsync(token => Task.FromResult(true),
+                () => Task.CompletedTask, () => order.Add("dispose"), TimeSpan.Zero,
+                error =>
+                {
+                    Assert.IsInstanceOfType<TimeoutException>(error);
+                    order.Add("failure");
+                }, () => order.Add("shutdown"), drainUi: () => release.Task).WaitAsync(Guard);
+            CollectionAssert.AreEqual(new[] { "failure", "shutdown" }, order);
+        }
+        finally { release.TrySetResult(); }
+    }
 }
