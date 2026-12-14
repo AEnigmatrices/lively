@@ -1,6 +1,7 @@
 ﻿using Google.Protobuf.WellKnownTypes;
 using Grpc.Core;
 using Lively.Common.Services;
+using Lively.Services;
 using Lively.Common.Helpers.Archive;
 using System;
 using Lively.Core;
@@ -85,7 +86,7 @@ namespace Lively.RPC
             }
         }
 
-        public override Task<Empty> SetSettings(SettingsDataModel req, ServerCallContext context)
+        public override async Task<Empty> SetSettings(SettingsDataModel req, ServerCallContext context)
         {
             string libraryRoot;
             try { libraryRoot = StartupStoragePolicy.RequireDefaultLibrary(req.WallpaperDir); }
@@ -214,21 +215,13 @@ namespace Lively.RPC
             userSettings.Settings.SelectedAudioOutputDisplay = displayManager.DisplayMonitors.FirstOrDefault(x => req.SelectedAudioOutputDisplay.DeviceId == x.DeviceId) ?? displayManager.PrimaryDisplayMonitor;
             userSettings.Settings.IsRestartAfterLockscreen = req.RestartAfterLockscreen;
 
-            try
-            {
-                return Task.FromResult(new Empty());
-            }
-            finally
-            {
-                lock (settingsWriteLock)
-                {
-                    userSettings.Save<SettingsModel>();
-                    if (restartRequired)
-                    {
-                        runner.RestartUI();
-                    }
-                }
-            }
+            // Persist before requesting replacement, but do not hold the
+            // settings write lock throughout the frontend exit wait.
+            lock (settingsWriteLock)
+                userSettings.Save<SettingsModel>();
+            if (restartRequired)
+                await RunnerService.RestartAsync(runner);
+            return new Empty();
         }
 
         public override Task<SettingsDataModel> GetSettings(Empty _, ServerCallContext context)

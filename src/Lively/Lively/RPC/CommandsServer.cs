@@ -2,6 +2,7 @@
 using Grpc.Core;
 using Lively.Commandline;
 using Lively.Common.Services;
+using Lively.Services;
 using Lively.Grpc.Common.Proto.Commands;
 using System;
 using System.Linq;
@@ -36,22 +37,22 @@ namespace Lively.RPC
             return Task.FromResult(new Empty());
         }
 
-        public override Task<Empty> CloseUI(Empty _, ServerCallContext context)
+        public override async Task<Empty> CloseUI(Empty _, ServerCallContext context)
         {
-            runner.CloseUI();
-            return Task.FromResult(new Empty());
+            await RunnerService.CloseAsync(runner);
+            return new Empty();
         }
 
-        public override Task<Empty> RestartUI(Empty _, ServerCallContext context)
+        public override async Task<Empty> RestartUI(Empty _, ServerCallContext context)
         {
-            runner.RestartUI();
-            return Task.FromResult(new Empty());
+            await RunnerService.RestartAsync(runner);
+            return new Empty();
         }
 
-        public override Task<Empty> RestartUIWithArgs(RestartRequest request, ServerCallContext context)
+        public override async Task<Empty> RestartUIWithArgs(RestartRequest request, ServerCallContext context)
         {
-            runner.RestartUI(request.StartArgs);
-            return Task.FromResult(new Empty());
+            await RunnerService.RestartAsync(runner, request.StartArgs);
+            return new Empty();
         }
 
         public override Task<Empty> ShowDebugger(Empty _, ServerCallContext context)

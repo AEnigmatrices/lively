@@ -90,4 +90,78 @@ public sealed class UiMainTransitionTests
         }
         finally { release.TrySetResult(); }
     }
+
+    [TestMethod]
+    public async Task AdmittedWorkerRunsOnceAndJoinersShareCompletion()
+    {
+        var gate = new object();
+        var transition = new UiMainTransition();
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        int runs = 0, replacements = 0;
+        Task first;
+        lock (gate)
+        {
+            Assert.IsTrue(transition.TryBegin(true, out first));
+            transition.Schedule(() =>
+            {
+                Interlocked.Increment(ref runs);
+                entered.TrySetResult();
+                release.Task.GetAwaiter().GetResult();
+                lock (gate)
+                {
+                    if (transition.RestartRequested)
+                        replacements++;
+                    transition.Complete();
+                }
+            });
+        }
+
+        try
+        {
+            await entered.Task.WaitAsync(Guard);
+            lock (gate)
+            {
+                Assert.IsFalse(transition.TryBegin(true, out var second));
+                Assert.AreSame(first, second);
+                Assert.IsFalse(transition.TryBegin(false, out var close));
+                Assert.AreSame(first, close);
+                Assert.ThrowsExactly<InvalidOperationException>(() =>
+                    transition.Schedule(() => Assert.Fail("Duplicate worker.")));
+                Assert.IsFalse(first.IsCompleted);
+            }
+        }
+        finally
+        {
+            release.TrySetResult();
+            await first.WaitAsync(Guard);
+        }
+        Assert.AreEqual(1, runs);
+        Assert.AreEqual(0, replacements);
+    }
+
+    [TestMethod]
+    public async Task WorkerCompletionAllowsNewTransitionAfterRetirement()
+    {
+        var gate = new object();
+        var transition = new UiMainTransition();
+        Assert.ThrowsExactly<InvalidOperationException>(() =>
+            transition.Schedule(() => Assert.Fail("Unadmitted worker.")));
+        Task first;
+        lock (gate)
+        {
+            Assert.IsTrue(transition.TryBegin(false, out first));
+            transition.Schedule(() => { lock (gate) transition.Complete(); });
+        }
+        await first.WaitAsync(Guard);
+        Task second;
+        lock (gate)
+        {
+            Assert.IsTrue(transition.TryBegin(true, out second));
+            Assert.AreNotSame(first, second);
+            transition.Schedule(() => { lock (gate) transition.Complete(); });
+        }
+        await second.WaitAsync(Guard);
+        Assert.IsFalse(transition.IsActive);
+    }
 }

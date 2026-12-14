@@ -76,49 +76,52 @@ namespace Lively.Services
             }
         }
 
-        public void RestartUI(string startArgs = null) => TransitionMainUi(true, startArgs);
+        public void RestartUI(string startArgs = null) => TransitionMainUiAsync(true, startArgs).GetAwaiter().GetResult();
 
-        public void CloseUI() => TransitionMainUi(false, null);
+        public void CloseUI() => TransitionMainUiAsync(false, null).GetAwaiter().GetResult();
 
-        // Keep the synchronous public completion contract for this slice,
-        // but never hold uiGate while waiting for the main process to exit.
-        private void TransitionMainUi(bool restart, string startArgs)
+        // Preserve IRunnerService for existing callers. Core's asynchronous
+        // entry points use the actual owned runner when available.
+        internal static Task CloseAsync(IRunnerService runner) =>
+            runner is RunnerService owned ? owned.TransitionMainUiAsync(false, null) : Task.Run(runner.CloseUI);
+
+        internal static Task RestartAsync(IRunnerService runner, string startArgs = null) =>
+            runner is RunnerService owned ? owned.TransitionMainUiAsync(true, startArgs) :
+                Task.Run(() => runner.RestartUI(startArgs));
+
+        private Task TransitionMainUiAsync(bool restart, string startArgs)
         {
-            Process child;
-            Task completion;
-            bool admitted;
             lock (uiGate)
             {
                 if (shutdownDrain.IsSealed)
-                    return;
-                if (!mainTransition.IsActive && processUI == null)
-                {
-                    if (restart)
-                        ShowUI(startArgs, null);
-                    return;
-                }
+                    return Task.CompletedTask;
+                if (!mainTransition.IsActive && processUI == null && !restart)
+                    return Task.CompletedTask;
 
-                admitted = mainTransition.TryBegin(restart, out completion);
-                child = processUI;
-                if (admitted)
-                {
-                    restoreTarget = null;
-                    StopMainCommands();
-                }
+                if (!mainTransition.TryBegin(restart, out var completion))
+                    return completion;
+
+                var child = processUI;
+                restoreTarget = null;
+                StopMainCommands();
+                // Only the admitted transition schedules a worker. Joiners
+                // receive its same completion task, not another blocked worker.
+                mainTransition.Schedule(() => RunMainTransition(child, restart, startArgs));
+                return completion;
             }
+        }
 
-            if (!admitted)
-            {
-                completion.GetAwaiter().GetResult();
-                return;
-            }
-
+        private void RunMainTransition(Process child, bool restart, string startArgs)
+        {
             try
             {
-                // Geometry capture is best effort; never let it prevent stop.
-                try { SaveWindowRect(child); }
-                catch (Exception error) { Logger.Error(error, "UI rectangle capture failed."); }
-                StopChild(child, restart ? 500 : 3500);
+                if (child != null)
+                {
+                    // Geometry capture is best effort; never let it prevent stop.
+                    try { SaveWindowRect(child); }
+                    catch (Exception error) { Logger.Error(error, "UI rectangle capture failed."); }
+                    StopChild(child, restart ? 500 : 3500);
+                }
             }
             finally
             {
@@ -128,7 +131,9 @@ namespace Lively.Services
                     {
                         // Exited callbacks defer release while this reservation
                         // is active. Recheck even if the stop attempt failed.
-                        bool released = ReleaseExitedUi(child);
+                        bool released = child == null || ReleaseExitedUi(child);
+                        if (!released)
+                            Logger.Warn("UI process exit not confirmed; retaining ownership.");
                         if (released && mainTransition.RestartRequested && !shutdownDrain.IsSealed)
                             ShowUI(startArgs, null, allowDuringTransition: true);
                     }

@@ -10,6 +10,7 @@ namespace Lively.Services
     internal sealed class UiMainTransition
     {
         private TaskCompletionSource? pending;
+        private bool workerScheduled;
         internal bool IsActive => pending != null;
         internal bool RestartRequested { get; private set; }
         internal Task Completion => pending?.Task ?? Task.CompletedTask;
@@ -32,10 +33,21 @@ namespace Lively.Services
             return true;
         }
 
+        // Caller holds the ownership gate and has completed admission setup.
+        // The worker owns completion; it must complete in its finally path.
+        internal void Schedule(Action run)
+        {
+            if (pending == null || workerScheduled)
+                throw new InvalidOperationException("No unscheduled UI transition is active.");
+            workerScheduled = true;
+            _ = Task.Run(run);
+        }
+
         internal void Complete()
         {
             var current = pending ?? throw new InvalidOperationException("No UI transition is active.");
             pending = null;
+            workerScheduled = false;
             RestartRequested = false;
             current.TrySetResult();
         }

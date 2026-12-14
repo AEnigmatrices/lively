@@ -4,6 +4,7 @@ using Lively.Common.Factories;
 using Lively.Common.Helpers.Shell;
 using Lively.Common.Helpers.Storage;
 using Lively.Common.Services;
+using Lively.Services;
 using Lively.Core;
 using Lively.Core.Display;
 using Lively.Core.Suspend;
@@ -90,7 +91,8 @@ namespace Lively.Commandline
                 }
                 else
                 {
-                    runner.CloseUI();
+                    try { await RunnerService.CloseAsync(runner); }
+                    catch (Exception error) { Logger.Error(error, "UI close command failed."); return; }
                 }
             }
 
