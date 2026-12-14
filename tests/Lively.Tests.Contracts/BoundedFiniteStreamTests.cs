@@ -140,4 +140,34 @@ public sealed class BoundedFiniteStreamTests
         }
         Assert.AreSame(old, state.Current);
     }
+
+    [TestMethod]
+    public async Task ExternalCancellationPreservesSnapshotAndDisposesLateStream()
+    {
+        var state = new RpcMembershipSnapshot<int>();
+        await state.RefreshAsync(() => Task.FromResult(new List<int> { 1 }), CancellationToken.None);
+        var old = state.Current;
+        using var stop = new CancellationTokenSource();
+        var pending = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var disposed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        CancellationToken inner = default;
+        var refresh = state.RefreshAsync(() => BoundedFiniteStream.ReadAsync(token =>
+        {
+            inner = token;
+            return Call(new Reader((_, _) => pending.Task), () => disposed.TrySetResult());
+        }, Guard, stop.Token), stop.Token);
+        try
+        {
+            stop.Cancel();
+            try { await refresh.WaitAsync(Guard); Assert.Fail("Expected cancellation."); }
+            catch (OperationCanceledException error) { Assert.AreEqual(stop.Token, error.CancellationToken); }
+            Assert.IsTrue(inner.IsCancellationRequested);
+            Assert.AreSame(old, state.Current);
+            Assert.IsFalse(pending.Task.IsCompleted);
+            pending.TrySetResult(false);
+            await disposed.Task.WaitAsync(Guard);
+            Assert.AreSame(old, state.Current);
+        }
+        finally { pending.TrySetResult(false); }
+    }
 }

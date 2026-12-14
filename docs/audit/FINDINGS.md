@@ -369,3 +369,5 @@ B8.4d.1 non-interactive desktop unary RPCs verified at 28eec0e, run 49231418800 
 B8.4d.2 finite wallpaper enumeration and snapshots verified at 4fcc23a, run 49232264752 (393 contracts). B8.4e.1 candidate introduces sequential display subscription reconnection after EOF or failure, with resync and cancellation-aware delay; bounded disposal, desktop subscriptions, server event lifetime and actual transport remain open.
 
 B8.4e.1 display reconnection verified at 0dcf2a3, run 49233147182 (398 contracts). B8.4e.2 candidate removes synchronous display worker join, defers resource disposal and cancels in-flight refresh waits; actual transport and admitted callback completion remain open.
+
+B8.4e.2 display cancellation and non-joining stop verified at c7ccde5, run 49234051725 (404 contracts). B8.4e.3 candidate migrates wallpaper change/error streams to independent reconnect attempts and shared non-joining lifetime, with cancellation of finite refresh waits. Server delivery, interactive ownership and actual transport remain open.

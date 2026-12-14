@@ -32,9 +32,7 @@ namespace Lively.Grpc.Client
         private static readonly TimeSpan MutationBudget = TimeSpan.FromSeconds(120);
         private static readonly TimeSpan ScreenshotBudget = TimeSpan.FromSeconds(60);
         private readonly SemaphoreSlim wallpaperChangedLock = new SemaphoreSlim(1, 1);
-        private readonly CancellationTokenSource cancellationTokenWallpaperChanged, cancellationTokenWallpaperError;
-        private readonly Task wallpaperChangedTask, wallpaperErrorTask;
-        private bool disposedValue;
+        private readonly SubscriptionLifetime wallpaperSubscriptions;
 
         public WinDesktopCoreClient()
         {
@@ -42,17 +40,17 @@ namespace Lively.Grpc.Client
 
             Task.Run(async () =>
             {
-                await wallpapers.RefreshAsync(GetWallpapers, CancellationToken.None).ConfigureAwait(false);
+                await wallpapers.RefreshAsync(() => GetWallpapers(CancellationToken.None), CancellationToken.None).ConfigureAwait(false);
                 var status = (await GetCoreStats().ConfigureAwait(false));
                 BaseDirectory = status.BaseDirectory;
                 AssemblyVersion = new Version(status.AssemblyVersion);
                 IsCoreInitialized = status.IsCoreInitialized;
             }).Wait();
 
-            cancellationTokenWallpaperChanged = new CancellationTokenSource();
-            wallpaperChangedTask = Task.Run(() => SubscribeWallpaperChangedStream(cancellationTokenWallpaperChanged.Token));
-            cancellationTokenWallpaperError = new CancellationTokenSource();
-            wallpaperErrorTask = Task.Run(() => SubscribeWallpaperErrorStream(cancellationTokenWallpaperError.Token));
+            wallpaperSubscriptions = new SubscriptionLifetime(token => Task.WhenAll(
+                Task.Run(() => SubscribeWallpaperChangedStream(token)),
+                Task.Run(() => SubscribeWallpaperErrorStream(token))),
+                wallpaperChangedLock.Dispose, error => Console.WriteLine("Wallpaper subscription stop failed: " + error.GetType().Name));
         }
 
         private Task<GetCoreStatsResponse> GetCoreStats() => BoundedUnaryCall.RunAsync(token => client.GetCoreStatsAsync(new Empty(), cancellationToken: token), OrdinaryBudget);
@@ -105,13 +103,14 @@ namespace Lively.Grpc.Client
             return response.IsSuccess ? response.LivelyInfoPath : null;
         }
 
-        private async Task<List<WallpaperData>> GetWallpapers()
+        private async Task<List<WallpaperData>> GetWallpapers(CancellationToken cancellationToken)
         {
-            var resp = await BoundedFiniteStream.ReadAsync(token => client.GetWallpapers(new Empty(), cancellationToken: token), OrdinaryBudget).ConfigureAwait(false);
+            var resp = await BoundedFiniteStream.ReadAsync(token => client.GetWallpapers(new Empty(), cancellationToken: token), OrdinaryBudget, cancellationToken).ConfigureAwait(false);
 
             var wallpapers = new List<WallpaperData>();
             foreach (var item in resp)
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 wallpapers.Add(new WallpaperData()
                 {
                     LivelyInfoFolderPath = item.LivelyInfoPath,
@@ -207,48 +206,37 @@ namespace Lively.Grpc.Client
             }, cancellationToken: token), ScreenshotBudget);
         }
 
-        private async Task SubscribeWallpaperChangedStream(CancellationToken token)
+        private Task SubscribeWallpaperChangedStream(CancellationToken token) =>
+            SubscriptionLoop.RunAsync(attemptToken => SubscriptionStream.ReadAsync(
+                callToken => client.SubscribeWallpaperChanged(new Empty(), cancellationToken: callToken),
+                RefreshWallpapersAsync, (_, messageToken) => RefreshWallpapersAsync(messageToken), attemptToken),
+                retryToken => Task.Delay(TimeSpan.FromSeconds(1), retryToken),
+                error => Console.WriteLine("Wallpaper change subscription failed: " + error.GetType().Name), token);
+
+        private Task SubscribeWallpaperErrorStream(CancellationToken token) =>
+            SubscriptionLoop.RunAsync(attemptToken => SubscriptionStream.ReadAsync(
+                callToken => client.SubscribeWallpaperError(new Empty(), cancellationToken: callToken),
+                _ => Task.CompletedTask, (response, messageToken) =>
+                {
+                    if (!messageToken.IsCancellationRequested)
+                        WallpaperError?.Invoke(this, GetException(response));
+                    return Task.CompletedTask;
+                }, attemptToken),
+                retryToken => Task.Delay(TimeSpan.FromSeconds(1), retryToken),
+                error => Console.WriteLine("Wallpaper error subscription failed: " + error.GetType().Name), token);
+
+        private async Task RefreshWallpapersAsync(CancellationToken token)
         {
+            await wallpaperChangedLock.WaitAsync(token).ConfigureAwait(false);
             try
             {
-                using var call = client.SubscribeWallpaperChanged(new Empty());
-                while (await call.ResponseStream.MoveNext(token))
-                {
-                    await wallpaperChangedLock.WaitAsync(token).ConfigureAwait(false);
-                    try
-                    {
-                        await wallpapers.RefreshAsync(GetWallpapers, token).ConfigureAwait(false);
-                        if (!token.IsCancellationRequested)
-                            WallpaperChanged?.Invoke(this, EventArgs.Empty);
-                    }
-                    finally
-                    {
-                        wallpaperChangedLock.Release();
-                    }
-                }
+                await wallpapers.RefreshAsync(() => GetWallpapers(token), token).ConfigureAwait(false);
+                if (!token.IsCancellationRequested)
+                    WallpaperChanged?.Invoke(this, EventArgs.Empty);
             }
-            catch (Exception e)
+            finally
             {
-                Console.WriteLine(e.ToString());
-            }
-        }
-
-        private async Task SubscribeWallpaperErrorStream(CancellationToken token)
-        {
-            try
-            {
-                using var call = client.SubscribeWallpaperError(new Empty());
-                while (await call.ResponseStream.MoveNext(token))
-                {
-                    var response = call.ResponseStream.Current;
-
-                    var exp = GetException(response);
-                    WallpaperError?.Invoke(this, exp);
-                }
-            }
-            catch (Exception e)
-            {
-                Console.WriteLine(e.ToString());
+                wallpaperChangedLock.Release();
             }
         }
 
@@ -273,28 +261,9 @@ namespace Lively.Grpc.Client
 
         protected virtual void Dispose(bool disposing)
         {
-            if (!disposedValue)
-            {
-                if (disposing)
-                {
-                    // TODO: dispose managed state (managed objects)
-                    cancellationTokenWallpaperChanged?.Cancel();
-                    cancellationTokenWallpaperError?.Cancel();
-                    Task.WaitAll(wallpaperChangedTask, wallpaperErrorTask);
-                }
-
-                // TODO: free unmanaged resources (unmanaged objects) and override finalizer
-                // TODO: set large fields to null
-                disposedValue = true;
-            }
+            if (disposing)
+                _ = wallpaperSubscriptions.Stop();
         }
-
-        // // TODO: override finalizer only if 'Dispose(bool disposing)' has code to free unmanaged resources
-        // ~DesktopServiceClient()
-        // {
-        //     // Do not change this code. Put cleanup code in 'Dispose(bool disposing)' method
-        //     Dispose(disposing: false);
-        // }
 
         public void Dispose()
         {

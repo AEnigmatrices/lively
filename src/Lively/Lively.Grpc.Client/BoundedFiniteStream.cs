@@ -10,7 +10,7 @@ namespace Lively.Grpc.Client
     internal static class BoundedFiniteStream
     {
         internal static Task<List<T>> ReadAsync<T>(Func<CancellationToken, AsyncServerStreamingCall<T>> start,
-            TimeSpan budget)
+            TimeSpan budget, CancellationToken externalToken = default)
         {
             return BoundedCommandWait.RunAsync<List<T>>(async token =>
             {
@@ -23,7 +23,7 @@ namespace Lively.Grpc.Client
                 }
                 token.ThrowIfCancellationRequested();
                 return result;
-            }, budget);
+            }, budget, externalToken);
         }
     }
 }
