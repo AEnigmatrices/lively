@@ -1,5 +1,9 @@
 # Handover — 2026-12-14
 
+## Roadmap update — modern libraries
+
+Owner-directed roadmap update (2026-12-14): [modern library and platform adoption plan](ROADMAP.md#modern-library-and-platform-adoption-plan--2026-12-14) schedules TimeProvider/FakeTimeProvider in B8.6, System.Text.Json in B9, prioritized CsWin32 in B10, dependency/installer validation in B11, and BenchmarkDotNet/CLI/AOT evaluations in B12. Hosting, Polly, HTTP resilience, compression and CliWrap are conditional; preserve existing UI/IPC/renderers and all release/security gates. Approval is for staged evaluation, not automatic package installation or wholesale migration. No implementation, package, lock, test or workflow changes in this documentation-only update. Resume B8.5b.1 at its existing verification checkpoint (run #133 at e2f33f2); verify actual CI and artifact before proceeding with fade-window closure ownership.
+
 ## Current checkpoint — B8.5 entry
 
 B8.4 closed at source/build/contract scope: 457/457 at 80a48e0, run 49258540928 (#131), artifact 16736139273; see consolidated closure and B8.5 entry at end of this handover and [B8 record](implementation/B08-process-reliability.md). Work next on screensaver dispatcher completion, transition admission and rollback; verify actual HEAD and CI before edits. No release approval.
