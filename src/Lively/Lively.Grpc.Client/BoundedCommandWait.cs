@@ -15,16 +15,28 @@ namespace Lively.Grpc.Client
                 return true;
             }, budget);
 
-        internal static async Task<T> RunAsync<T>(Func<CancellationToken, Task<T>> invoke, TimeSpan budget)
+        internal static async Task<T> RunAsync<T>(Func<CancellationToken, Task<T>> invoke, TimeSpan budget,
+            CancellationToken externalToken = default)
         {
             if (budget < TimeSpan.Zero)
                 throw new ArgumentOutOfRangeException(nameof(budget));
 
+            externalToken.ThrowIfCancellationRequested();
             using var cancellation = new CancellationTokenSource();
             var operation = invoke(cancellation.Token);
             try
             {
-                return await operation.WaitAsync(budget).ConfigureAwait(false);
+                return await operation.WaitAsync(budget, externalToken).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (externalToken.IsCancellationRequested)
+            {
+                _ = ObserveAsync(operation);
+                try { cancellation.Cancel(); }
+                catch (AggregateException error)
+                {
+                    throw new OperationCanceledException("RPC wait cancelled and cancellation reported an error.", error, externalToken);
+                }
+                throw;
             }
             catch (TimeoutException)
             {

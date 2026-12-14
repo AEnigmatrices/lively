@@ -22,32 +22,31 @@ namespace Lively.Grpc.Client
         private readonly DisplayService.DisplayServiceClient client;
         private static readonly TimeSpan DisplayBudget = TimeSpan.FromSeconds(30);
 
-        private static Task<T> InvokeAsync<T>(Func<CancellationToken, AsyncUnaryCall<T>> start)
+        private static Task<T> InvokeAsync<T>(Func<CancellationToken, AsyncUnaryCall<T>> start, CancellationToken cancellationToken)
         {
             return BoundedCommandWait.RunAsync<T>(async token =>
             {
                 using var call = start(token);
                 return await call.ResponseAsync.ConfigureAwait(false);
-            }, DisplayBudget);
+            }, DisplayBudget, cancellationToken);
         }
         private readonly SemaphoreSlim displayChangedLock = new SemaphoreSlim(1, 1);
-        private readonly CancellationTokenSource cancellationTokeneDisplayChanged;
-        private readonly Task displayChangedTask;
-        private bool disposedValue;
+        private readonly SubscriptionLifetime displaySubscription;
 
         public DisplayManagerClient()
         {
             client = new DisplayService.DisplayServiceClient(ForkPipeChannel.Create());
 
-            Task.Run(() => displays.RefreshAsync(GetScreens, GetVirtualScreenBounds, CancellationToken.None)).Wait();
+            Task.Run(() => displays.RefreshAsync(() => GetScreens(CancellationToken.None),
+                () => GetVirtualScreenBounds(CancellationToken.None), CancellationToken.None)).Wait();
 
-            cancellationTokeneDisplayChanged = new CancellationTokenSource();
-            displayChangedTask = Task.Run(() => SubscribeDisplayChangedStream(cancellationTokeneDisplayChanged.Token));
+            displaySubscription = new SubscriptionLifetime(SubscribeDisplayChangedStream,
+                displayChangedLock.Dispose, error => Console.WriteLine("Display subscription stop failed: " + error.GetType().Name));
         }
 
-        private async Task<List<DisplayMonitor>> GetScreens()
+        private async Task<List<DisplayMonitor>> GetScreens(CancellationToken cancellationToken)
         {
-            var resp = await InvokeAsync(token => client.GetScreensAsync(new Empty(), cancellationToken: token)).ConfigureAwait(false);
+            var resp = await InvokeAsync(token => client.GetScreensAsync(new Empty(), cancellationToken: token), cancellationToken).ConfigureAwait(false);
             var monitors = new List<DisplayMonitor>();
             foreach (var screen in resp.Screens)
             {
@@ -75,9 +74,9 @@ namespace Lively.Grpc.Client
             return monitors;
         }
 
-        private async Task<System.Drawing.Rectangle> GetVirtualScreenBounds()
+        private async Task<System.Drawing.Rectangle> GetVirtualScreenBounds(CancellationToken cancellationToken)
         {
-            var resp = await InvokeAsync(token => client.GetVirtualScreenBoundsAsync(new Empty(), cancellationToken: token)).ConfigureAwait(false);
+            var resp = await InvokeAsync(token => client.GetVirtualScreenBoundsAsync(new Empty(), cancellationToken: token), cancellationToken).ConfigureAwait(false);
             var vsb = new System.Drawing.Rectangle(
                         resp.X,
                         resp.Y,
@@ -109,7 +108,7 @@ namespace Lively.Grpc.Client
             await displayChangedLock.WaitAsync(token).ConfigureAwait(false);
             try
             {
-                await displays.RefreshAsync(GetScreens, GetVirtualScreenBounds, token).ConfigureAwait(false);
+                await displays.RefreshAsync(() => GetScreens(token), () => GetVirtualScreenBounds(token), token).ConfigureAwait(false);
                 if (!token.IsCancellationRequested)
                     DisplayChanged?.Invoke(this, EventArgs.Empty);
             }
@@ -119,30 +118,13 @@ namespace Lively.Grpc.Client
             }
         }
 
-        #region  dispose
+        #region dispose
 
         protected virtual void Dispose(bool disposing)
         {
-            if (!disposedValue)
-            {
-                if (disposing)
-                {
-                    cancellationTokeneDisplayChanged?.Cancel();
-                    displayChangedTask?.Wait();
-                }
-
-                // TODO: free unmanaged resources (unmanaged objects) and override finalizer
-                // TODO: set large fields to null
-                disposedValue = true;
-            }
+            if (disposing)
+                _ = displaySubscription.Stop();
         }
-
-        // // TODO: override finalizer only if 'Dispose(bool disposing)' has code to free unmanaged resources
-        // ~DisplayManagerClient()
-        // {
-        //     // Do not change this code. Put cleanup code in 'Dispose(bool disposing)' method
-        //     Dispose(disposing: false);
-        // }
 
         public void Dispose()
         {
