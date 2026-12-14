@@ -363,3 +363,5 @@ B8.4a bounded command wait verified at 7b8cfac, run 49228289751 (377 contracts).
 B8.4b typed settings waits verified at f3de983, run 49229567839 (380 contracts). B8.4c candidate bounds display reads and stages coherent client-side membership snapshots; subscription lifecycle, desktop RPC and native transport acceptance remain open.
 
 B8.4c bounded display reads and staged snapshots verified at 4fe605c, run 49230353007 (384 contracts). B8.4d.1 candidate bounds nine non-interactive desktop unary RPCs; interactive edit/create, finite wallpaper enumeration, subscriptions and native transport remain open.
+
+B8.4d.1 non-interactive desktop unary RPCs verified at 28eec0e, run 49231418800 (387 contracts). B8.4d.2 candidate bounds finite enumeration, preserves stable client membership on failure and returns explicit server stream failure rather than silent partial success. Subscription, interactive lifecycle and actual transport remain open.

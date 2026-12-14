@@ -21,8 +21,8 @@ namespace Lively.Grpc.Client
         public event EventHandler WallpaperChanged;
         public event EventHandler<Exception> WallpaperError;
 
-        private readonly List<WallpaperData> wallpapers = new List<WallpaperData>(2);
-        public ReadOnlyCollection<WallpaperData> Wallpapers => wallpapers.AsReadOnly();
+        private readonly RpcMembershipSnapshot<WallpaperData> wallpapers = new RpcMembershipSnapshot<WallpaperData>();
+        public ReadOnlyCollection<WallpaperData> Wallpapers => wallpapers.Current;
         public string BaseDirectory { get; private set; }
         public Version AssemblyVersion { get; private set; }
         public bool IsCoreInitialized { get; private set; }
@@ -42,7 +42,7 @@ namespace Lively.Grpc.Client
 
             Task.Run(async () =>
             {
-                wallpapers.AddRange(await GetWallpapers().ConfigureAwait(false));
+                await wallpapers.RefreshAsync(GetWallpapers, CancellationToken.None).ConfigureAwait(false);
                 var status = (await GetCoreStats().ConfigureAwait(false));
                 BaseDirectory = status.BaseDirectory;
                 AssemblyVersion = new Version(status.AssemblyVersion);
@@ -107,13 +107,7 @@ namespace Lively.Grpc.Client
 
         private async Task<List<WallpaperData>> GetWallpapers()
         {
-            var resp = new List<GetWallpapersResponse>();
-            using var call = client.GetWallpapers(new Empty());
-            while (await call.ResponseStream.MoveNext())
-            {
-                var response = call.ResponseStream.Current;
-                resp.Add(response);
-            }
+            var resp = await BoundedFiniteStream.ReadAsync(token => client.GetWallpapers(new Empty(), cancellationToken: token), OrdinaryBudget).ConfigureAwait(false);
 
             var wallpapers = new List<WallpaperData>();
             foreach (var item in resp)
@@ -220,14 +214,12 @@ namespace Lively.Grpc.Client
                 using var call = client.SubscribeWallpaperChanged(new Empty());
                 while (await call.ResponseStream.MoveNext(token))
                 {
-                    await wallpaperChangedLock.WaitAsync();
+                    await wallpaperChangedLock.WaitAsync(token).ConfigureAwait(false);
                     try
                     {
-                        var response = call.ResponseStream.Current;
-
-                        wallpapers.Clear();
-                        wallpapers.AddRange(await GetWallpapers());
-                        WallpaperChanged?.Invoke(this, EventArgs.Empty);
+                        await wallpapers.RefreshAsync(GetWallpapers, token).ConfigureAwait(false);
+                        if (!token.IsCancellationRequested)
+                            WallpaperChanged?.Invoke(this, EventArgs.Empty);
                     }
                     finally
                     {

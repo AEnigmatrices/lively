@@ -199,6 +199,7 @@ namespace Lively.RPC
             {
                 foreach (var wallpaper in desktopCore.Wallpapers)
                 {
+                    context.CancellationToken.ThrowIfCancellationRequested();
                     var item = new GetWallpapersResponse()
                     {
                         LivelyInfoPath = wallpaper.Model.LivelyInfoFolderPath,
@@ -232,10 +233,16 @@ namespace Lively.RPC
                     };
                     await responseStream.WriteAsync(item);
                 }
+                context.CancellationToken.ThrowIfCancellationRequested();
+            }
+            catch (OperationCanceledException) when (context.CancellationToken.IsCancellationRequested)
+            {
+                throw new RpcException(new Status(StatusCode.Cancelled, "Wallpaper enumeration cancelled."));
             }
             catch (Exception e)
             {
-                Debug.WriteLine(e.ToString());
+                Logger.Error(e);
+                throw new RpcException(new Status(StatusCode.Internal, "Wallpaper enumeration failed."));
             }
         }
 
