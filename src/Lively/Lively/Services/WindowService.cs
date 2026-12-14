@@ -3,9 +3,12 @@ using Lively.Core;
 using Lively.Core.Display;
 using Lively.Extensions;
 using Lively.Views;
+using System;
 using System.Collections.Generic;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
+using System.Windows.Threading;
 
 namespace Lively.Services
 {
@@ -55,12 +58,15 @@ namespace Lively.Services
         }
 
 
-        public async Task<bool> ShowWallpaperDialogWindowAsync(object wallpaper)
+        public async Task<bool> ShowWallpaperDialogWindowAsync(object wallpaper, CancellationToken cancellationToken = default)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             bool? success = false;
-            await Application.Current.Dispatcher.InvokeAsync(() =>
+            var dispatcher = Application.Current.Dispatcher;
+            await dispatcher.InvokeAsync(() =>
             {
-                var previewWindow = new LibraryPreview(wallpaper as IWallpaper)
+                cancellationToken.ThrowIfCancellationRequested();
+                var previewWindow = new LibraryPreview(wallpaper as IWallpaper, cancellationToken)
                 {
                     Topmost = true,
                     ShowActivated = true,
@@ -72,6 +78,17 @@ namespace Lively.Services
                         previewWindow.CenterToWindow(runner.HwndUI);
                 };
 
+                // Only the owning dispatcher reads or changes this flag.
+                bool active = true;
+                using var registration = cancellationToken.Register(() =>
+                {
+                    _ = dispatcher.BeginInvoke(DispatcherPriority.Normal, new Action(() =>
+                    {
+                        if (active)
+                            previewWindow.RequestCancellation();
+                    }));
+                });
+
                 try
                 {
                     success = previewWindow.ShowDialog();
@@ -81,7 +98,13 @@ namespace Lively.Services
                     previewWindow.Close();
                     throw;
                 }
-            });
+                finally
+                {
+                    active = false;
+                }
+            }, DispatcherPriority.Normal, cancellationToken);
+            if (success != true)
+                cancellationToken.ThrowIfCancellationRequested();
             return success ?? false;
         }
 

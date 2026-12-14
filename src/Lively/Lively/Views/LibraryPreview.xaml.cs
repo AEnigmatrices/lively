@@ -6,6 +6,7 @@ using Lively.ViewModels;
 using Microsoft.Extensions.DependencyInjection;
 using System;
 using System.Runtime.InteropServices;
+using System.Threading;
 using System.Windows;
 using System.Windows.Input;
 using System.Windows.Interop;
@@ -16,12 +17,13 @@ namespace Lively.Views
     {
         private readonly LibraryPreviewViewModel viewModel;
 
-        public LibraryPreview(IWallpaper wallpaper)
+        public LibraryPreview(IWallpaper wallpaper, CancellationToken cancellationToken = default)
         {
             InitializeComponent();
             this.viewModel = App.Services.GetRequiredService<LibraryPreviewViewModel>();
             this.DataContext = viewModel;
             this.viewModel.Wallpaper = wallpaper;
+            this.viewModel.InitializeDialogCancellation(cancellationToken);
             this.viewModel.OnWindowCloseRequested += ViewModel_OnWindowCloseRequested;
             this.viewModel.LoadModel(wallpaper.Model.LivelyInfo);
         }
@@ -33,10 +35,19 @@ namespace Lively.Views
             source.AddHook(WndProc);
         }
 
+        internal void RequestCancellation() => viewModel.RequestCancellation();
+
+        protected override void OnClosed(EventArgs e)
+        {
+            viewModel.MarkDialogClosed();
+            viewModel.OnWindowCloseRequested -= ViewModel_OnWindowCloseRequested;
+            this.LocationChanged -= Window_LocationChanged;
+            base.OnClosed(e);
+        }
+
         private void ViewModel_OnWindowCloseRequested(object sender, bool success)
         {
             this.DialogResult = success;
-            this.Close();
         }
 
         private async void Window_Loaded(object sender, RoutedEventArgs e)
@@ -73,7 +84,8 @@ namespace Lively.Views
             if (e.Key == Key.Escape)
             {
                 // To clean up resources if any.
-                viewModel.CancelCommand.Execute(null);
+                if (viewModel.CancelCommand.CanExecute(null))
+                    viewModel.CancelCommand.Execute(null);
             }
         }
 

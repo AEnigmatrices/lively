@@ -1,4 +1,5 @@
-﻿using System.Threading.Tasks;
+﻿using System.Threading;
+using System.Threading.Tasks;
 
 namespace Lively.Common.Services
 {
@@ -8,6 +9,6 @@ namespace Lively.Common.Services
         void ShowLogWindow();
         void ShowDiagnosticWindow();
         void ShowGridOverlay(bool isVisible);
-        Task<bool> ShowWallpaperDialogWindowAsync(object wallpaper);
+        Task<bool> ShowWallpaperDialogWindowAsync(object wallpaper, CancellationToken cancellationToken = default);
     }
 }

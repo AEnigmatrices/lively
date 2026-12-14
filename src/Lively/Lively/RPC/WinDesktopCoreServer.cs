@@ -132,7 +132,7 @@ namespace Lively.RPC
                 token.ThrowIfCancellationRequested();
                 await wallpaper.ShowAsync();
                 token.ThrowIfCancellationRequested();
-                isSuccess = await windowService.ShowWallpaperDialogWindowAsync(wallpaper);
+                isSuccess = await windowService.ShowWallpaperDialogWindowAsync(wallpaper, token);
             }
             catch (OperationCanceledException) when (token.IsCancellationRequested)
             {
@@ -225,7 +225,7 @@ namespace Lively.RPC
                 token.ThrowIfCancellationRequested();
                 await wallpaper.ShowAsync();
                 token.ThrowIfCancellationRequested();
-                isSuccess = await windowService.ShowWallpaperDialogWindowAsync(wallpaper);
+                isSuccess = await windowService.ShowWallpaperDialogWindowAsync(wallpaper, token);
             }
             catch (OperationCanceledException) when (token.IsCancellationRequested)
             {

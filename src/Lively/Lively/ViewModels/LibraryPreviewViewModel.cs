@@ -10,6 +10,7 @@ using Lively.Models;
 using Lively.Models.Enums;
 using System;
 using System.IO;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 
@@ -18,6 +19,8 @@ namespace Lively.ViewModels
     public partial class LibraryPreviewViewModel : ObservableObject
     {
         public event EventHandler<bool> OnWindowCloseRequested;
+        private static readonly NLog.Logger Logger = NLog.LogManager.GetCurrentClassLogger();
+        private PreviewDialogState dialogState = new PreviewDialogState(CancellationToken.None);
         private readonly IUserSettingsService userSettings;
         private readonly IWallpaperLibraryFactory wallpaperLibraryFactory;
 
@@ -60,9 +63,27 @@ namespace Lively.ViewModels
 
         public Rect CapturePosition { get; set; }
 
+        internal void InitializeDialogCancellation(CancellationToken token) =>
+            dialogState = new PreviewDialogState(token);
+
+        internal void RequestCancellation()
+        {
+            if (dialogState.CancellationRequested)
+                Cancel();
+        }
+
+        internal void MarkDialogClosed() => dialogState.MarkClosed();
+
         [RelayCommand]
         private async Task Start()
         {
+            if (!dialogState.TryBeginSave())
+            {
+                RequestCancellation();
+                return;
+            }
+
+            bool committed = false;
             try
             {
                 IsProcessing = true;
@@ -90,18 +111,26 @@ namespace Lively.ViewModels
                 else
                     WallpaperFileTransfer.WriteMetadata(destPath, metadata, true);
                 Wallpaper.Model.LivelyInfo = metadata;
+                committed = true;
             }
-            finally 
+            catch (Exception error) when (dialogState.CancellationRequested)
             {
-                IsProcessing = false;
+                Logger.Error(error);
             }
-            OnWindowCloseRequested?.Invoke(this, true);
+            finally
+            {
+                var outcome = dialogState.FinishSave(committed);
+                IsProcessing = false;
+                if (outcome.HasValue)
+                    OnWindowCloseRequested?.Invoke(this, outcome.Value);
+            }
         }
 
         [RelayCommand(CanExecute = nameof(CanCancel))]
         private void Cancel()
         {
-            OnWindowCloseRequested?.Invoke(this, false);
+            if (dialogState.TryCancel())
+                OnWindowCloseRequested?.Invoke(this, false);
         }
 
         private bool CanCancel() => !IsProcessing;
