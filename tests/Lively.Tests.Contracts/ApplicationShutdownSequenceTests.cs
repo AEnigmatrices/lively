@@ -328,4 +328,45 @@ public sealed class ApplicationShutdownSequenceTests
         }
         finally { release.TrySetResult(); }
     }
+
+    [TestMethod]
+    public async Task WatchdogRecoveryDrainMustCompleteBeforeDisposal()
+    {
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var order = new List<string>();
+        var shutdown = ApplicationShutdownSequence.RunAsync(token => Task.FromResult(true),
+            () => Task.CompletedTask, () => order.Add("dispose"), Guard,
+            error => order.Add("failure"), () => order.Add("shutdown"),
+            drainWatchdogRecovery: () => release.Task);
+        try
+        {
+            Assert.IsFalse(shutdown.IsCompleted);
+            Assert.AreEqual(0, order.Count);
+        }
+        finally
+        {
+            release.TrySetResult();
+            await shutdown.WaitAsync(Guard);
+        }
+        CollectionAssert.AreEqual(new[] { "dispose", "shutdown" }, order);
+    }
+
+    [TestMethod]
+    public async Task PendingWatchdogRecoveryUsesCombinedShutdownBudget()
+    {
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var order = new List<string>();
+        try
+        {
+            await ApplicationShutdownSequence.RunAsync(token => Task.FromResult(true),
+                () => Task.CompletedTask, () => order.Add("dispose"), TimeSpan.Zero,
+                error =>
+                {
+                    Assert.IsInstanceOfType<TimeoutException>(error);
+                    order.Add("failure");
+                }, () => order.Add("shutdown"), drainWatchdogRecovery: () => release.Task).WaitAsync(Guard);
+            CollectionAssert.AreEqual(new[] { "failure", "shutdown" }, order);
+        }
+        finally { release.TrySetResult(); }
+    }
 }

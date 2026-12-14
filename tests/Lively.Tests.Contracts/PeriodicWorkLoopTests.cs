@@ -1,4 +1,5 @@
 using Lively.Core;
+using Lively.Core.Watchdog;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 namespace Lively.Tests.Contracts;
@@ -25,7 +26,7 @@ public sealed class PeriodicWorkLoopTests
         public ValueTask DisposeAsync() { Dispose(); return ValueTask.CompletedTask; }
     }
 
-    private sealed class ManualClock : TimeProvider
+    private sealed class ManualClock(TimeSpan? expectedPeriod = null) : TimeProvider
     {
         private readonly List<ManualTimer> timers = new();
         internal ManualTimer Latest => timers[^1];
@@ -33,8 +34,8 @@ public sealed class PeriodicWorkLoopTests
         public override ITimer CreateTimer(TimerCallback callback, object? state,
             TimeSpan dueTime, TimeSpan period)
         {
-            Assert.AreEqual(Period, dueTime);
-            Assert.AreEqual(Period, period);
+            Assert.AreEqual(expectedPeriod ?? Period, dueTime);
+            Assert.AreEqual(expectedPeriod ?? Period, period);
             var timer = new ManualTimer(callback, state);
             timers.Add(timer);
             return timer;
@@ -174,5 +175,100 @@ public sealed class PeriodicWorkLoopTests
         await loop.SealAsync().WaitAsync(Guard);
         Assert.IsFalse(loop.Start(1));
         Assert.AreEqual(0, clock.Count);
+    }
+
+    [TestMethod]
+    public void WatchdogRecoverySkipsBusyOwnershipGate()
+    {
+        var gate = new object();
+        int calls = 0;
+        lock (gate)
+        {
+            Assert.IsFalse(Task.Run(() => WatchdogRecoverySchedule.TryRecover(gate,
+                () => true, () => true, () => Interlocked.Increment(ref calls)))
+                .WaitAsync(Guard).GetAwaiter().GetResult());
+        }
+        Assert.AreEqual(0, calls);
+    }
+
+    [TestMethod]
+    public void WatchdogRecoveryRechecksEligibilityUnderOwnershipGate()
+    {
+        var gate = new object();
+        int calls = 0;
+        Assert.IsFalse(WatchdogRecoverySchedule.TryRecover(gate, () => false,
+            () => throw new InvalidOperationException("Retired sample."), () => calls++));
+        Assert.IsFalse(WatchdogRecoverySchedule.TryRecover(gate, () => true,
+            () => false, () => calls++));
+        Assert.IsTrue(WatchdogRecoverySchedule.TryRecover(gate, () => Monitor.IsEntered(gate),
+            () => Monitor.IsEntered(gate), () => calls++));
+        Assert.AreEqual(1, calls);
+    }
+
+    [TestMethod]
+    public async Task WatchdogRecoveryTracksRegistrationsWithoutResettingExistingTimer()
+    {
+        var clock = new ManualClock(TimeSpan.FromSeconds(5));
+        var schedule = new WatchdogRecoverySchedule(new object(), () => false,
+            () => Assert.Fail("No registration eligibility."), error => Assert.Fail(error.ToString()), clock);
+        try
+        {
+            schedule.SetRequired(false);
+            Assert.AreEqual(0, clock.Count);
+            schedule.SetRequired(true);
+            var first = clock.Latest;
+            schedule.SetRequired(true);
+            Assert.AreEqual(1, clock.Count);
+            schedule.SetRequired(false);
+            Assert.IsTrue(first.IsDisposed);
+            schedule.SetRequired(true);
+            Assert.AreEqual(2, clock.Count);
+            Assert.AreNotSame(first, clock.Latest);
+            await schedule.SealAsync().WaitAsync(Guard);
+            Assert.IsTrue(clock.Latest.IsDisposed);
+            schedule.SetRequired(true);
+            Assert.AreEqual(2, clock.Count);
+        }
+        finally { await schedule.SealAsync().WaitAsync(Guard); }
+    }
+
+    [TestMethod]
+    public async Task WatchdogSealJoinsAdmittedRecoveryWithoutTakingOwnershipGate()
+    {
+        var gate = new object();
+        var clock = new ManualClock(TimeSpan.FromSeconds(5));
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        int calls = 0;
+        var schedule = new WatchdogRecoverySchedule(gate, () => true, () =>
+        {
+            Interlocked.Increment(ref calls);
+            entered.TrySetResult();
+            release.Task.GetAwaiter().GetResult();
+        }, error => Assert.Fail(error.ToString()), clock);
+        try
+        {
+            lock (gate)
+                schedule.SetRequired(true);
+            clock.Latest.Fire();
+            await entered.Task.WaitAsync(Guard);
+            for (int i = 0; i < 5; i++)
+                clock.Latest.Fire();
+            var drain = await Task.Factory.StartNew(() => schedule.SealAsync()).WaitAsync(Guard);
+            Assert.IsFalse(drain.IsCompleted);
+            Assert.IsTrue(clock.Latest.IsDisposed);
+            Assert.AreEqual(1, Volatile.Read(ref calls));
+            release.TrySetResult();
+            await drain.WaitAsync(Guard);
+            lock (gate)
+                schedule.SetRequired(true);
+            Assert.AreEqual(1, clock.Count);
+            Assert.AreEqual(1, calls);
+        }
+        finally
+        {
+            release.TrySetResult();
+            await schedule.SealAsync().WaitAsync(Guard);
+        }
     }
 }

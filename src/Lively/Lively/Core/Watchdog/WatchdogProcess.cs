@@ -5,7 +5,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Linq;
-using System.Threading;
+using System.Threading.Tasks;
 
 namespace Lively.Core.Watchdog
 {
@@ -14,7 +14,7 @@ namespace Lively.Core.Watchdog
         private Process subProcess;
         private readonly object gate = new();
         private readonly Dictionary<Process, WatchdogRegistration> registrations = new();
-        private readonly Timer recovery;
+        private readonly WatchdogRecoverySchedule recovery;
         private bool healthy;
         private bool disposed;
         private static readonly TimeSpan ExchangeTimeout = TimeSpan.FromSeconds(2);
@@ -22,7 +22,9 @@ namespace Lively.Core.Watchdog
 
         public WatchdogProcess()
         {
-            recovery = new Timer(Recover, null, Timeout.Infinite, Timeout.Infinite);
+            recovery = new WatchdogRecoverySchedule(gate,
+                () => !disposed && registrations.Count != 0,
+                Start, error => Logger.Error(error, "Watchdog recovery failed."));
         }
 
         public bool IsRunning
@@ -95,6 +97,12 @@ namespace Lively.Core.Watchdog
                     Logger.Error($"Failed to start or restore watchdog service: {e.Message}");
                     RetireTransport();
                 }
+                finally
+                {
+                    // Replay can prune the last exited registration.
+                    if (registrations.Count == 0)
+                        recovery.SetRequired(false);
+                }
             }
         }
 
@@ -123,7 +131,7 @@ namespace Lively.Core.Watchdog
                     RegisterRemote(entry);
                     registrations.Add(process, entry);
                     entry = null;
-                    recovery.Change(5000, 5000);
+                    recovery.SetRequired(true);
                     return true;
                 }
                 catch (Exception e)
@@ -157,7 +165,7 @@ namespace Lively.Core.Watchdog
                     }
                 }
                 if (registrations.Count == 0 && !disposed)
-                    recovery.Change(Timeout.Infinite, Timeout.Infinite);
+                    recovery.SetRequired(false);
             }
         }
 
@@ -170,7 +178,7 @@ namespace Lively.Core.Watchdog
                 foreach (var entry in registrations.Values)
                     entry.Dispose();
                 registrations.Clear();
-                recovery.Change(Timeout.Infinite, Timeout.Infinite);
+                recovery.SetRequired(false);
                 if (IsRunning)
                 {
                     try { Exchange("CLR", "CLEARED"); }
@@ -183,19 +191,9 @@ namespace Lively.Core.Watchdog
             }
         }
 
-        private void Recover(object state)
-        {
-            // Do not queue behind another recovery or a launch.
-            if (!Monitor.TryEnter(gate))
-                return;
-            try
-            {
-                if (!disposed && registrations.Count != 0)
-                    Start();
-            }
-            catch (Exception e) { Logger.Error($"Watchdog recovery failed: {e.Message}"); }
-            finally { Monitor.Exit(gate); }
-        }
+        // Seal only autonomous recovery. Do not disable explicit process
+        // registration/removal while admitted desktop and UI work drains.
+        internal Task SealRecoveryAsync() => recovery.SealAsync();
 
         private void RegisterRemote(WatchdogRegistration entry)
         {
@@ -243,12 +241,14 @@ namespace Lively.Core.Watchdog
 
         public void Dispose()
         {
+            // Normal application shutdown already joins this task. Direct
+            // disposal seals admission and serializes resource cleanup below.
+            _ = SealRecoveryAsync();
             lock (gate)
             {
                 if (disposed)
                     return;
                 disposed = true;
-                recovery.Dispose();
                 foreach (var entry in registrations.Values)
                     entry.Dispose();
                 registrations.Clear();
