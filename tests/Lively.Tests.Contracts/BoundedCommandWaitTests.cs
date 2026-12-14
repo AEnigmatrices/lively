@@ -85,4 +85,55 @@ public sealed class BoundedCommandWaitTests
             BoundedCommandWait.RunAsync(_ => throw failure, Guard));
         Assert.AreSame(failure, actual);
     }
+
+    [TestMethod]
+    public async Task TypedResponseReturnsExactResult()
+    {
+        var expected = new object();
+        var actual = await BoundedCommandWait.RunAsync<object>(
+            _ => Task.FromResult(expected), Guard);
+        Assert.AreSame(expected, actual);
+    }
+
+    [TestMethod]
+    public async Task TypedResponseFaultPropagatesWithoutRetry()
+    {
+        var failure = new InvalidOperationException("Synthetic typed response failure.");
+        int calls = 0;
+        var actual = await Assert.ThrowsExactlyAsync<InvalidOperationException>(() =>
+            BoundedCommandWait.RunAsync<string>(_ =>
+            {
+                calls++;
+                return Task.FromException<string>(failure);
+            }, Guard));
+        Assert.AreSame(failure, actual);
+        Assert.AreEqual(1, calls);
+    }
+
+    [TestMethod]
+    public async Task TypedResponseTimeoutDoesNotReturnLateResult()
+    {
+        var pending = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        CancellationToken observed = default;
+        int calls = 0;
+        try
+        {
+            var bounded = BoundedCommandWait.RunAsync<string>(token =>
+            {
+                observed = token;
+                calls++;
+                return pending.Task;
+            }, TimeSpan.Zero);
+            await Assert.ThrowsExactlyAsync<TimeoutException>(() => bounded.WaitAsync(Guard));
+            Assert.IsTrue(observed.IsCancellationRequested);
+            Assert.IsFalse(pending.Task.IsCompleted);
+            pending.TrySetResult("late");
+            Assert.IsTrue(bounded.IsFaulted);
+            Assert.AreEqual(1, calls);
+        }
+        finally
+        {
+            pending.TrySetResult("late");
+        }
+    }
 }

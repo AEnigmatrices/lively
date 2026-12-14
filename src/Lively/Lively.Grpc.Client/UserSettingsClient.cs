@@ -1,11 +1,12 @@
 ﻿using Google.Protobuf.WellKnownTypes;
-using GrpcDotNetNamedPipes;
+using Grpc.Core;
 using Lively.Common;
 using Lively.Grpc.Common.Proto.Settings;
 using Lively.Models;
 using Lively.Models.Enums;
 using System;
 using System.Collections.Generic;
+using System.Threading;
 using System.Threading.Tasks;
 
 namespace Lively.Grpc.Client
@@ -16,6 +17,16 @@ namespace Lively.Grpc.Client
         public List<ApplicationRulesModel> AppRules { get; private set; }
 
         private readonly SettingsService.SettingsServiceClient client;
+        private static readonly TimeSpan SettingsBudget = TimeSpan.FromSeconds(30);
+
+        private static Task<T> InvokeAsync<T>(Func<CancellationToken, AsyncUnaryCall<T>> start)
+        {
+            return BoundedCommandWait.RunAsync<T>(async token =>
+            {
+                using var call = start(token);
+                return await call.ResponseAsync.ConfigureAwait(false);
+            }, SettingsBudget);
+        }
 
         public UserSettingsClient()
         {
@@ -28,62 +39,27 @@ namespace Lively.Grpc.Client
             }).Wait();
         }
 
-        private void SetSettings()
-        {
-            _ = client.SetSettings(CreateGrpcSettings(Settings));
-        }
-
         private async Task SetSettingsAsync()
         {
-            _ = await client.SetSettingsAsync(CreateGrpcSettings(Settings));
-        }
-
-        private SettingsModel GetSettings()
-        {
-            var resp = client.GetSettings(new Empty());
-            return CreateSettingsFromGrpc(resp);
+            var request = CreateGrpcSettings(Settings);
+            _ = await InvokeAsync(token => client.SetSettingsAsync(request, cancellationToken: token)).ConfigureAwait(false);
         }
 
         private async Task<SettingsModel> GetSettingsAsync()
         {
-            var resp = await client.GetSettingsAsync(new Empty());
+            var resp = await InvokeAsync(token => client.GetSettingsAsync(new Empty(), cancellationToken: token)).ConfigureAwait(false);
             return CreateSettingsFromGrpc(resp);
-        }
-
-        private List<ApplicationRulesModel> GetAppRulesSettings()
-        {
-            var appRules = new List<ApplicationRulesModel>();
-            var resp = client.GetAppRulesSettings(new Empty());
-            foreach (var item in resp.AppRules)
-            {
-                appRules.Add(new ApplicationRulesModel(item.AppName, (Models.Enums.AppRules)((int)item.Rule)));
-            }
-            return appRules;
         }
 
         private async Task<List<ApplicationRulesModel>> GetAppRulesSettingsAsync()
         {
             var appRules = new List<ApplicationRulesModel>();
-            var resp = await client.GetAppRulesSettingsAsync(new Empty());
+            var resp = await InvokeAsync(token => client.GetAppRulesSettingsAsync(new Empty(), cancellationToken: token)).ConfigureAwait(false);
             foreach (var item in resp.AppRules)
             {
                 appRules.Add(new ApplicationRulesModel(item.AppName, (Models.Enums.AppRules)((int)item.Rule)));
             }
             return appRules;
-        }
-
-        private void SetAppRulesSettings()
-        {
-            var tmp = new AppRulesSettings();
-            foreach (var item in AppRules)
-            {
-                tmp.AppRules.Add(new AppRulesDataModel
-                {
-                    AppName = item.AppName,
-                    Rule = (Common.Proto.Settings.AppRules)((int)item.Rule)
-                });
-            }
-            _ = client.SetAppRulesSettings(tmp);
         }
 
         private async Task SetAppRulesSettingsAsync()
@@ -97,24 +73,10 @@ namespace Lively.Grpc.Client
                     Rule = (Common.Proto.Settings.AppRules)((int)item.Rule)
                 });
             }
-            _ = await client.SetAppRulesSettingsAsync(tmp);
+            _ = await InvokeAsync(token => client.SetAppRulesSettingsAsync(tmp, cancellationToken: token)).ConfigureAwait(false);
         }
 
-        public void Save<T>()
-        {
-            if (typeof(T) == typeof(SettingsModel))
-            {
-                SetSettings();
-            }
-            else if (typeof(T) == typeof(List<ApplicationRulesModel>))
-            {
-                SetAppRulesSettings();
-            }
-            else
-            {
-                throw new InvalidCastException($"Type not found: {typeof(T)}");
-            }
-        }
+        public void Save<T>() => SaveAsync<T>().GetAwaiter().GetResult();
 
         public async Task SaveAsync<T>()
         {
@@ -132,21 +94,7 @@ namespace Lively.Grpc.Client
             }
         }
 
-        public void Load<T>()
-        {
-            if (typeof(T) == typeof(SettingsModel))
-            {
-                Settings = GetSettings();
-            }
-            else if (typeof(T) == typeof(List<ApplicationRulesModel>))
-            {
-                AppRules = GetAppRulesSettings();
-            }
-            else
-            {
-                throw new InvalidCastException($"Type not found: {typeof(T)}");
-            }
-        }
+        public void Load<T>() => LoadAsync<T>().GetAwaiter().GetResult();
 
         public async Task LoadAsync<T>()
         {

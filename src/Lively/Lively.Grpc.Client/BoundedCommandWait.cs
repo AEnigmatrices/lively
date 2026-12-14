@@ -8,7 +8,14 @@ namespace Lively.Grpc.Client
     // Never retry a command automatically: it may already have taken effect.
     internal static class BoundedCommandWait
     {
-        internal static async Task RunAsync(Func<CancellationToken, Task> invoke, TimeSpan budget)
+        internal static Task RunAsync(Func<CancellationToken, Task> invoke, TimeSpan budget) =>
+            RunAsync<bool>(async token =>
+            {
+                await invoke(token).ConfigureAwait(false);
+                return true;
+            }, budget);
+
+        internal static async Task<T> RunAsync<T>(Func<CancellationToken, Task<T>> invoke, TimeSpan budget)
         {
             if (budget < TimeSpan.Zero)
                 throw new ArgumentOutOfRangeException(nameof(budget));
@@ -17,7 +24,7 @@ namespace Lively.Grpc.Client
             var operation = invoke(cancellation.Token);
             try
             {
-                await operation.WaitAsync(budget).ConfigureAwait(false);
+                return await operation.WaitAsync(budget).ConfigureAwait(false);
             }
             catch (TimeoutException)
             {
