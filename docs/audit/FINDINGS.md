@@ -381,3 +381,5 @@ B8.4f.2 server error stream verified at a8588d3, run 49237249796 (421 contracts)
 B8.4g.1 exclusive interactive session verified at e9a5507, run 49238316941 (427 contracts). B8.4g.2 candidate posts request cancellation to preview dispatcher and preserves admitted save/commit. Client lifetime, global admission/drain and native transport/UI acceptance remain open.
 
 B8.4g.2 preview cancellation policy verified at 3323209, run 49239494765 (434 contracts). B8.4g.3 candidate owns interactive client calls through response/disposal and cancels waits during client stop without an arbitrary deadline or retry. Actual transport, global server admission/drain and native acceptance remain open.
+
+B8.4g.3 interactive client lifetime verified at b22d5f0, run 49240598297 (440 contracts). B8.4h.1 candidate gates all generated RPC handlers and drains admitted calls before desktop cleanup, with cooperative shutdown cancellation and existing bounded application fallback. Detached work and actual transport/native acceptance remain open.

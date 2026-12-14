@@ -43,6 +43,7 @@ namespace Lively
     {
         private static readonly NLog.Logger Logger = NLog.LogManager.GetCurrentClassLogger();
         private readonly NamedPipeServer grpcServer;
+        private readonly RpcServerLifetime rpcLifetime = new RpcServerLifetime();
         private readonly IDesktopCore desktopCore;
         private int quitRequested;
         // Intentionally retained until OS process teardown, including shutdown of background writers.
@@ -259,6 +260,7 @@ namespace Lively
                 .AddSingleton<ITransparentTbService, TranslucentTBService>()
                 .AddSingleton<RawInputMsgWindow>()
                 .AddSingleton<WndProcMsgWindow>()
+                .AddSingleton(rpcLifetime)
                 .AddSingleton<WinDesktopCoreServer>()
                 .AddSingleton<DisplayManagerServer>()
                 .AddSingleton<UserSettingsServer>()
@@ -299,11 +301,12 @@ namespace Lively
         {
             var server = new NamedPipeServer(Constants.SingleInstance.GrpcPipeServerName,
                 new NamedPipeServerOptions { CurrentUserOnly = true });
-            DesktopService.BindService(server.ServiceBinder, Services.GetRequiredService<WinDesktopCoreServer>());
-            Grpc.Common.Proto.Settings.SettingsService.BindService(server.ServiceBinder, Services.GetRequiredService<UserSettingsServer>());
-            DisplayService.BindService(server.ServiceBinder, Services.GetRequiredService<DisplayManagerServer>());
-            CommandsService.BindService(server.ServiceBinder, Services.GetRequiredService<CommandsServer>());
-            UpdateService.BindService(server.ServiceBinder, Services.GetRequiredService<AppUpdateServer>());
+            var binder = new RpcAdmissionBinder(server.ServiceBinder, rpcLifetime);
+            DesktopService.BindService(binder, Services.GetRequiredService<WinDesktopCoreServer>());
+            Grpc.Common.Proto.Settings.SettingsService.BindService(binder, Services.GetRequiredService<UserSettingsServer>());
+            DisplayService.BindService(binder, Services.GetRequiredService<DisplayManagerServer>());
+            CommandsService.BindService(binder, Services.GetRequiredService<CommandsServer>());
+            UpdateService.BindService(binder, Services.GetRequiredService<AppUpdateServer>());
             server.Start();
 
             return server;
@@ -364,6 +367,8 @@ namespace Lively
             if (Current is not App app || Interlocked.Exchange(ref app.quitRequested, 1) != 0)
                 return;
 
+            _ = app.rpcLifetime.Stop();
+
             // Always queue, including RPC and startup callers. Do not block the
             // dispatcher or dispose a server from inside its own request handler.
             _ = app.Dispatcher.BeginInvoke(DispatcherPriority.Normal, new Action(async () =>
@@ -378,7 +383,8 @@ namespace Lively
                 // end the dispatcher before our explicit shutdown boundary.
                 ShutdownMode = System.Windows.ShutdownMode.OnExplicitShutdown;
                 await ApplicationShutdownSequence.RunAsync(
-                    token => desktopCore?.ShutdownAsync(token) ?? Task.FromResult(true),
+                    token => rpcLifetime.DrainThenAsync(
+                        drainToken => desktopCore?.ShutdownAsync(drainToken) ?? Task.FromResult(true), token),
                     () => Task.Run(() => grpcServer?.Dispose()),
                     () => (_serviceProvider as ServiceProvider)?.Dispose(),
                     TimeSpan.FromSeconds(30),

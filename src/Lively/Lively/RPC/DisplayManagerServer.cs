@@ -7,6 +7,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Text;
+using System.Threading;
 using System.Threading.Tasks;
 
 
@@ -17,10 +18,12 @@ namespace Lively.RPC
         private static readonly NLog.Logger Logger = NLog.LogManager.GetCurrentClassLogger();
 
         private readonly IDisplayManager displayManager;
+        private readonly RpcServerLifetime rpcLifetime;
 
-        public DisplayManagerServer(IDisplayManager displayManager)
+        public DisplayManagerServer(IDisplayManager displayManager, RpcServerLifetime rpcLifetime)
         {
             this.displayManager = displayManager;
+            this.rpcLifetime = rpcLifetime;
         }
 
         public override Task<GetScreensResponse> GetScreens(Empty _, ServerCallContext context)
@@ -70,14 +73,16 @@ namespace Lively.RPC
 
         public override async Task SubscribeDisplayChanged(Empty _, IServerStreamWriter<Empty> responseStream, ServerCallContext context)
         {
+            using var cancellation = rpcLifetime.LinkCancellation(context.CancellationToken);
+            var token = cancellation.Token;
             try
             {
                 await ServerChangeStream.RunAsync(
                     handler => displayManager.DisplayUpdated += handler,
                     handler => displayManager.DisplayUpdated -= handler,
-                    () => responseStream.WriteAsync(new Empty()), context.CancellationToken).ConfigureAwait(false);
+                    () => responseStream.WriteAsync(new Empty()), token).ConfigureAwait(false);
             }
-            catch (OperationCanceledException) when (context.CancellationToken.IsCancellationRequested)
+            catch (OperationCanceledException) when (token.IsCancellationRequested)
             {
                 // Normal subscription cancellation.
             }

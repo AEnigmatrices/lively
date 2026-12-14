@@ -21,6 +21,8 @@
     <Compile Include="../../src/Lively/Lively/RPC/ServerChangeStream.cs" Link="ServerChangeStream.cs" />
     <Compile Include="../../src/Lively/Lively/RPC/ServerErrorStream.cs" Link="ServerErrorStream.cs" />
     <Compile Include="../../src/Lively/Lively/RPC/InteractiveWallpaperSession.cs" Link="InteractiveWallpaperSession.cs" />
+    <Compile Include="../../src/Lively/Lively/RPC/RpcServerLifetime.cs" Link="RpcServerLifetime.cs" />
+    <Compile Include="../../src/Lively/Lively/RPC/RpcAdmissionBinder.cs" Link="RpcAdmissionBinder.cs" />
     <Compile Include="../../src/Lively/Lively/ViewModels/PreviewDialogState.cs" Link="PreviewDialogState.cs" />
     <Compile Include="../../src/Lively/Lively.Grpc.Client/AppUpdaterClient.cs" Link="AppUpdaterClient.cs" />
     <Compile Include="../../src/Lively/Lively.Grpc.Client/BoundedCommandWait.cs" Link="BoundedCommandWait.cs" />

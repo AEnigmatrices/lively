@@ -41,6 +41,7 @@ namespace Lively.RPC
         private readonly IWindowService windowService;
         private readonly IWallpaperLibraryFactory wallpaperLibraryFactory;
         private readonly IWallpaperPluginFactory wallpaperFactory;
+        private readonly RpcServerLifetime rpcLifetime;
         private readonly InteractiveWallpaperSession interactiveSession = new InteractiveWallpaperSession();
 
         public WinDesktopCoreServer(IDesktopCore desktopCore,
@@ -50,7 +51,8 @@ namespace Lively.RPC
             IUserSettingsService userSettings,
             IWindowService windowService,
             IWallpaperPluginFactory wallpaperFactory,
-            IWallpaperLibraryFactory wallpaperLibraryFactory)
+            IWallpaperLibraryFactory wallpaperLibraryFactory,
+            RpcServerLifetime rpcLifetime)
         {
             this.runner = runner;
             this.desktopCore = desktopCore;
@@ -60,6 +62,7 @@ namespace Lively.RPC
             this.windowService = windowService;
             this.wallpaperFactory = wallpaperFactory;
             this.wallpaperLibraryFactory = wallpaperLibraryFactory;
+            this.rpcLifetime = rpcLifetime;
         }
 
         public override Task<GetCoreStatsResponse> GetCoreStats(Empty _, ServerCallContext context)
@@ -90,7 +93,8 @@ namespace Lively.RPC
 
         public override async Task<CreateWallpaperResponse> CreateWallpaper(CreateWallpaperRequest request, ServerCallContext context)
         {
-            var token = context.CancellationToken;
+            using var cancellation = rpcLifetime.LinkCancellation(context.CancellationToken);
+            var token = cancellation.Token;
             if (token.IsCancellationRequested)
                 throw new RpcException(new Status(StatusCode.Cancelled, "Wallpaper session cancelled."));
             using var session = interactiveSession.TryEnter(token);
@@ -190,7 +194,8 @@ namespace Lively.RPC
 
         public override async Task<EditWallpaperResponse> EditWallpaper(EditWallpaperRequest request, ServerCallContext context)
         {
-            var token = context.CancellationToken;
+            using var cancellation = rpcLifetime.LinkCancellation(context.CancellationToken);
+            var token = cancellation.Token;
             if (token.IsCancellationRequested)
                 throw new RpcException(new Status(StatusCode.Cancelled, "Wallpaper session cancelled."));
             using var session = interactiveSession.TryEnter(token);
@@ -262,11 +267,13 @@ namespace Lively.RPC
 
         public override async Task GetWallpapers(Empty _, IServerStreamWriter<GetWallpapersResponse> responseStream, ServerCallContext context)
         {
+            using var cancellation = rpcLifetime.LinkCancellation(context.CancellationToken);
+            var token = cancellation.Token;
             try
             {
                 foreach (var wallpaper in desktopCore.Wallpapers)
                 {
-                    context.CancellationToken.ThrowIfCancellationRequested();
+                    token.ThrowIfCancellationRequested();
                     var item = new GetWallpapersResponse()
                     {
                         LivelyInfoPath = wallpaper.Model.LivelyInfoFolderPath,
@@ -300,9 +307,9 @@ namespace Lively.RPC
                     };
                     await responseStream.WriteAsync(item);
                 }
-                context.CancellationToken.ThrowIfCancellationRequested();
+                token.ThrowIfCancellationRequested();
             }
-            catch (OperationCanceledException) when (context.CancellationToken.IsCancellationRequested)
+            catch (OperationCanceledException) when (token.IsCancellationRequested)
             {
                 throw new RpcException(new Status(StatusCode.Cancelled, "Wallpaper enumeration cancelled."));
             }
@@ -385,14 +392,16 @@ namespace Lively.RPC
 
         public override async Task SubscribeWallpaperChanged(Empty _, IServerStreamWriter<Empty> responseStream, ServerCallContext context)
         {
+            using var cancellation = rpcLifetime.LinkCancellation(context.CancellationToken);
+            var token = cancellation.Token;
             try
             {
                 await ServerChangeStream.RunAsync(
                     handler => desktopCore.WallpaperChanged += handler,
                     handler => desktopCore.WallpaperChanged -= handler,
-                    () => responseStream.WriteAsync(new Empty()), context.CancellationToken).ConfigureAwait(false);
+                    () => responseStream.WriteAsync(new Empty()), token).ConfigureAwait(false);
             }
-            catch (OperationCanceledException) when (context.CancellationToken.IsCancellationRequested)
+            catch (OperationCanceledException) when (token.IsCancellationRequested)
             {
                 // Normal subscription cancellation.
             }
@@ -405,6 +414,8 @@ namespace Lively.RPC
 
         public override async Task SubscribeWallpaperError(Empty _, IServerStreamWriter<WallpaperErrorResponse> responseStream, ServerCallContext context)
         {
+            using var cancellation = rpcLifetime.LinkCancellation(context.CancellationToken);
+            var token = cancellation.Token;
             try
             {
                 await ServerErrorStream.RunAsync(
@@ -414,9 +425,9 @@ namespace Lively.RPC
                     {
                         ErrorMsg = error.Message ?? string.Empty,
                         Error = GetError(error)
-                    }), 64, context.CancellationToken).ConfigureAwait(false);
+                    }), 64, token).ConfigureAwait(false);
             }
-            catch (OperationCanceledException) when (context.CancellationToken.IsCancellationRequested)
+            catch (OperationCanceledException) when (token.IsCancellationRequested)
             {
                 // Normal subscription cancellation.
             }
