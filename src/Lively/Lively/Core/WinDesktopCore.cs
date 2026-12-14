@@ -39,6 +39,8 @@ namespace Lively.Core
         private static readonly NLog.Logger Logger = NLog.LogManager.GetCurrentClassLogger();
         private readonly SemaphoreSlim semaphoreSlimWallpaperLoadingLock = new(1, 1);
         private readonly List<IWallpaper> wallpapers = new(2);
+        // Failed rollback is not an active wallpaper; retain ownership for retry.
+        private readonly List<IWallpaper> pendingWallpaperCleanup = new();
         public ReadOnlyCollection<IWallpaper> Wallpapers => wallpapers.AsReadOnly();
         private IntPtr workerW, progman, shellDLL_DefView, original_WorkerW;
         public IntPtr DesktopWorkerW => workerW;
@@ -305,94 +307,74 @@ namespace Lively.Core
                 return;
             }
 
-            IWallpaper currentWallpaper = null;
             try
             {
-                switch (userSettings.Settings.WallpaperArrangement)
+                WallpaperAttachmentTransaction.RetryCleanup(pendingWallpaperCleanup, DisposeStagedWallpaper);
+                var arrangement = userSettings.Settings.WallpaperArrangement;
+                DisplayMonitor[] targets;
+                switch (arrangement)
                 {
                     case WallpaperArrangement.per:
-                        {
-                            // WebView2 can share a rendering process across multiple instances based on the UserData folder.
-                            // This sometimes causes the rendering process to start in a paused state because of current wallpaper (?),
-                            // leading to wallpaper startup issues. We are closing first for safety.
-                            // Refer to IWebView2UserDataFactory for more details.
-                            CloseWallpaper(display, fireEvent: false);
-
-                            currentWallpaper = wallpaperFactory.CreateWallpaper(wallpaper, display, userSettings.Settings.WallpaperArrangement);
-                            currentWallpaper.Exited += Wallpaper_Exited;
-                            currentWallpaper.Loaded += Wallpaper_Loaded;
-                            await currentWallpaper.ShowAsync();
-
-                            if (!TrySetWallpaperPerScreen(currentWallpaper.Handle, currentWallpaper.Screen))
-                                Logger.Error("Failed to set wallpaper as child of WorkerW");
-
-                            // Reload incase page does not handle resize event
-                            if (currentWallpaper.Category.IsWebWallpaper())
-                                currentWallpaper.SetPlaybackPos(0, PlaybackPosType.absolutePercent);
-
-                            wallpapers.Add(currentWallpaper);
-                        }
+                        // Retain close-first behavior for shared WebView2 user data.
+                        CloseWallpaper(display, fireEvent: false);
+                        targets = new[] { display };
                         break;
                     case WallpaperArrangement.span:
-                        {
-                            CloseAllWallpapers(fireEvent: false);
-
-                            currentWallpaper = wallpaperFactory.CreateWallpaper(wallpaper, display, userSettings.Settings.WallpaperArrangement);
-                            currentWallpaper.Exited += Wallpaper_Exited;
-                            currentWallpaper.Loaded += Wallpaper_Loaded;
-                            await currentWallpaper.ShowAsync();
-
-                            if (!TrySetWallpaperSpanScreen(currentWallpaper.Handle))
-                                Logger.Error("Failed to set wallpaper as child of WorkerW");
-
-                            if (currentWallpaper.Category.IsWebWallpaper())
-                                currentWallpaper.SetPlaybackPos(0, PlaybackPosType.absolutePercent);
-
-                            wallpapers.Add(currentWallpaper);
-                        }
+                        CloseAllWallpapers(fireEvent: false);
+                        targets = new[] { display };
                         break;
                     case WallpaperArrangement.duplicate:
-                        {
-                            CloseAllWallpapers(false);
-
-                            foreach (var item in displayManager.DisplayMonitors)
-                            {
-                                currentWallpaper = wallpaperFactory.CreateWallpaper(wallpaper, item, userSettings.Settings.WallpaperArrangement);
-                                currentWallpaper.Exited += Wallpaper_Exited;
-                                currentWallpaper.Loaded += Wallpaper_Loaded;
-                                await currentWallpaper.ShowAsync();
-
-                                if (!TrySetWallpaperPerScreen(currentWallpaper.Handle, currentWallpaper.Screen))
-                                    Logger.Error("Failed to set wallpaper as child of WorkerW");
-
-                                if (currentWallpaper.Category.IsWebWallpaper())
-                                    currentWallpaper.SetPlaybackPos(0, PlaybackPosType.absolutePercent);
-
-                                wallpapers.Add(currentWallpaper);
-                            }
-
-                            // Synchronizing position and audio
-                            foreach (var item in wallpapers)
-                            {
-                                if (!item.Screen.IsPrimary)
-                                {
-                                    Logger.Info($"Disabling audio track on screen {item.Screen.DeviceName} (duplicate.)");
-                                    item.SetMute(true);
-                                }
-                                item.SetPlaybackPos(0, PlaybackPosType.absolutePercent);
-                            }
-                        }
+                        CloseAllWallpapers(fireEvent: false);
+                        targets = displayManager.DisplayMonitors.ToArray();
+                        break;
+                    default:
+                        targets = Array.Empty<DisplayMonitor>();
                         break;
                 }
-                WallpaperChanged?.Invoke(this, EventArgs.Empty);
+
+                await WallpaperAttachmentTransaction.RunAsync(targets,
+                    item => wallpaperFactory.CreateWallpaper(wallpaper, item, arrangement),
+                    async candidate =>
+                    {
+                        candidate.Exited += Wallpaper_Exited;
+                        candidate.Loaded += Wallpaper_Loaded;
+                        await candidate.ShowAsync();
+                        if (candidate.IsExited || candidate.Handle == IntPtr.Zero ||
+                            !NativeMethods.IsWindow(candidate.Handle))
+                            throw new InvalidOperationException("Wallpaper window is not available for desktop attachment.");
+
+                        var attached = arrangement == WallpaperArrangement.span
+                            ? TrySetWallpaperSpanScreen(candidate.Handle)
+                            : TrySetWallpaperPerScreen(candidate.Handle, candidate.Screen);
+                        if (!attached)
+                            throw new InvalidOperationException("Failed to attach wallpaper to the desktop.");
+
+                        // Reload in case page does not handle resize event.
+                        if (candidate.Category.IsWebWallpaper())
+                            candidate.SetPlaybackPos(0, PlaybackPosType.absolutePercent);
+                    },
+                    staged =>
+                    {
+                        if (arrangement != WallpaperArrangement.duplicate)
+                            return;
+
+                        // Synchronize the new group only, before publishing it.
+                        foreach (var item in staged)
+                        {
+                            if (!item.Screen.IsPrimary)
+                            {
+                                Logger.Info($"Disabling audio track on screen {item.Screen.DeviceName} (duplicate.)");
+                                item.SetMute(true);
+                            }
+                            item.SetPlaybackPos(0, PlaybackPosType.absolutePercent);
+                        }
+                    },
+                    IsWallpaperAttached, wallpapers, pendingWallpaperCleanup, DisposeStagedWallpaper);
             }
             catch (WallpaperPluginFactory.MsixNotAllowedException ex1)
             {
                 Logger.Error(ex1);
                 WallpaperError?.Invoke(this, new WallpaperPluginNotFoundException(ex1.Message));
-                WallpaperChanged?.Invoke(this, EventArgs.Empty);
-
-                currentWallpaper?.Dispose();
             }
             catch (Win32Exception ex2)
             {
@@ -401,18 +383,50 @@ namespace Lively.Core
                     WallpaperError?.Invoke(this, new WallpaperPluginNotFoundException(ex2.Message));
                 else
                     WallpaperError?.Invoke(this, ex2);
-                WallpaperChanged?.Invoke(this, EventArgs.Empty);
-
-                currentWallpaper?.Dispose();
             }
             catch (Exception ex3)
             {
                 Logger.Error(ex3);
                 WallpaperError?.Invoke(this, ex3);
-                WallpaperChanged?.Invoke(this, EventArgs.Empty);
-
-                currentWallpaper?.Dispose();
             }
+            finally
+            {
+                // Publish the collection only after commit or rollback.
+                WallpaperChanged?.Invoke(this, EventArgs.Empty);
+            }
+        }
+
+        private void DisposeStagedWallpaper(IWallpaper wallpaper)
+        {
+            wallpaper.Loaded -= Wallpaper_Loaded;
+            wallpaper.Exited -= Wallpaper_Exited;
+            wallpaper.Dispose();
+        }
+
+        private IntPtr ExpectedDesktopParent =>
+            IsWindows7 || (isRaisedDesktopWithLayeredShellView && !isWorkerWParent) ? progman : workerW;
+
+        private bool IsWallpaperAttached(IWallpaper wallpaper)
+        {
+            var parent = ExpectedDesktopParent;
+            return !wallpaper.IsExited && HasDesktopParent(wallpaper.Handle, parent);
+        }
+
+        private static bool HasDesktopParent(IntPtr handle, IntPtr parent) =>
+            handle != IntPtr.Zero && parent != IntPtr.Zero &&
+            NativeMethods.IsWindow(handle) && NativeMethods.IsWindow(parent) &&
+            NativeMethods.GetAncestor(handle, NativeMethods.GetAncestorFlags.GetParent) == parent;
+
+        private static bool TrySetDesktopParent(IntPtr handle, IntPtr parent)
+        {
+            if (handle == IntPtr.Zero || parent == IntPtr.Zero ||
+                !NativeMethods.IsWindow(handle) || !NativeMethods.IsWindow(parent))
+                return false;
+
+            // SetParent returns the previous parent, which can legitimately be zero.
+            // Verify the actual resulting parent instead of treating zero as failure.
+            _ = NativeMethods.SetParent(handle, parent);
+            return HasDesktopParent(handle, parent);
         }
 
         private async void Wallpaper_Loaded(object sender, EventArgs e)
@@ -518,10 +532,12 @@ namespace Lively.Core
                 (int)NativeMethods.SetWindowPosFlags.SWP_NOACTIVATE))
             {
                 Logger.Info(LogUtil.GetWin32Error("Failed to set perscreen wallpaper(1)"));
+                return false;
             }
 
             NativeMethods.MapWindowPoints(handle, workerW, ref prct, 2);
-            var success = TryAttachToDesktop(handle);
+            if (!TryAttachToDesktop(handle))
+                return false;
 
             //Position the wp window relative to the new parent window(workerw).
             if (!NativeMethods.SetWindowPos(handle,
@@ -533,9 +549,10 @@ namespace Lively.Core
                 (int)(NativeMethods.SetWindowPosFlags.SWP_NOACTIVATE | NativeMethods.SetWindowPosFlags.SWP_NOZORDER)))
             {
                 Logger.Info(LogUtil.GetWin32Error("Failed to set perscreen wallpaper(2)"));
+                return false;
             }
             RefreshDesktop();
-            return success;
+            return HasDesktopParent(handle, ExpectedDesktopParent);
         }
 
         /// <summary>
@@ -544,8 +561,10 @@ namespace Lively.Core
         private bool TrySetWallpaperSpanScreen(IntPtr handle)
         {
             //get spawned workerw rectangle data.
-            NativeMethods.GetWindowRect(workerW, out NativeMethods.RECT prct);
-            var success = TryAttachToDesktop(handle);
+            if (NativeMethods.GetWindowRect(workerW, out NativeMethods.RECT prct) == 0)
+                return false;
+            if (!TryAttachToDesktop(handle))
+                return false;
 
             //fill wp into the whole workerw area.
             Logger.Info($"Sending wallpaper(Span): ({prct.Left}, {prct.Top}, {prct.Right - prct.Left}, {prct.Bottom - prct.Top}).");
@@ -558,9 +577,10 @@ namespace Lively.Core
                                             (int)(NativeMethods.SetWindowPosFlags.SWP_NOACTIVATE | NativeMethods.SetWindowPosFlags.SWP_NOZORDER)))
             {
                 Logger.Info(LogUtil.GetWin32Error("Failed to set span wallpaper"));
+                return false;
             }
             RefreshDesktop();
-            return success;
+            return HasDesktopParent(handle, ExpectedDesktopParent);
         }
 
         /// <summary>
@@ -914,6 +934,9 @@ namespace Lively.Core
                 if (fireEvent)
                     WallpaperChanged?.Invoke(this, EventArgs.Empty);
             }
+
+            // Retry staged resources even when the active collection is empty.
+            WallpaperAttachmentTransaction.RetryCleanup(pendingWallpaperCleanup, DisposeStagedWallpaper);
         }
 
         public void CloseWallpaper(DisplayMonitor display)
@@ -1010,7 +1033,7 @@ namespace Lively.Core
         {
             if (IsWindows7)
             {
-                if (!WindowUtil.TrySetParent(hwnd, progman))
+                if (!TrySetDesktopParent(hwnd, progman))
                     return false;
             }
             else
@@ -1022,29 +1045,30 @@ namespace Lively.Core
                     // Note: Godot fails to apply WS_EX_LAYERED if attached after SetParent.
                     WindowUtil.SetWindowTransparency(hwnd, 255);
 
-                    if (!WindowUtil.TrySetParent(hwnd, progman))
+                    if (!TrySetDesktopParent(hwnd, progman))
                         return false;
 
                     var windowFlags = (int)(NativeMethods.SetWindowPosFlags.SWP_NOMOVE
                         | NativeMethods.SetWindowPosFlags.SWP_NOSIZE
                         | NativeMethods.SetWindowPosFlags.SWP_NOACTIVATE);
 
-                    NativeMethods.SetWindowPos(hwnd,
+                    if (!NativeMethods.SetWindowPos(hwnd,
                         (int)shellDLL_DefView,
                         0,
                         0,
                         0,
                         0,
-                        windowFlags);
+                        windowFlags))
+                        return false;
                     EnsureWorkerWZOrder();
                 }
                 else
                 {
-                    if (!WindowUtil.TrySetParent(hwnd, workerW))
+                    if (!TrySetDesktopParent(hwnd, workerW))
                         return false;
                 }
             }
-            return true;
+            return HasDesktopParent(hwnd, ExpectedDesktopParent);
         }
 
         private void EnsureWorkerWZOrder()
