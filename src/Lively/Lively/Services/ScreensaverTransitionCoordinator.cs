@@ -25,7 +25,7 @@ namespace Lively.Services
         private static TaskCompletionSource Signal() =>
             new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-        internal Task StartAsync(Func<Task, Task<bool>> start)
+        internal Task StartAsync(Func<Task, Task<bool>> start, Func<Task>? rollback = null)
         {
             TaskCompletionSource completion, request;
             lock (gate)
@@ -44,11 +44,11 @@ namespace Lively.Services
                 stopRequested = request = Signal();
             }
 
-            _ = RunStartAsync(start, request.Task, completion);
+            _ = RunStartAsync(start, request.Task, completion, rollback);
             return completion.Task;
         }
 
-        private async Task RunStartAsync(Func<Task, Task<bool>> start, Task request, TaskCompletionSource completion)
+        private async Task RunStartAsync(Func<Task, Task<bool>> start, Task request, TaskCompletionSource completion, Func<Task>? rollback)
         {
             try
             {
@@ -63,14 +63,26 @@ namespace Lively.Services
             }
             catch (Exception error)
             {
+                bool cleaned = false;
+                Exception failure = error;
+                if (rollback != null)
+                {
+                    try
+                    {
+                        await rollback().ConfigureAwait(false);
+                        cleaned = true;
+                    }
+                    catch (Exception cleanupError)
+                    {
+                        failure = new AggregateException("Screensaver startup and rollback failed.", error, cleanupError);
+                    }
+                }
                 lock (gate)
                 {
-                    // A failed callback may have acquired resources. Do not
-                    // allow another start until a cleanup attempt succeeds.
-                    cleanupRequired = true;
+                    cleanupRequired = !cleaned;
                     starting = null;
                     stopRequested = null;
-                    completion.TrySetException(error);
+                    completion.TrySetException(failure);
                 }
             }
         }

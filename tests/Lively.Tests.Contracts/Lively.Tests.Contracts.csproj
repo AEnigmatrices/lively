@@ -56,6 +56,7 @@
     <Compile Include="../../src/Lively/Lively.Common/Extensions/ProcessWindowStartup.cs" Link="ProcessWindowStartup.cs" />
     <Compile Include="../../src/Lively/Lively/Services/UiProcessOwnership.cs" Link="UiProcessOwnership.cs" />
     <Compile Include="../../src/Lively/Lively/Services/ScreensaverTransitionCoordinator.cs" Link="ScreensaverTransitionCoordinator.cs" />
+    <Compile Include="../../src/Lively/Lively/Services/ScreensaverWindowOwnership.cs" Link="ScreensaverWindowOwnership.cs" />
     <None Include="../../docs/architecture/installation-identity.json" Link="Fixtures/Identity/installation-identity.json" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../../src/Lively/Lively/Nlog.config" Link="Fixtures/Identity/core-nlog.config" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../../src/Lively/Lively.UI.WinUI/Nlog.config" Link="Fixtures/Identity/ui-nlog.config" CopyToOutputDirectory="PreserveNewest" />

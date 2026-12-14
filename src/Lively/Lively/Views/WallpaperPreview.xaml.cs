@@ -23,6 +23,7 @@ namespace Lively.Views
         private readonly TaskCompletionSource loadingTaskCompletionSource = new();
         private IWallpaper wallpaper;
         private bool _isInitialized = false;
+        private bool loadStarted;
 
         private readonly IWallpaperPluginFactory wallpaperFactory;
         private readonly IUserSettingsService userSettings;
@@ -45,11 +46,16 @@ namespace Lively.Views
                 _ = LoadWallpaperAsync();
         }
 
-        public async Task LoadWallpaperAsync()
+        public Task LoadWallpaperAsync() => LoadWallpaperCoreAsync(false);
+
+        internal Task LoadWallpaperForScreensaverAsync() => LoadWallpaperCoreAsync(true);
+
+        private async Task LoadWallpaperCoreAsync(bool propagateFailure)
         {
             if (_isInitialized)
                 return;
 
+            loadStarted = true;
             try
             {
                 await loadingTaskCompletionSource.Task;
@@ -67,6 +73,8 @@ namespace Lively.Views
             catch (Exception e)
             {
                 Logger.Error(e.ToString());
+                if (propagateFailure)
+                    throw;
             }
             finally
             {
@@ -102,7 +110,7 @@ namespace Lively.Views
 
         private void Window_Closing(object sender, System.ComponentModel.CancelEventArgs e)
         {
-            if (!_isInitialized)
+            if (loadStarted && !_isInitialized)
             {
                 e.Cancel = true;
                 return;
@@ -111,10 +119,20 @@ namespace Lively.Views
             if (wallpaper is null)
                 return;
 
-            //Detach wallpaper window from this dialogue.
-            WindowUtil.TrySetParent(wallpaper.Handle, IntPtr.Zero);
-            wallpaper.Close();
-            wallpaper.Dispose();
+            try
+            {
+                //Detach wallpaper window from this dialogue.
+                WindowUtil.TrySetParent(wallpaper.Handle, IntPtr.Zero);
+                wallpaper.Close();
+                wallpaper.Dispose();
+                wallpaper = null;
+            }
+            catch (Exception error)
+            {
+                // Keep the window and player reference for a later cleanup attempt.
+                e.Cancel = true;
+                Logger.Error(error, "Wallpaper preview cleanup failed.");
+            }
         }
     }
 }

@@ -36,9 +36,7 @@ namespace Lively.Services
         public ScreensaverApplyMode Mode => ScreensaverApplyMode.process;
 
         private static readonly NLog.Logger Logger = NLog.LogManager.GetCurrentClassLogger();
-        private readonly List<Window> blankWindows = [];
-        private readonly List<WallpaperPreview> screensaverWindows = [];
-        private DwmThumbnailWindow dwmThumbnailWindow;
+        private readonly ScreensaverWindowOwnership<Window> windows = new();
         private readonly ScreensaverTransitionCoordinator transitions = new();
         private DateTime? startTime;
 
@@ -65,7 +63,13 @@ namespace Lively.Services
         public Task StartAsync(bool isFadeIn) =>
             transitions.StartAsync(stopRequested =>
                 Application.Current.Dispatcher.InvokeAsync<Task<bool>>(
-                    () => StartCoreAsync(isFadeIn, stopRequested), DispatcherPriority.Normal).Task.Unwrap());
+                    () => StartCoreAsync(isFadeIn, stopRequested), DispatcherPriority.Normal).Task.Unwrap(),
+                () => Application.Current.Dispatcher.InvokeAsync(() =>
+                {
+                    StopInputListener();
+                    CloseScreensavers();
+                    startTime = null;
+                }, DispatcherPriority.Normal).Task);
 
         private async Task<bool> StartCoreAsync(bool isFadeIn, Task stopRequested)
         {
@@ -181,19 +185,30 @@ namespace Lively.Services
             }
         }
 
-        private void CloseScreensavers()
+        private void CloseScreensavers() => windows.CloseAll(window => window.Close());
+
+        private void TrackWindow(Window window)
         {
-            switch (Mode)
+            windows.Track(window);
+            window.Closed += WindowClosed;
+
+            void WindowClosed(object sender, EventArgs args)
             {
-                case ScreensaverApplyMode.process:
-                    CloseWindowAsScreensaver();
-                    break;
-                case ScreensaverApplyMode.dwmThumbnail:
-                    CloseDwmThumbnailAsScreensaver();
-                    break;
-                default:
-                    throw new NotImplementedException();
+                window.Closed -= WindowClosed;
+                windows.ConfirmClosed(window);
             }
+        }
+
+        private async Task InitializeWindowAsync(Window window, Func<Task> initialize)
+        {
+            TrackWindow(window);
+            await windows.InitializeAsync(window, initialize, item => item.Close());
+        }
+
+        private void InitializeWindow(Window window, Action initialize)
+        {
+            TrackWindow(window);
+            windows.Initialize(window, initialize, item => item.Close());
         }
 
         private async Task ShowWindowAsScreensaver()
@@ -216,7 +231,7 @@ namespace Lively.Services
                             arrangement = userSettings.Settings.ScreensaverArragement;
                             wallpaperLayout = screensavers.Find(x => x.Layout == arrangement)?.Wallpapers;
                         }
-                        catch (Exception ex)
+                        catch (Exception ex) when (ex is not ScreensaverWindowCleanupException)
                         {
                             Logger.Error($"Failed to read Screensaver config file. | {ex}");
                         }
@@ -252,7 +267,7 @@ namespace Lively.Services
                                     await ShowPreviewWindowAsScreensaver(model, display, volume);
                                 }
                             }
-                            catch (Exception ex)
+                            catch (Exception ex) when (ex is not ScreensaverWindowCleanupException)
                             {
                                 Logger.Info($"Failed to load Screensaver {layout.LivelyInfoPath} | {ex}");
                                 // Protect screen regardless wallpaper state.
@@ -271,7 +286,7 @@ namespace Lively.Services
                             var model = wallpaperLibraryFactory.CreateFromDirectory(WallpaperMetadataPolicy.RequireManagedEntry(wallpaperLayout.FirstOrDefault()?.LivelyInfoPath));
                             await ShowPreviewWindowAsScreensaver(model, displayManager.VirtualScreenBounds, userSettings.Settings.ScreensaverGlobalVolume);
                         }
-                        catch (Exception ex)
+                        catch (Exception ex) when (ex is not ScreensaverWindowCleanupException)
                         {
                             Logger.Info($"Failed to load Screensaver {wallpaperLayout.FirstOrDefault()?.LivelyInfoPath} | {ex}");
                             // Protect screen regardless wallpaper state.
@@ -289,7 +304,7 @@ namespace Lively.Services
                                 await ShowPreviewWindowAsScreensaver(model, display, display.IsPrimary ? userSettings.Settings.ScreensaverGlobalVolume : 0);
                             }
                         }
-                        catch (Exception ex)
+                        catch (Exception ex) when (ex is not ScreensaverWindowCleanupException)
                         {
                             Logger.Info($"Failed to load Screensaver {wallpaperLayout.FirstOrDefault()?.LivelyInfoPath} | {ex}");
                             // Protect screen regardless wallpaper state.
@@ -316,13 +331,14 @@ namespace Lively.Services
                 ResizeMode = ResizeMode.NoResize,
                 Topmost = true,
             };
-            window.Show();
-            window.NativeMove(display.Bounds);
-            window.WindowState = WindowState.Maximized;
-            await window.LoadWallpaperAsync();
-            window.SetWallpaperVolume(volume);
-
-            screensaverWindows.Add(window);
+            await InitializeWindowAsync(window, async () =>
+            {
+                window.Show();
+                window.NativeMove(display.Bounds);
+                window.WindowState = WindowState.Maximized;
+                await window.LoadWallpaperForScreensaverAsync();
+                window.SetWallpaperVolume(volume);
+            });
         }
 
         private async Task ShowPreviewWindowAsScreensaver(LibraryModel model, Rectangle rect, int volume)
@@ -336,21 +352,15 @@ namespace Lively.Services
                 BorderThickness = new Thickness(0),
                 Topmost = true,
             };
-            window.Show();
-            window.NativeResize(rect);
-            window.WindowStyle = WindowStyle.None;
-            window.ResizeMode = ResizeMode.NoResize;
-            await window.LoadWallpaperAsync();
-            window.SetWallpaperVolume(volume);
-
-            screensaverWindows.Add(window);
-        }
-
-        private void CloseWindowAsScreensaver()
-        {
-            screensaverWindows.ForEach(x => x.Close());
-            screensaverWindows.Clear();
-            CloseBlankWindowAsScreensaver();
+            await InitializeWindowAsync(window, async () =>
+            {
+                window.Show();
+                window.NativeResize(rect);
+                window.WindowStyle = WindowStyle.None;
+                window.ResizeMode = ResizeMode.NoResize;
+                await window.LoadWallpaperForScreensaverAsync();
+                window.SetWallpaperVolume(volume);
+            });
         }
 
         private void ShowBlankWindowAsScreensaver(DisplayMonitor display)
@@ -363,11 +373,12 @@ namespace Lively.Services
                 ResizeMode = ResizeMode.NoResize,
                 Topmost = true,
             };
-            window.Show();
-            window.NativeMove(display.Bounds);
-            window.WindowState = WindowState.Maximized;
-
-            blankWindows.Add(window);
+            InitializeWindow(window, () =>
+            {
+                window.Show();
+                window.NativeMove(display.Bounds);
+                window.WindowState = WindowState.Maximized;
+            });
         }
 
         private void ShowBlankWindowAsScreensaver(Rectangle bounds)
@@ -378,18 +389,13 @@ namespace Lively.Services
                 BorderThickness = new Thickness(0),
                 Topmost = true,
             };
-            window.Show();
-            window.NativeResize(bounds);
-            window.WindowStyle = WindowStyle.None;
-            window.ResizeMode = ResizeMode.NoResize;
-
-            blankWindows.Add(window);
-        }
-
-        private void CloseBlankWindowAsScreensaver()
-        {
-            blankWindows.ForEach(x => x.Close());
-            blankWindows.Clear();
+            InitializeWindow(window, () =>
+            {
+                window.Show();
+                window.NativeResize(bounds);
+                window.WindowStyle = WindowStyle.None;
+                window.ResizeMode = ResizeMode.NoResize;
+            });
         }
 
         private void ShowDwmThumbnailAsScreensaver()
@@ -399,23 +405,14 @@ namespace Lively.Services
             int width = prct.Right - prct.Left,
                 height = prct.Bottom - prct.Top;
 
-            dwmThumbnailWindow = new(progman, new Rectangle(0, 0, width, height), new Rectangle(prct.Left, prct.Top, width, height))
+            var window = new DwmThumbnailWindow(progman, new Rectangle(0, 0, width, height), new Rectangle(prct.Left, prct.Top, width, height))
             {
                 ResizeMode = ResizeMode.NoResize,
                 WindowStyle = WindowStyle.None,
                 Topmost = true,
                 AutoSizeDwmWindow = true
             };
-            dwmThumbnailWindow.Show();
-        }
-
-        private void CloseDwmThumbnailAsScreensaver()
-        {
-            if (dwmThumbnailWindow is null)
-                return;
-
-            dwmThumbnailWindow.Close();
-            dwmThumbnailWindow = null;
+            InitializeWindow(window, window.Show);
         }
 
         /// <summary>
