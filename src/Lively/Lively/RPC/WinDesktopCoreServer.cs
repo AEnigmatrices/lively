@@ -320,30 +320,19 @@ namespace Lively.RPC
         {
             try
             {
-                while (!context.CancellationToken.IsCancellationRequested)
-                {
-                    var tcs = new TaskCompletionSource<bool>();
-                    desktopCore.WallpaperChanged += WallpaperChanged;
-                    void WallpaperChanged(object s, EventArgs e)
-                    {
-                        desktopCore.WallpaperChanged -= WallpaperChanged;
-                        tcs.TrySetResult(true);
-                    }
-                    using var item = context.CancellationToken.Register(() => { tcs.TrySetResult(false); });
-                    await tcs.Task;
-
-                    if (context.CancellationToken.IsCancellationRequested)
-                    {
-                        desktopCore.WallpaperChanged -= WallpaperChanged;
-                        break;
-                    }
-
-                    await responseStream.WriteAsync(new Empty());
-                }
+                await ServerChangeStream.RunAsync(
+                    handler => desktopCore.WallpaperChanged += handler,
+                    handler => desktopCore.WallpaperChanged -= handler,
+                    () => responseStream.WriteAsync(new Empty()), context.CancellationToken).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (context.CancellationToken.IsCancellationRequested)
+            {
+                // Normal subscription cancellation.
             }
             catch (Exception e)
             {
                 Logger.Error(e);
+                throw new RpcException(new Status(StatusCode.Internal, "Change subscription failed."));
             }
         }
 

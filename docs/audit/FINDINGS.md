@@ -371,3 +371,5 @@ B8.4d.2 finite wallpaper enumeration and snapshots verified at 4fcc23a, run 4923
 B8.4e.1 display reconnection verified at 0dcf2a3, run 49233147182 (398 contracts). B8.4e.2 candidate removes synchronous display worker join, defers resource disposal and cancels in-flight refresh waits; actual transport and admitted callback completion remain open.
 
 B8.4e.2 display cancellation and non-joining stop verified at c7ccde5, run 49234051725 (404 contracts). B8.4e.3 candidate migrates wallpaper change/error streams to independent reconnect attempts and shared non-joining lifetime, with cancellation of finite refresh waits. Server delivery, interactive ownership and actual transport remain open.
+
+B8.4e.3 wallpaper reconnect and cancellation verified at 4995b0f, run 49235348289 (410 contracts). B8.4f.1 candidate removes per-write handler registration gaps for server display/wallpaper invalidations with a bounded coalescing queue and post-registration initial signal. Error delivery, global server admission/drain and actual transport remain open.
