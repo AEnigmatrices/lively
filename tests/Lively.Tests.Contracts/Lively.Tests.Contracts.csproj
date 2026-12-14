@@ -56,6 +56,7 @@
     <Compile Include="../../src/Lively/Lively.Common/Extensions/ProcessWindowStartup.cs" Link="ProcessWindowStartup.cs" />
     <Compile Include="../../src/Lively/Lively/Services/UiProcessOwnership.cs" Link="UiProcessOwnership.cs" />
     <Compile Include="../../src/Lively/Lively/Services/UiCommandQueue.cs" Link="UiCommandQueue.cs" />
+    <Compile Include="../../src/Lively/Lively/Services/UiWindowRestore.cs" Link="UiWindowRestore.cs" />
     <Compile Include="../../src/Lively/Lively/Services/ScreensaverTransitionCoordinator.cs" Link="ScreensaverTransitionCoordinator.cs" />
     <Compile Include="../../src/Lively/Lively/Services/ScreensaverWindowOwnership.cs" Link="ScreensaverWindowOwnership.cs" />
     <Compile Include="../../src/Lively/Lively/Views/PreviewPlayerLifetime.cs" Link="PreviewPlayerLifetime.cs" />

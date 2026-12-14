@@ -4,7 +4,8 @@ using Lively.Common.Services;
 using Lively.Core.Display;
 using Lively.Core.Watchdog;
 using Lively.Models;
-using System.Threading;
+using System.Threading.Tasks;
+using System.Windows.Threading;
 using System;
 using System.Diagnostics;
 using System.Drawing;
@@ -19,6 +20,7 @@ namespace Lively.Services
     {
         private static readonly NLog.Logger Logger = NLog.LogManager.GetCurrentClassLogger();
         private Process processUI;
+        private Process restoreTarget;
         private UiCommandQueue mainCommands;
         private readonly UiProcessOwnership ownedUi = new();
         private readonly IWatchdogService watchdog;
@@ -97,7 +99,7 @@ namespace Lively.Services
             lock (uiGate)
             {
                 if (processUI != null)
-                    NativeMethods.GetWindowRect(processUI.MainWindowHandle, out prevWindowRect);
+                    SaveWindowRect(processUI);
             }
         }
 
@@ -134,7 +136,7 @@ namespace Lively.Services
 
                     var started = StartOwnedUi(startArgs ?? string.Empty, true);
                     if (!_isFirstRun && processUI == started)
-                        SetWindowRect(started, prevWindowRect);
+                        ScheduleWindowRestore(started, prevWindowRect);
                     _isFirstRun = false;
                 }
                 catch (Exception e)
@@ -208,13 +210,16 @@ namespace Lively.Services
             if (!ownedUi.Contains(child))
                 return false;
             if (ReferenceEquals(processUI, child))
+            {
+                restoreTarget = null;
                 StopMainCommands();
+            }
             try
             {
                 if (!child.HasExited)
                 {
                     if (saveRect)
-                        NativeMethods.GetWindowRect(child.MainWindowHandle, out prevWindowRect);
+                        SaveWindowRect(child);
                     if (gracefulTimeout == 0 || !child.Responding ||
                         !child.CloseMainWindow() || !child.WaitForExit(gracefulTimeout))
                     {
@@ -239,6 +244,7 @@ namespace Lively.Services
             child.Exited -= Proc_UI_Exited;
             if (ReferenceEquals(processUI, child))
             {
+                restoreTarget = null;
                 StopMainCommands();
                 if (mainCommands != null)
                     _ = mainCommands.ReleaseAfterExit();
@@ -277,40 +283,71 @@ namespace Lively.Services
 
         #region helpers
 
-        private void SetWindowRect(Process proc, NativeMethods.RECT rect)
+        private void SaveWindowRect(Process child)
         {
-            if (proc == null)
-                throw new ArgumentNullException(nameof(proc));
+            var hwnd = child.MainWindowHandle;
+            if (hwnd != IntPtr.Zero && NativeMethods.GetWindowRect(hwnd, out NativeMethods.RECT rect) != 0)
+                prevWindowRect = rect;
+        }
 
-            var deadline = Stopwatch.StartNew();
-            while (deadline.ElapsedMilliseconds < 5000 && !proc.HasExited)
+        private void ScheduleWindowRestore(Process child, NativeMethods.RECT rect)
+        {
+            restoreTarget = child;
+            // Queue even on the dispatcher, so launch never waits for readiness.
+            _ = Application.Current.Dispatcher.BeginInvoke(DispatcherPriority.Normal,
+                new Action(async () =>
+                {
+                    try
+                    {
+                        await UiWindowRestore.RunAsync(final => TryRestoreWindow(child, rect, final),
+                            TimeSpan.FromSeconds(5));
+                    }
+                    catch (Exception error) { Logger.Error(error, "UI window restoration failed."); }
+                    finally
+                    {
+                        lock (uiGate)
+                        {
+                            if (ReferenceEquals(restoreTarget, child))
+                                restoreTarget = null;
+                        }
+                    }
+                }));
+        }
+
+        private bool TryRestoreWindow(Process child, NativeMethods.RECT rect, bool final)
+        {
+            lock (uiGate)
             {
-                if (proc.WaitForInputIdle(100) && proc.MainWindowHandle != IntPtr.Zero)
-                    break;
-                proc.Refresh();
-                Thread.Sleep(25);
-            }
-            if (proc.HasExited || proc.MainWindowHandle == IntPtr.Zero)
-                return;
+                // Do not touch a disposed, stopping or superseded process.
+                if (disposedValue || !ReferenceEquals(processUI, child) ||
+                    !ReferenceEquals(restoreTarget, child) || !ownedUi.Contains(child) || child.HasExited)
+                    return true;
 
-            NativeMethods.SetWindowPos(proc.MainWindowHandle,
-                0,
-                rect.Left,
-                rect.Top,
-                (rect.Right - rect.Left),
-                (rect.Bottom - rect.Top),
-                (int)NativeMethods.SetWindowPosFlags.SWP_SHOWWINDOW);
+                child.Refresh();
+                bool idle = final || child.WaitForInputIdle(0);
+                var hwnd = child.MainWindowHandle;
+                if (hwnd == IntPtr.Zero || !idle)
+                    return final;
 
-            //Display disconnected fallback.
-            if (!IsOnScreen(proc.MainWindowHandle))
-            {
-                NativeMethods.SetWindowPos(proc.MainWindowHandle,
-                         0,
-                         displayManager.PrimaryDisplayMonitor.Bounds.Left + 50,
-                         displayManager.PrimaryDisplayMonitor.Bounds.Top + 50,
-                         0,
-                         0,
-                         (int)NativeMethods.SetWindowPosFlags.SWP_NOSIZE);
+                // Recheck actual window ownership before making native changes.
+                if (NativeMethods.GetWindowThreadProcessId(hwnd, out int pid) == 0 ||
+                    pid != child.Id || child.HasExited)
+                    return final;
+
+                NativeMethods.SetWindowPos(hwnd, 0, rect.Left, rect.Top,
+                    rect.Right - rect.Left, rect.Bottom - rect.Top,
+                    (int)NativeMethods.SetWindowPosFlags.SWP_SHOWWINDOW);
+
+                // Preserve the disconnected-monitor fallback.
+                if (!IsOnScreen(hwnd) && !child.HasExited &&
+                    NativeMethods.GetWindowThreadProcessId(hwnd, out pid) != 0 && pid == child.Id)
+                {
+                    NativeMethods.SetWindowPos(hwnd, 0,
+                        displayManager.PrimaryDisplayMonitor.Bounds.Left + 50,
+                        displayManager.PrimaryDisplayMonitor.Bounds.Top + 50,
+                        0, 0, (int)NativeMethods.SetWindowPosFlags.SWP_NOSIZE);
+                }
+                return true;
             }
         }
 
