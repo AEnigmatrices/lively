@@ -2,15 +2,11 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
-using System.Text;
 using System.Threading.Tasks;
 using Lively.Grpc.Common.Proto.Display;
-using GrpcDotNetNamedPipes;
-using Lively.Common;
 using Google.Protobuf.WellKnownTypes;
 using Grpc.Core;
 using System.Threading;
-using System.Linq;
 
 namespace Lively.Grpc.Client
 {
@@ -18,12 +14,22 @@ namespace Lively.Grpc.Client
     {
         public event EventHandler DisplayChanged;
 
-        private readonly List<DisplayMonitor> displayMonitors = new List<DisplayMonitor>(2);
-        public ReadOnlyCollection<DisplayMonitor> DisplayMonitors => displayMonitors.AsReadOnly();
-        public DisplayMonitor PrimaryMonitor { get; private set; }
-        public System.Drawing.Rectangle VirtulScreenBounds { get; private set; }
+        private readonly DisplaySnapshotState displays = new DisplaySnapshotState();
+        public ReadOnlyCollection<DisplayMonitor> DisplayMonitors => displays.Current.Monitors;
+        public DisplayMonitor PrimaryMonitor => displays.Current.Primary;
+        public System.Drawing.Rectangle VirtulScreenBounds => displays.Current.Bounds;
 
         private readonly DisplayService.DisplayServiceClient client;
+        private static readonly TimeSpan DisplayBudget = TimeSpan.FromSeconds(30);
+
+        private static Task<T> InvokeAsync<T>(Func<CancellationToken, AsyncUnaryCall<T>> start)
+        {
+            return BoundedCommandWait.RunAsync<T>(async token =>
+            {
+                using var call = start(token);
+                return await call.ResponseAsync.ConfigureAwait(false);
+            }, DisplayBudget);
+        }
         private readonly SemaphoreSlim displayChangedLock = new SemaphoreSlim(1, 1);
         private readonly CancellationTokenSource cancellationTokeneDisplayChanged;
         private readonly Task displayChangedTask;
@@ -33,12 +39,7 @@ namespace Lively.Grpc.Client
         {
             client = new DisplayService.DisplayServiceClient(ForkPipeChannel.Create());
 
-            Task.Run(async () =>
-            {
-                displayMonitors.AddRange(await GetScreens().ConfigureAwait(false));
-                VirtulScreenBounds = await GetVirtualScreenBounds().ConfigureAwait(false);
-                PrimaryMonitor = displayMonitors.FirstOrDefault(x => x.IsPrimary);
-            }).Wait();
+            Task.Run(() => displays.RefreshAsync(GetScreens, GetVirtualScreenBounds, CancellationToken.None)).Wait();
 
             cancellationTokeneDisplayChanged = new CancellationTokenSource();
             displayChangedTask = Task.Run(() => SubscribeDisplayChangedStream(cancellationTokeneDisplayChanged.Token));
@@ -46,7 +47,7 @@ namespace Lively.Grpc.Client
 
         private async Task<List<DisplayMonitor>> GetScreens()
         {
-            var resp = await client.GetScreensAsync(new Empty());
+            var resp = await InvokeAsync(token => client.GetScreensAsync(new Empty(), cancellationToken: token)).ConfigureAwait(false);
             var monitors = new List<DisplayMonitor>();
             foreach (var screen in resp.Screens)
             {
@@ -76,7 +77,7 @@ namespace Lively.Grpc.Client
 
         private async Task<System.Drawing.Rectangle> GetVirtualScreenBounds()
         {
-            var resp = await client.GetVirtualScreenBoundsAsync(new Empty());
+            var resp = await InvokeAsync(token => client.GetVirtualScreenBoundsAsync(new Empty(), cancellationToken: token)).ConfigureAwait(false);
             var vsb = new System.Drawing.Rectangle(
                         resp.X,
                         resp.Y,
@@ -92,16 +93,12 @@ namespace Lively.Grpc.Client
                 using var call = client.SubscribeDisplayChanged(new Empty());
                 while (await call.ResponseStream.MoveNext(token))
                 {
-                    await displayChangedLock.WaitAsync();
+                    await displayChangedLock.WaitAsync(token).ConfigureAwait(false);
                     try
                     {
-                        var response = call.ResponseStream.Current;
-
-                        displayMonitors.Clear();
-                        displayMonitors.AddRange(await GetScreens().ConfigureAwait(false));
-                        VirtulScreenBounds = await GetVirtualScreenBounds().ConfigureAwait(false);
-                        PrimaryMonitor = displayMonitors.FirstOrDefault(x => x.IsPrimary);
-                        DisplayChanged?.Invoke(this, EventArgs.Empty);
+                        await displays.RefreshAsync(GetScreens, GetVirtualScreenBounds, token).ConfigureAwait(false);
+                        if (!token.IsCancellationRequested)
+                            DisplayChanged?.Invoke(this, EventArgs.Empty);
                     }
                     finally
                     {

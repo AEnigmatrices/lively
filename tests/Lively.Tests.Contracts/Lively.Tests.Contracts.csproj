@@ -20,6 +20,7 @@
     <Compile Include="../../src/Lively/Lively/RPC/AppUpdateServer.cs" Link="AppUpdateServer.cs" />
     <Compile Include="../../src/Lively/Lively.Grpc.Client/AppUpdaterClient.cs" Link="AppUpdaterClient.cs" />
     <Compile Include="../../src/Lively/Lively.Grpc.Client/BoundedCommandWait.cs" Link="BoundedCommandWait.cs" />
+    <Compile Include="../../src/Lively/Lively.Grpc.Client/DisplaySnapshotState.cs" Link="DisplaySnapshotState.cs" />
     <Compile Include="../../src/Lively/Lively.Grpc.Client/IAppUpdaterClient.cs" Link="IAppUpdaterClient.cs" />
     <Compile Include="../../src/Lively/Lively.Utility.Watchdog/OwnedProcessHandles.cs" Link="OwnedProcessHandles.cs" />
     <Compile Include="../../src/Lively/Lively/Core/Watchdog/WatchdogHandleTransfer.cs" Link="WatchdogHandleTransfer.cs" />

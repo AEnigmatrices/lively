@@ -359,3 +359,5 @@ B8.3e.4 verified exit/admission at c3ec0d9, run 49225454510 (366 contracts). B8.
 B8.3e.5 asynchronous application shutdown verified at afdca74, run 49226887101 (372 contracts); B8.3 source/contract checkpoint complete. B8.4a candidate adds finite command RPC caller waits, no automatic retries or claim of actual server-side cancellation; remaining IPC, background lifecycle and native acceptance open.
 
 B8.4a bounded command wait verified at 7b8cfac, run 49228289751 (377 contracts). B8.4b candidate applies the shared typed wait to settings RPCs without changes to settings mappings or interfaces; actual named-pipe transport, server cancellation, subscriptions and native acceptance remain open.
+
+B8.4b typed settings waits verified at f3de983, run 49229567839 (380 contracts). B8.4c candidate bounds display reads and stages coherent client-side membership snapshots; subscription lifecycle, desktop RPC and native transport acceptance remain open.
