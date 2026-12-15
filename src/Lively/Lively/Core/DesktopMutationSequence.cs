@@ -21,13 +21,18 @@ namespace Lively.Core
         internal void CompleteShutdown(bool drained) => shutdownCompletion.TrySetResult(drained);
 
         internal async Task<bool> DrainAsync(SemaphoreSlim gate, Action stopSources,
-            Func<Task<bool>> cleanup, CancellationToken cancellationToken)
+            Func<Task<bool>> cleanup, CancellationToken cancellationToken,
+            Func<Task> drainSources = null)
         {
             if (TryBeginShutdown())
             {
                 try
                 {
                     stopSources();
+                    // Some admitted sources need this same mutation gate.
+                    // Join them before acquiring it, never from inside cleanup.
+                    if (drainSources != null)
+                        await drainSources();
                     // Cancellation only abandons a queued gate acquisition.
                     // Once cleanup starts it retains ownership until it settles.
                     await gate.WaitAsync(cancellationToken);

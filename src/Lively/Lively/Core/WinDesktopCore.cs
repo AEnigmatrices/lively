@@ -52,6 +52,7 @@ namespace Lively.Core
         private IntPtr workerW, progman, shellDLL_DefView, original_WorkerW;
         public IntPtr DesktopWorkerW => workerW;
         private readonly DesktopMutationLifetime mutationLifetime = new();
+        private readonly SessionUnlockRecovery unlockRecovery = new(error => Logger.Error(error, "Session unlock recovery failed."));
         private bool disposedValue => mutationLifetime.IsStopping;
         private bool isRaisedDesktopWithLayeredShellView;
         /// <summary>
@@ -1305,33 +1306,24 @@ namespace Lively.Core
             }
         }
 
-        private async void SystemEvents_SessionSwitch(object sender, SessionSwitchEventArgs e)
+        private void SystemEvents_SessionSwitch(object sender, SessionSwitchEventArgs e)
         {
             if (disposedValue || e.Reason != SessionSwitchReason.SessionUnlock)
                 return;
 
-            try
-            {
-                // Allow the desktop to settle without holding the mutation gate.
-                if (!userSettings.Settings.IsRestartAfterLockscreen &&
-                    DesktopWorkerW != IntPtr.Zero && NativeMethods.IsWindow(DesktopWorkerW))
-                    await Task.Delay(1000);
-
-                await DesktopMutationSequence.RunIfAsync(semaphoreSlimWallpaperLoadingLock,
-                    () => !disposedValue &&
-                        (userSettings.Settings.IsRestartAfterLockscreen ||
-                         workerW == IntPtr.Zero || !NativeMethods.IsWindow(workerW) ||
-                         wallpapers.Any(x => x.IsExited)),
-                    async () =>
-                    {
-                        Logger.Info("Desktop unlocked, recovering wallpaper service.");
-                        await ResetWallpaperCoreAsync();
-                    });
-            }
-            catch (Exception error)
-            {
-                Logger.Error(error, "Session unlock recovery failed.");
-            }
+            unlockRecovery.TrySchedule(token => SessionUnlockRecovery.RecoverAsync(
+                semaphoreSlimWallpaperLoadingLock,
+                () => !userSettings.Settings.IsRestartAfterLockscreen &&
+                    DesktopWorkerW != IntPtr.Zero && NativeMethods.IsWindow(DesktopWorkerW),
+                () => !disposedValue &&
+                    (userSettings.Settings.IsRestartAfterLockscreen ||
+                     workerW == IntPtr.Zero || !NativeMethods.IsWindow(workerW) ||
+                     wallpapers.Any(x => x.IsExited)),
+                async () =>
+                {
+                    Logger.Info("Desktop unlocked, recovering wallpaper service.");
+                    await ResetWallpaperCoreAsync();
+                }, token));
         }
 
         private void RawInput_MouseMoveRaw(object sender, MouseRawArgs e)
@@ -1570,10 +1562,11 @@ namespace Lively.Core
                     catch (Exception error) { errors.Add(error); }
                     WallpaperRemoval.ThrowFailures(errors);
                     return wallpapers.Count == 0 && pendingWallpaperCleanup.Count == 0;
-                }, cancellationToken);
+                }, cancellationToken, unlockRecovery.SealAsync);
 
         private void StopDesktopSources()
         {
+            _ = unlockRecovery.SealAsync();
             WallpaperChanged -= SetupDesktop_WallpaperChanged;
             SystemEvents.SessionSwitch -= SystemEvents_SessionSwitch;
             displayManager.DisplayUpdated -= DisplaySettingsChanged_Hwnd;
