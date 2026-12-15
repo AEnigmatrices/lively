@@ -110,4 +110,55 @@ public sealed class PlayerOutputRequestTests
         catch (OperationCanceledException) { }
         Assert.IsFalse(ready.Task.IsCompleted);
     }
+    [TestMethod]
+    public async Task InjectedOutputDeadlineDetachesWhileActualSendIsBlocked()
+    {
+        var clock = new ManualDeadlineClock(Guard);
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var finished = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var request = new PlayerOutputRequest(_ => false);
+        int detached = 0;
+        var running = request.RunAsync(() => { }, () => detached++, () =>
+        {
+            entered.TrySetResult();
+            try { release.Task.GetAwaiter().GetResult(); }
+            finally { finished.TrySetResult(); }
+        }, new TaskCompletionSource().Task, Guard, clock);
+        try
+        {
+            await entered.Task.WaitAsync(Guard);
+            clock.Timer.Fire();
+            await Assert.ThrowsExactlyAsync<TimeoutException>(() => running.WaitAsync(Guard));
+            Assert.AreEqual(1, detached);
+            Assert.IsTrue(clock.Timer.IsDisposed);
+            Assert.IsFalse(finished.Task.IsCompleted);
+        }
+        finally
+        {
+            release.TrySetResult();
+            await finished.Task.WaitAsync(Guard);
+        }
+    }
+
+    [TestMethod]
+    public async Task ContentStopRetiresInjectedDeadlineWithoutReadiness()
+    {
+        var clock = new ManualDeadlineClock(Guard);
+        var ready = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var stopped = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var waiting = PlayerOutputRequest.WaitUntilReadyAsync(ready.Task, stopped.Task, Guard, clock);
+        Assert.IsFalse(waiting.IsCompleted);
+        stopped.TrySetResult();
+        try
+        {
+            await waiting.WaitAsync(Guard);
+            Assert.Fail("Expected stop.");
+        }
+        catch (OperationCanceledException) { }
+        Assert.IsTrue(clock.Timer.IsDisposed);
+        Assert.IsFalse(ready.Task.IsCompleted);
+        clock.Timer.Fire();
+    }
+
 }

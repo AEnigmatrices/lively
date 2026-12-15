@@ -188,4 +188,50 @@ public sealed class PlayerWindowReadinessTests
         Assert.AreEqual(IntPtr.Zero, readiness.Handle);
         Assert.AreEqual(IntPtr.Zero, readiness.InputHandle);
     }
+    [TestMethod]
+    public async Task InjectedWindowDeadlineRejectsLateHandles()
+    {
+        var clock = new ManualDeadlineClock(Guard);
+        var readiness = new PlayerWindowReadiness();
+        var wait = readiness.WaitAsync(Guard, clock: clock);
+        Assert.IsFalse(wait.IsCompleted);
+        clock.Timer.Fire();
+        await Assert.ThrowsExactlyAsync<TimeoutException>(() => wait.WaitAsync(Guard));
+        Assert.IsTrue(clock.Timer.IsDisposed);
+        Assert.IsFalse(readiness.TrySetHandle(Window));
+    }
+
+    [TestMethod]
+    public async Task ReadyWindowRetiresInjectedDeadline()
+    {
+        var clock = new ManualDeadlineClock(Guard);
+        var readiness = new PlayerWindowReadiness();
+        var wait = readiness.WaitAsync(Guard, clock: clock);
+        Assert.IsTrue(readiness.TrySetHandle(Window));
+        await wait.WaitAsync(Guard);
+        Assert.IsTrue(clock.Timer.IsDisposed);
+        clock.Timer.Fire();
+        Assert.AreEqual(Window, readiness.Handle);
+    }
+
+    [TestMethod]
+    public async Task AlreadyCanceledZeroBudgetDoesNotAllocateDeadline()
+    {
+        var clock = new ManualDeadlineClock(TimeSpan.Zero);
+        var readiness = new PlayerWindowReadiness();
+        using var cancellation = new CancellationTokenSource();
+        cancellation.Cancel();
+        try
+        {
+            await readiness.WaitAsync(TimeSpan.Zero, cancellation.Token, clock).WaitAsync(Guard);
+            Assert.Fail("Expected cancellation.");
+        }
+        catch (OperationCanceledException error)
+        {
+            Assert.AreEqual(cancellation.Token, error.CancellationToken);
+        }
+        Assert.IsFalse(clock.HasTimer);
+        Assert.IsFalse(readiness.TrySetHandle(Window));
+    }
+
 }

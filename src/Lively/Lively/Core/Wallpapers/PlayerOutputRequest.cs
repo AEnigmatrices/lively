@@ -40,7 +40,7 @@ namespace Lively.Core.Wallpapers
         // The synchronous send may block; it must not hold up the request deadline
         // or handler removal. Normal command delivery is reviewed separately.
         internal async Task RunAsync(Action subscribe, Action unsubscribe, Action send,
-            Task stopped, TimeSpan timeout)
+            Task stopped, TimeSpan timeout, TimeProvider? clock = null)
         {
             ValidateTimeout(timeout);
             try
@@ -56,7 +56,7 @@ namespace Lively.Core.Wallpapers
                     catch (Exception error) { completion.TrySetResult(error); }
                 });
 
-                await WaitUntilReadyAsync(completion.Task, stopped, timeout).ConfigureAwait(false);
+                await WaitUntilReadyAsync(completion.Task, stopped, timeout, clock).ConfigureAwait(false);
                 var error = await completion.Task.ConfigureAwait(false);
                 if (error != null)
                     throw error;
@@ -69,12 +69,13 @@ namespace Lively.Core.Wallpapers
             }
         }
 
-        internal static async Task WaitUntilReadyAsync(Task ready, Task stopped, TimeSpan timeout)
+        internal static async Task WaitUntilReadyAsync(Task ready, Task stopped, TimeSpan timeout,
+            TimeProvider? clock = null)
         {
             ValidateTimeout(timeout);
             if (stopped.IsCompleted)
                 throw new OperationCanceledException("Wallpaper stopped.");
-            await Task.WhenAny(ready, stopped).WaitAsync(timeout).ConfigureAwait(false);
+            await Task.WhenAny(ready, stopped).WaitAsync(timeout, clock ?? TimeProvider.System).ConfigureAwait(false);
             if (stopped.IsCompleted)
                 throw new OperationCanceledException("Wallpaper stopped.");
             await ready.ConfigureAwait(false);
