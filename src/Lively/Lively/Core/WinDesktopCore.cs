@@ -30,6 +30,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
+using System.Windows.Threading;
 using WinEventHook;
 
 namespace Lively.Core
@@ -63,8 +64,8 @@ namespace Lively.Core
         private readonly bool isWorkerWParent;
         private readonly List<WallpaperLayoutModel> wallpapersDisconnected = [];
 
-        private int prevExplorerPid = GetTaskbarExplorerPid();
-        private DateTime prevExplorerCrashTime = DateTime.MinValue;
+        private readonly ExplorerRecoveryHistory explorerHistory = new(GetTaskbarExplorerPid());
+        private readonly ExplorerRecoveryWarning explorerWarning;
 
         public event EventHandler<Exception> WallpaperError;
         public event EventHandler WallpaperChanged;
@@ -107,6 +108,7 @@ namespace Lively.Core
             this.screensaver = screensaver;
             this.wallpaperFactory = wallpaperFactory;
             this.wallpaperLibraryFactory = wallpaperLibraryFactory;
+            explorerWarning = new ExplorerRecoveryWarning(desktopEvents);
             screensaverIdleLoop = new PeriodicWorkLoop<uint>(TimeSpan.FromSeconds(30),
                 CheckScreensaverIdleAsync, error => Logger.Error(error, "Screensaver idle check failed."));
 
@@ -1266,16 +1268,14 @@ namespace Lively.Core
                         // Read the current Explorer identity inside the gate: several
                         // notifications may have arrived while a reset was running.
                         int newExplorerPid = GetTaskbarExplorerPid();
-                        if (newExplorerPid == 0 || prevExplorerPid == newExplorerPid)
+                        if (!explorerHistory.IsNewExplorer(newExplorerPid))
                             return;
 
-                        Logger.Info($"Explorer crashed, pid mismatch: {prevExplorerPid} != {newExplorerPid}");
-                        if ((DateTime.Now - prevExplorerCrashTime).TotalSeconds <= userSettings.Settings.TaskbarCrashTimeOutDelay)
+                        Logger.Info($"Explorer crashed, pid mismatch: {explorerHistory.PreviousPid} != {newExplorerPid}");
+                        if (explorerHistory.IsRepeatedCrash(userSettings.Settings.TaskbarCrashTimeOutDelay))
                         {
-                            Logger.Warn("Explorer restarted multiple times in the last 30s.");
-                            _ = Task.Run(() => MessageBox.Show(Properties.Resources.DescExplorerCrash,
-                                    $"{Properties.Resources.TitleAppName} - {Properties.Resources.TextError}",
-                                    MessageBoxButton.OK, MessageBoxImage.Error));
+                            Logger.Warn("Explorer restarted multiple times within the configured recovery interval.");
+                            QueueExplorerWarning();
                             // Preserve repeated-crash close-first policy without
                             // letting a competing load interleave close and reset.
                             await CloseAllWallpapersCoreAsync(true);
@@ -1283,11 +1283,31 @@ namespace Lively.Core
 
                         await ResetWallpaperCoreAsync();
                         if (!disposedValue)
-                        {
-                            prevExplorerCrashTime = DateTime.Now;
-                            prevExplorerPid = newExplorerPid;
-                        }
+                            explorerHistory.RecordRecovery(newExplorerPid);
                     }, token));
+        }
+
+        private void QueueExplorerWarning()
+        {
+            if (disposedValue)
+                return;
+
+            // A tray notification does not wait for user acknowledgement or
+            // enter a modal loop. The actual dispatch is owned by desktopEvents.
+            explorerWarning.TryQueue(async token =>
+            {
+                await Application.Current.Dispatcher.InvokeAsync(() =>
+                {
+                    if (disposedValue || token.IsCancellationRequested)
+                        return;
+                    // Use the existing Core tray service only on its dispatcher,
+                    // not from a detached worker or constructor dependency cycle.
+                    if (App.Services.GetService(typeof(ISystray)) is ISystray tray)
+                        tray.ShowBalloonNotification(4000,
+                            $"{Properties.Resources.TitleAppName} - {Properties.Resources.TextError}",
+                            Properties.Resources.DescExplorerCrash);
+                }, DispatcherPriority.Normal, token).Task;
+            });
         }
 
         private void SystemEvents_SessionSwitch(object sender, SessionSwitchEventArgs e)
