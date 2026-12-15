@@ -386,4 +386,78 @@ public sealed class ApplicationShutdownSequenceTests
         Assert.AreSame(failure, observed);
         CollectionAssert.AreEqual(new[] { "desktop", "failure", "shutdown" }, order);
     }
+    [TestMethod]
+    public async Task PlayerInputDrainFollowsOwnerAttemptsAndPrecedesServiceDisposal()
+    {
+        var desktop = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var screen = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var order = new List<string>();
+        var shutdown = ApplicationShutdownSequence.RunAsync(_ => desktop.Task,
+            () => Task.CompletedTask, () => order.Add("dispose"), Guard,
+            _ => order.Add("failure"), () => order.Add("shutdown"),
+            drainScreensaver: () => screen.Task, drainPlayerInput: () =>
+            {
+                entered.TrySetResult();
+                return release.Task;
+            });
+        try
+        {
+            desktop.TrySetResult(true);
+            Assert.IsFalse(entered.Task.IsCompleted);
+            screen.TrySetResult();
+            await entered.Task.WaitAsync(Guard);
+            Assert.IsFalse(shutdown.IsCompleted);
+            Assert.AreEqual(0, order.Count);
+        }
+        finally
+        {
+            desktop.TrySetResult(true);
+            screen.TrySetResult();
+            release.TrySetResult();
+            await shutdown.WaitAsync(Guard);
+        }
+        CollectionAssert.AreEqual(new[] { "dispose", "shutdown" }, order);
+    }
+
+    [TestMethod]
+    public async Task PlayerInputDrainFailureAndOwnerFailureAreBothPreserved()
+    {
+        var ownerFailure = new InvalidOperationException("Synthetic owner fault.");
+        var writerFailure = new IOException("Synthetic player writer fault.");
+        var reports = new List<Exception>();
+        int disposals = 0, shutdowns = 0;
+        await ApplicationShutdownSequence.RunAsync(
+            _ => Task.FromException<bool>(ownerFailure), () => Task.CompletedTask,
+            () => disposals++, Guard, reports.Add, () => shutdowns++,
+            drainPlayerInput: () => Task.FromException(writerFailure)).WaitAsync(Guard);
+        Assert.AreEqual(0, disposals);
+        Assert.AreEqual(1, shutdowns);
+        Assert.AreEqual(1, reports.Count);
+        Assert.IsInstanceOfType<AggregateException>(reports[0]);
+        CollectionAssert.AreEquivalent(new Exception[] { ownerFailure, writerFailure },
+            ((AggregateException)reports[0]).InnerExceptions.ToArray());
+    }
+
+    [TestMethod]
+    public async Task PendingPlayerInputDrainUsesCombinedBudget()
+    {
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var order = new List<string>();
+        try
+        {
+            await ApplicationShutdownSequence.RunAsync(_ => Task.FromResult(true),
+                () => Task.CompletedTask, () => order.Add("dispose"), TimeSpan.Zero,
+                error =>
+                {
+                    Assert.IsInstanceOfType<TimeoutException>(error);
+                    order.Add("failure");
+                }, () => order.Add("shutdown"),
+                drainPlayerInput: () => release.Task).WaitAsync(Guard);
+            CollectionAssert.AreEqual(new[] { "failure", "shutdown" }, order);
+        }
+        finally { release.TrySetResult(); }
+    }
+
 }

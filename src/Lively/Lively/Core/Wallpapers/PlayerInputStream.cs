@@ -2,6 +2,7 @@
 using System;
 using System.IO;
 using System.Threading.Tasks;
+using Lively.Services;
 
 namespace Lively.Core.Wallpapers
 {
@@ -14,6 +15,8 @@ namespace Lively.Core.Wallpapers
         private readonly Action<Exception> reportFailure;
         private readonly TaskCompletionSource<Exception?> released =
             new(TaskCreationOptions.RunContinuationsAsynchronously);
+        // Configured by the factory before startup. Register only acquired writers.
+        internal PlayerInputReleaseTracker? ReleaseTracker { private get; set; }
         private TextWriter? writer;
         private bool sealedInput;
         private bool writing;
@@ -30,6 +33,7 @@ namespace Lively.Core.Wallpapers
                 if (sealedInput || writer != null)
                     throw new InvalidOperationException("Player input has already been assigned or closed.");
                 writer = input;
+                ReleaseTracker?.Track(released.Task);
             }
         }
 
@@ -108,5 +112,17 @@ namespace Lively.Core.Wallpapers
                 released.TrySetResult(failure);
             });
         }
+    }
+
+    // One application-scoped tracker, shared across transient wallpaper factories.
+    // Use the same bounded completion bookkeeping as frontend writer retirement.
+    internal sealed class PlayerInputReleaseTracker
+    {
+        private readonly UiWriterReleaseTracker releases = new();
+
+        internal void Track(Task<Exception?> release) => releases.Track(release);
+
+        // Called only after wallpaper-producing shutdown participants settle.
+        internal Task DrainAsync() => releases.DrainAsync();
     }
 }

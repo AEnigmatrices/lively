@@ -147,4 +147,56 @@ public sealed class PlayerInputStreamTests
         }
         Assert.ThrowsExactly<ObjectDisposedException>(() => writer.WriteLine("late"));
     }
+    [TestMethod]
+    public async Task TrackerJoinsAcquiredWritersAcrossPlayerGenerations()
+    {
+        var tracker = new PlayerInputReleaseTracker();
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var resume = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var retired = new PlayerInputStream(_ => { }) { ReleaseTracker = tracker };
+        var active = new PlayerInputStream(_ => { }) { ReleaseTracker = tracker };
+        var neverStarted = new PlayerInputStream(_ => { }) { ReleaseTracker = tracker };
+        retired.Attach(new RecordingWriter
+        {
+            OnWrite = _ => { entered.TrySetResult(); resume.Task.GetAwaiter().GetResult(); }
+        });
+        active.Attach(new RecordingWriter());
+        var write = Task.Run(() => retired.TryWriteLine("in flight", () => true));
+        try
+        {
+            await entered.Task.WaitAsync(Guard);
+            var retirement = retired.Seal();
+            Assert.IsFalse(retirement.IsCompleted);
+            Assert.IsNull(await active.Seal().WaitAsync(Guard));
+            var drain = tracker.DrainAsync();
+            Assert.IsFalse(drain.IsCompleted);
+            resume.TrySetResult();
+            await drain.WaitAsync(Guard);
+            Assert.IsNull(await retirement.WaitAsync(Guard));
+        }
+        finally
+        {
+            resume.TrySetResult();
+            await write.WaitAsync(Guard);
+            await retired.Seal().WaitAsync(Guard);
+            await active.Seal().WaitAsync(Guard);
+            GC.KeepAlive(neverStarted);
+        }
+    }
+
+    [TestMethod]
+    public async Task TrackerRetainsHistoricalDisposalFailure()
+    {
+        var tracker = new PlayerInputReleaseTracker();
+        var error = new IOException("Synthetic historical player writer failure.");
+        var retired = new PlayerInputStream(_ => { }) { ReleaseTracker = tracker };
+        retired.Attach(new RecordingWriter { DisposeFailure = error });
+        Assert.AreSame(error, await retired.Seal().WaitAsync(Guard));
+        var current = new PlayerInputStream(_ => { }) { ReleaseTracker = tracker };
+        current.Attach(new RecordingWriter());
+        Assert.IsNull(await current.Seal().WaitAsync(Guard));
+        Assert.AreSame(error, await Assert.ThrowsExactlyAsync<IOException>(
+            () => tracker.DrainAsync().WaitAsync(Guard)));
+    }
+
 }

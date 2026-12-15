@@ -11,6 +11,7 @@ using Lively.Core;
 using Lively.Core.Display;
 using Lively.Core.Suspend;
 using Lively.Core.Watchdog;
+using Lively.Core.Wallpapers;
 using Lively.Factories;
 using Lively.Grpc.Common.Proto.Commands;
 using Lively.Grpc.Common.Proto.Desktop;
@@ -49,6 +50,7 @@ namespace Lively
         private readonly RunnerService runnerService;
         private readonly WatchdogProcess watchdogService;
         private readonly Playback playbackService;
+        private readonly PlayerInputReleaseTracker playerInputReleases;
         private int quitRequested;
         // Intentionally retained until OS process teardown, including shutdown of background writers.
         private static CoreInstanceLease instanceLease;
@@ -148,6 +150,7 @@ namespace Lively
             runnerService = (RunnerService)Services.GetRequiredService<IRunnerService>();
             watchdogService = (WatchdogProcess)Services.GetRequiredService<IWatchdogService>();
             playbackService = (Playback)Services.GetRequiredService<IPlayback>();
+            playerInputReleases = Services.GetRequiredService<PlayerInputReleaseTracker>();
             grpcServer = ConfigureGrpcServer();
 
             try
@@ -259,6 +262,7 @@ namespace Lively
                 .AddSingleton<IUserSettingsService, UserSettingsService>()
                 .AddSingleton<IDesktopCore, WinDesktopCore>()
                 .AddSingleton<IWatchdogService, WatchdogProcess>()
+                .AddSingleton(_ => new PlayerInputReleaseTracker())
                 .AddSingleton<IDisplayManager, DisplayManager>()
                 .AddSingleton<IScreensaverService, ScreensaverService>()
                 .AddSingleton<IPlayback, Playback>()
@@ -281,7 +285,15 @@ namespace Lively
                 .AddTransient<LibraryPreviewViewModel>()
                 .AddTransient<DiagnosticViewModel>()
                 .AddTransient<IWallpaperLibraryFactory, WallpaperLibraryFactory>()
-                .AddTransient<IWallpaperPluginFactory, WallpaperPluginFactory>()
+                .AddTransient<IWallpaperPluginFactory>(services => new WallpaperPluginFactory(
+                    services.GetRequiredService<ILivelyPropertyFactory>(),
+                    services.GetRequiredService<IWebView2UserDataFactory>(),
+                    services.GetRequiredService<IDisplayManager>(),
+                    services.GetRequiredService<IUserSettingsService>(),
+                    services.GetRequiredService<IWatchdogService>())
+                {
+                    InputReleaseTracker = services.GetRequiredService<PlayerInputReleaseTracker>()
+                })
                 .AddTransient<ILivelyPropertyFactory, LivelyPropertyFactory>()
                 .AddTransient<IWebView2UserDataFactory, WebView2UserDataFactory>()
                 //.AddTransient<IScreenRecorder, ScreenRecorderlibScreen>()
@@ -415,7 +427,8 @@ namespace Lively
                     () => screensaverService?.ShutdownAsync() ?? Task.CompletedTask,
                     () => runnerService?.ShutdownAsync() ?? Task.CompletedTask,
                     () => watchdogService?.SealRecoveryAsync() ?? Task.CompletedTask,
-                    () => playbackService?.ShutdownAsync() ?? Task.CompletedTask);
+                    () => playbackService?.ShutdownAsync() ?? Task.CompletedTask,
+                    () => playerInputReleases?.DrainAsync() ?? Task.CompletedTask);
             }
             catch (Exception error)
             {

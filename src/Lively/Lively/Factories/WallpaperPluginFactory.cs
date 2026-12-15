@@ -19,6 +19,7 @@ namespace Lively.Factories
         private readonly ILivelyPropertyFactory lpFactory;
         private readonly IUserSettingsService userSettings;
         private readonly IWatchdogService watchdog;
+        internal PlayerInputReleaseTracker InputReleaseTracker { get; init; }
 
         public WallpaperPluginFactory(ILivelyPropertyFactory lpFactory,
             IWebView2UserDataFactory webViewUserDataFactory, 
@@ -49,6 +50,16 @@ namespace Lively.Factories
             var wallpaper = CreateWallpaperCore(model, display, arrangement, isWindowed);
             if (wallpaper is IProcessBackedWallpaper processWallpaper)
                 processWallpaper.Watchdog = watchdog;
+            var input = wallpaper switch
+            {
+                WebCefSharpProcess cef => cef.InputStream,
+                WebWebView2 web => web.InputStream,
+                VideoLibVlcPlayer vlc => vlc.InputStream,
+                VideoWmfProcess wmf => wmf.InputStream,
+                _ => null,
+            };
+            if (input != null)
+                input.ReleaseTracker = InputReleaseTracker;
             return wallpaper;
         }
 

@@ -30,6 +30,7 @@ namespace Lively.Core.Wallpapers
         private readonly WallpaperLaunchGuard launchGuard = new();
         private readonly PlayerInputStream inputStream = new(error =>
             Logger.Error(error, "Wallpaper input stream disposal failed."));
+        internal PlayerInputStream InputStream => inputStream;
         private OwnedProcessShutdown shutdown;
         private Task<OwnedShutdownOutcome> shutdownTask;
         private bool starting;

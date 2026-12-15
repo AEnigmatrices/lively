@@ -12,7 +12,7 @@ namespace Lively.Core
             Func<Task> stopTransport, Action disposeServices, TimeSpan budget,
             Action<Exception> report, Action shutdown, Func<Task>? drainScreensaver = null,
             Func<Task>? drainUi = null, Func<Task>? drainWatchdogRecovery = null,
-            Func<Task>? drainPlayback = null)
+            Func<Task>? drainPlayback = null, Func<Task>? drainPlayerInput = null)
         {
             using var cancellation = new CancellationTokenSource();
             // Begin screensaver drain before awaiting RPC quiescence: an admitted
@@ -23,7 +23,13 @@ namespace Lively.Core
             Task screensaver = drainScreensaver == null ? Task.CompletedTask : InvokeTransportAsync(drainScreensaver);
             Task<bool> drain = InvokeDrainAsync(drainDesktop, cancellation.Token);
             Task transport = InvokeTransportAsync(stopTransport);
-            Task combined = Task.WhenAll(drain, transport, screensaver, ui, watchdog, playback);
+            Task owners = Task.WhenAll(drain, transport, screensaver, ui, watchdog, playback);
+            // Player termination may be necessary to unblock a write. Join only
+            // after the owner attempts settle, and within the same total budget.
+            Task playerInput = drainPlayerInput == null ? Task.CompletedTask :
+                DrainPlayerInputAsync(owners, drainPlayerInput);
+            // Keep the individual tasks so simultaneous failures remain visible.
+            Task combined = Task.WhenAll(drain, transport, screensaver, ui, watchdog, playback, playerInput);
             try
             {
                 await combined.WaitAsync(budget);
@@ -64,6 +70,13 @@ namespace Lively.Core
             CancellationToken token) => await drain(token);
 
         private static async Task InvokeTransportAsync(Func<Task> stop) => await stop();
+
+        private static async Task DrainPlayerInputAsync(Task owners, Func<Task> drain)
+        {
+            try { await owners; }
+            catch { /* Individual owner failures are retained by the combined task. */ }
+            await drain();
+        }
 
         private static async Task ObserveAsync(Task operation, Action<Exception> report)
         {
