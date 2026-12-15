@@ -1,5 +1,6 @@
 ﻿using System;
 using System.IO;
+using System.Text;
 using Newtonsoft.Json;
 
 namespace Lively.Common.Helpers.Storage
@@ -30,9 +31,12 @@ namespace Lively.Common.Helpers.Storage
                 //TypeNameHandling = TypeNameHandling.Auto,
             };
 
-            using StreamWriter sw = new StreamWriter(filePath);
-            using JsonWriter writer = new JsonTextWriter(sw);
-            serializer.Serialize(writer, data, typeof(T));
+            AtomicFileWriter.Write(filePath, stream =>
+            {
+                using StreamWriter sw = new StreamWriter(stream, new UTF8Encoding(false, true), 1024, leaveOpen: true);
+                using JsonWriter writer = new JsonTextWriter(sw);
+                serializer.Serialize(writer, data, typeof(T));
+            });
         }
     }
 }
