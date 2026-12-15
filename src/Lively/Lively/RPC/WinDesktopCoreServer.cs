@@ -114,17 +114,18 @@ namespace Lively.RPC
             WallpaperErrorResponse error = null;
             string wallpaperDirectory = null;
             string libraryRoot = null;
+            string creationStage = null;
             try
             {
                 token.ThrowIfCancellationRequested();
                 runner.SetBusyUI(true);
                 token.ThrowIfCancellationRequested();
                 libraryRoot = StartupStoragePolicy.RequireDefaultLibrary(userSettings.Settings.WallpaperDir);
-                wallpaperDirectory = ManagedWallpaperStorage.AllocateLinkedEntry(libraryRoot);
+                creationStage = InteractiveWallpaperStorage.Allocate(libraryRoot);
                 token.ThrowIfCancellationRequested();
-                _ = wallpaperLibraryFactory.CreateWallpaperPackage(request.FilePath, wallpaperDirectory, (WallpaperType)request.Category);
+                _ = wallpaperLibraryFactory.CreateWallpaperPackage(request.FilePath, creationStage, (WallpaperType)request.Category);
                 token.ThrowIfCancellationRequested();
-                var model = wallpaperLibraryFactory.CreateFromDirectory(WallpaperMetadataPolicy.RequireManagedEntry(wallpaperDirectory));
+                var model = wallpaperLibraryFactory.CreateFromDirectory(InteractiveWallpaperStorage.RequireStage(libraryRoot, creationStage));
                 wallpaper = wallpaperFactory.CreateWallpaper(model,
                     displayManager.PrimaryDisplayMonitor,
                     WallpaperArrangement.per,
@@ -136,7 +137,19 @@ namespace Lively.RPC
                 token.ThrowIfCancellationRequested();
                 await wallpaper.ShowAsync();
                 token.ThrowIfCancellationRequested();
-                isSuccess = await windowService.ShowWallpaperDialogWindowAsync(wallpaper, token);
+                var accepted = await windowService.ShowWallpaperDialogWindowAsync(wallpaper, token, creationStage);
+                if (accepted)
+                {
+                    // Once a save is accepted, finish publication even if the
+                    // client cancellation arrives. Never move a directory
+                    // while its preview player may still be using it.
+                    var finishedPlayer = wallpaper;
+                    wallpaper = null;
+                    if (!InteractiveWallpaperSession.CleanupPlayer(finishedPlayer.Close, finishedPlayer.Dispose, ex => Logger.Error(ex)))
+                        throw new IOException("Preview player cleanup failed; wallpaper creation is retained in staging.");
+                    wallpaperDirectory = InteractiveWallpaperStorage.Publish(libraryRoot, creationStage);
+                    isSuccess = true;
+                }
             }
             catch (OperationCanceledException) when (token.IsCancellationRequested)
             {
@@ -155,28 +168,11 @@ namespace Lively.RPC
             {
                 try
                 {
-                    var cleaned = wallpaper == null || InteractiveWallpaperSession.CleanupPlayer(
-                        wallpaper.Close, wallpaper.Dispose, ex => Logger.Error(ex));
+                    if (wallpaper != null)
+                        InteractiveWallpaperSession.CleanupPlayer(wallpaper.Close, wallpaper.Dispose, ex => Logger.Error(ex));
 
-                    if (!isSuccess && wallpaperDirectory != null)
-                    {
-                        if (cleaned)
-                        {
-                            try
-                            {
-                                var retained = await Task.Run(() => ManagedWallpaperStorage.RetireEntry(libraryRoot, wallpaperDirectory));
-                                Logger.Info($"Incomplete wallpaper entry retained at: {retained}");
-                            }
-                            catch (Exception ex)
-                            {
-                                Logger.Error(ex);
-                            }
-                        }
-                        else
-                        {
-                            Logger.Warn("Incomplete wallpaper entry retained in place because player cleanup failed.");
-                        }
-                    }
+                    if (!isSuccess && creationStage != null)
+                        Logger.Info($"Unpublished wallpaper creation retained at: {creationStage}");
                 }
                 finally
                 {

@@ -21,6 +21,7 @@ namespace Lively.ViewModels
         public event EventHandler<bool> OnWindowCloseRequested;
         private static readonly NLog.Logger Logger = NLog.LogManager.GetCurrentClassLogger();
         private PreviewDialogState dialogState = new PreviewDialogState(CancellationToken.None);
+        private string creationStage;
         private readonly IUserSettingsService userSettings;
         private readonly IWallpaperLibraryFactory wallpaperLibraryFactory;
 
@@ -63,8 +64,11 @@ namespace Lively.ViewModels
 
         public Rect CapturePosition { get; set; }
 
-        internal void InitializeDialogCancellation(CancellationToken token) =>
+        internal void InitializeDialogCancellation(CancellationToken token, string creationStage = null)
+        {
             dialogState = new PreviewDialogState(token);
+            this.creationStage = creationStage;
+        }
 
         internal void RequestCancellation()
         {
@@ -87,7 +91,19 @@ namespace Lively.ViewModels
             try
             {
                 IsProcessing = true;
-                var destPath = WallpaperMetadataPolicy.RequireManagedEntry(Wallpaper.Model.LivelyInfoFolderPath);
+                var modelPath = Wallpaper.Model.LivelyInfoFolderPath;
+                string destPath;
+                if (creationStage == null)
+                    destPath = WallpaperMetadataPolicy.RequireManagedEntry(modelPath);
+                else
+                {
+                    // The creation stage is supplied by the owning Core RPC
+                    // session, not by a wallpaper or a public playback request.
+                    var root = StartupStoragePolicy.RequireDefaultLibrary(userSettings.Settings.WallpaperDir);
+                    destPath = InteractiveWallpaperStorage.RequireStage(root, creationStage);
+                    if (!string.Equals(destPath, modelPath, StringComparison.OrdinalIgnoreCase))
+                        throw new InvalidOperationException("Preview model does not match its creation stage.");
+                }
                 var thumbnailPath = WallpaperFileTransfer.NewAssetPath(destPath, ".jpg");
                 var previewPath = WallpaperFileTransfer.NewAssetPath(destPath, ".gif");
                 var createPreview = userSettings.Settings.GifCapture && Wallpaper.Category != WallpaperType.picture;

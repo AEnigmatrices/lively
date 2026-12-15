@@ -17,13 +17,13 @@ namespace Lively.Views
     {
         private readonly LibraryPreviewViewModel viewModel;
 
-        public LibraryPreview(IWallpaper wallpaper, CancellationToken cancellationToken = default)
+        public LibraryPreview(IWallpaper wallpaper, CancellationToken cancellationToken = default, string creationStage = null)
         {
             InitializeComponent();
             this.viewModel = App.Services.GetRequiredService<LibraryPreviewViewModel>();
             this.DataContext = viewModel;
             this.viewModel.Wallpaper = wallpaper;
-            this.viewModel.InitializeDialogCancellation(cancellationToken);
+            this.viewModel.InitializeDialogCancellation(cancellationToken, creationStage);
             this.viewModel.OnWindowCloseRequested += ViewModel_OnWindowCloseRequested;
             this.viewModel.LoadModel(wallpaper.Model.LivelyInfo);
         }

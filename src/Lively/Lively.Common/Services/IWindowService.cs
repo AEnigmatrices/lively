@@ -9,6 +9,6 @@ namespace Lively.Common.Services
         void ShowLogWindow();
         void ShowDiagnosticWindow();
         void ShowGridOverlay(bool isVisible);
-        Task<bool> ShowWallpaperDialogWindowAsync(object wallpaper, CancellationToken cancellationToken = default);
+        Task<bool> ShowWallpaperDialogWindowAsync(object wallpaper, CancellationToken cancellationToken = default, string creationStage = null);
     }
 }

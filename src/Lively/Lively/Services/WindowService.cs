@@ -58,7 +58,7 @@ namespace Lively.Services
         }
 
 
-        public async Task<bool> ShowWallpaperDialogWindowAsync(object wallpaper, CancellationToken cancellationToken = default)
+        public async Task<bool> ShowWallpaperDialogWindowAsync(object wallpaper, CancellationToken cancellationToken = default, string creationStage = null)
         {
             cancellationToken.ThrowIfCancellationRequested();
             bool? success = false;
@@ -66,7 +66,7 @@ namespace Lively.Services
             await dispatcher.InvokeAsync(() =>
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                var previewWindow = new LibraryPreview(wallpaper as IWallpaper, cancellationToken)
+                var previewWindow = new LibraryPreview(wallpaper as IWallpaper, cancellationToken, creationStage)
                 {
                     Topmost = true,
                     ShowActivated = true,
