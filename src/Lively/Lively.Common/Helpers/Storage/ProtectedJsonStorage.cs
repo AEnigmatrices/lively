@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using System.Text;
 using Lively.Common.Helpers.Archive;
+using Newtonsoft.Json;
 
 namespace Lively.Common.Helpers.Storage
 {
@@ -14,6 +15,9 @@ namespace Lively.Common.Helpers.Storage
         private readonly object gate = new object();
         private byte[] loadedBytes;
 
+        // Diagnostic for the last successful recovery, not a data payload.
+        public string LastRecoveryMessage { get; private set; }
+
         public ProtectedJsonStorage(string path)
         {
             this.path = Path.GetFullPath(path);
@@ -25,6 +29,7 @@ namespace Lively.Common.Helpers.Storage
             lock (gate)
             {
                 loadedBytes = null;
+                LastRecoveryMessage = null;
                 try
                 {
                     ArchivePathPolicy.CheckDirectoryChain(Path.GetDirectoryName(path));
@@ -33,7 +38,33 @@ namespace Lively.Common.Helpers.Storage
                     if (ExistsRegularFile(path))
                     {
                         bytes = File.ReadAllBytes(path);
-                        value = ReadSnapshot(bytes);
+                        try
+                        {
+                            value = ReadSnapshot(bytes);
+                        }
+                        catch (Exception error) when (IsDocumentError(error))
+                        {
+                            if (!ExistsRegularFile(backupPath))
+                                throw;
+
+                            // Read and validate the exact candidate before
+                            // changing either the primary or its backup.
+                            var recovered = File.ReadAllBytes(backupPath);
+                            value = ReadSnapshot(recovered);
+
+                            // Preserve the observed damaged bytes at a unique
+                            // sibling path before attempting replacement.
+                            var archive = path + ".corrupt-" + Guid.NewGuid().ToString("N");
+                            Publish(archive, bytes, replaceExisting: false);
+                            ArchivePathPolicy.CheckDirectoryChain(Path.GetDirectoryName(path));
+                            if (!ExistsRegularFile(path) ||
+                                !File.ReadAllBytes(path).AsSpan().SequenceEqual(bytes))
+                                throw new InvalidDataException("Application data changed during recovery; damaged snapshot retained at '" + archive + "'.");
+
+                            Publish(path, recovered, replaceExisting: true);
+                            bytes = recovered;
+                            LastRecoveryMessage = $"Recovered application data '{path}' from '{backupPath}'. Damaged original retained at '{archive}'.";
+                        }
                     }
                     else if (ExistsRegularFile(backupPath))
                     {
@@ -42,6 +73,7 @@ namespace Lively.Common.Helpers.Storage
                         bytes = File.ReadAllBytes(backupPath);
                         value = ReadSnapshot(bytes);
                         Publish(path, bytes, replaceExisting: false);
+                        LastRecoveryMessage = $"Recovered missing application data '{path}' from '{backupPath}'.";
                     }
                     else
                     {
@@ -111,6 +143,12 @@ namespace Lively.Common.Helpers.Storage
                 }
             }
         }
+
+        // IO/access failures must never be treated as corrupt JSON. Only
+        // established reader failures, including its explicit null rejection.
+        private static bool IsDocumentError(Exception error) =>
+            error is JsonException ||
+            error is ArgumentNullException argument && argument.ParamName == "json null/corrupt";
 
         private static T ReadSnapshot(byte[] bytes)
         {

@@ -14,6 +14,7 @@ namespace Lively.Services
 {
     public class UserSettingsService : IUserSettingsService
     {
+        private static readonly NLog.Logger Logger = NLog.LogManager.GetCurrentClassLogger();
         private readonly IDisplayManager displayManager;
         private readonly ProtectedJsonStorage<SettingsModel> settingsStorage = new(Constants.CommonPaths.UserSettingsPath);
         private readonly ProtectedJsonStorage<List<ApplicationRulesModel>> appRulesStorage = new(Constants.CommonPaths.AppRulesPath);
@@ -86,20 +87,28 @@ namespace Lively.Services
         {
             if (typeof(T) == typeof(SettingsModel))
             {
-                Settings = settingsStorage.LoadOrCreate(() => new SettingsModel());
+                Settings = LoadDocument(settingsStorage, () => new SettingsModel());
             }
             else if (typeof(T) == typeof(List<ApplicationRulesModel>))
             {
-                AppRules = appRulesStorage.LoadOrCreate(() => new List<ApplicationRulesModel>());
+                AppRules = LoadDocument(appRulesStorage, () => new List<ApplicationRulesModel>());
             }
             else if (typeof(T) == typeof(List<WallpaperLayoutModel>))
             {
-                WallpaperLayout = wallpaperLayoutStorage.LoadOrCreate(() => new List<WallpaperLayoutModel>());
+                WallpaperLayout = LoadDocument(wallpaperLayoutStorage, () => new List<WallpaperLayoutModel>());
             }
             else
             {
                 throw new InvalidCastException($"Type not found: {typeof(T)}");
             }
+        }
+
+        private static T LoadDocument<T>(ProtectedJsonStorage<T> storage, Func<T> createDefault)
+        {
+            var value = storage.LoadOrCreate(createDefault);
+            if (storage.LastRecoveryMessage is string message)
+                Logger.Warn(message);
+            return value;
         }
 
         private static LivelyMediaPlayer GetAvailableVideoPlayerOrDefault(LivelyMediaPlayer mp)
