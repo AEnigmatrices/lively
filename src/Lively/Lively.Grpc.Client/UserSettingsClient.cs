@@ -14,12 +14,12 @@ namespace Lively.Grpc.Client
     public class UserSettingsClient : IUserSettingsClient
     {
         public SettingsModel Settings { get; private set; }
-        public List<ApplicationRulesModel> AppRules { get; private set; }
+        public List<ApplicationRulesModel> AppRules => rulesState.GetSnapshot();
 
         private readonly SettingsService.SettingsServiceClient client;
         private static readonly TimeSpan SettingsBudget = TimeSpan.FromSeconds(30);
         private readonly SettingsRpcSequence settingsSequence = new SettingsRpcSequence(SettingsBudget);
-        private readonly SettingsRpcSequence rulesSequence = new SettingsRpcSequence(SettingsBudget);
+        private readonly ApplicationRulesClientState rulesState = new ApplicationRulesClientState(SettingsBudget);
 
         private static Task<T> InvokeAsync<T>(Func<CancellationToken, AsyncUnaryCall<T>> start, TimeSpan budget)
         {
@@ -57,19 +57,7 @@ namespace Lively.Grpc.Client
             }
             else if (typeof(T) == typeof(List<ApplicationRulesModel>))
             {
-                var request = new AppRulesSettings();
-                foreach (var item in AppRules)
-                {
-                    request.AppRules.Add(new AppRulesDataModel
-                    {
-                        AppName = item.AppName,
-                        Rule = (Common.Proto.Settings.AppRules)((int)item.Rule)
-                    });
-                }
-                await rulesSequence.RunAsync(async budget =>
-                {
-                    _ = await InvokeAsync(token => client.SetAppRulesSettingsAsync(request, cancellationToken: token), budget).ConfigureAwait(false);
-                }).ConfigureAwait(false);
+                await rulesState.SaveAsync(SendAppRulesAsync).ConfigureAwait(false);
             }
             else
             {
@@ -91,19 +79,36 @@ namespace Lively.Grpc.Client
             }
             else if (typeof(T) == typeof(List<ApplicationRulesModel>))
             {
-                await rulesSequence.RunAsync(async budget =>
+                await rulesState.ReloadAsync(async budget =>
                 {
                     var resp = await InvokeAsync(token => client.GetAppRulesSettingsAsync(new Empty(), cancellationToken: token), budget).ConfigureAwait(false);
                     var appRules = new List<ApplicationRulesModel>();
                     foreach (var item in resp.AppRules)
                         appRules.Add(new ApplicationRulesModel(item.AppName, (Models.Enums.AppRules)((int)item.Rule)));
-                    AppRules = appRules;
+                    return appRules;
                 }).ConfigureAwait(false);
             }
             else
             {
                 throw new InvalidCastException($"Type not found: {typeof(T)}");
             }
+        }
+
+        public Task<List<ApplicationRulesModel>> EditAppRulesAsync(Func<List<ApplicationRulesModel>, bool> edit) =>
+            rulesState.EditAsync(edit, SendAppRulesAsync);
+
+        private async Task SendAppRulesAsync(List<ApplicationRulesModel> rules, TimeSpan budget)
+        {
+            var request = new AppRulesSettings();
+            foreach (var item in rules)
+            {
+                request.AppRules.Add(new AppRulesDataModel
+                {
+                    AppName = item.AppName,
+                    Rule = (Common.Proto.Settings.AppRules)((int)item.Rule)
+                });
+            }
+            _ = await InvokeAsync(token => client.SetAppRulesSettingsAsync(request, cancellationToken: token), budget).ConfigureAwait(false);
         }
 
         #region helpers

@@ -15,6 +15,8 @@ namespace Lively.UI.Shared.ViewModels
 {
     public partial class SettingsPerformanceViewModel : ObservableObject
     {
+        private static readonly NLog.Logger Logger = NLog.LogManager.GetCurrentClassLogger();
+        private bool editingAppRules;
         private readonly IDialogService dialogService;
         private readonly IUserSettingsClient userSettings;
         private readonly IDispatcherService dispatcher;
@@ -186,29 +188,81 @@ namespace Lively.UI.Shared.ViewModels
         [RelayCommand]
         private async Task AddAppRule()
         {
-            var result = await dialogService.ShowApplicationPickerDialogAsync();
-            if (result is null)
+            if (editingAppRules)
                 return;
-
+            editingAppRules = true;
             try
             {
-                var rule = appRuleFactory.CreateAppPauseRule(result.AppPath, Models.Enums.AppRules.pause);
-                if (AppRules.Any(x => x.AppName.Equals(rule.AppName, StringComparison.Ordinal)))
+                var result = await dialogService.ShowApplicationPickerDialogAsync();
+                if (result is null)
                     return;
 
-                userSettings.AppRules.Add(rule);
-                AppRules.Add(rule);
-                UpdateAppRulesConfigFile();
+                ApplicationRulesModel rule;
+                try { rule = appRuleFactory.CreateAppPauseRule(result.AppPath, Models.Enums.AppRules.pause); }
+                catch { return; } // Preserve unsupported application handling.
+
+                var confirmed = await userSettings.EditAppRulesAsync(candidate =>
+                {
+                    // As before, only pause rules participate in duplicate detection.
+                    if (candidate.Any(x => x.Rule == Models.Enums.AppRules.pause &&
+                        string.Equals(x.AppName, rule.AppName, StringComparison.Ordinal)))
+                        return false;
+                    candidate.Add(rule);
+                    return true;
+                });
+                PublishAppRules(confirmed);
             }
-            catch { /* Failed to parse program information, ignore. */ }
+            catch (Exception error)
+            {
+                await ReportAppRulesFailureAsync(error);
+            }
+            finally { editingAppRules = false; }
         }
 
         [RelayCommand(CanExecute = nameof(CanRemoveAppRule))]
-        private void RemoveAppRule()
+        private async Task RemoveAppRule()
         {
-            userSettings.AppRules.Remove(SelectedAppRuleItem);
-            AppRules.Remove(SelectedAppRuleItem);
-            UpdateAppRulesConfigFile();
+            if (editingAppRules || SelectedAppRuleItem == null)
+                return;
+
+            // Capture the selected values on the UI thread, not the mutable
+            // selected item reference in the delayed edit.
+            var name = SelectedAppRuleItem.AppName;
+            var rule = SelectedAppRuleItem.Rule;
+            editingAppRules = true;
+            try
+            {
+                var confirmed = await userSettings.EditAppRulesAsync(candidate =>
+                {
+                    var index = candidate.FindIndex(x => x.Rule == rule &&
+                        string.Equals(x.AppName, name, StringComparison.Ordinal));
+                    if (index < 0)
+                        return false;
+                    candidate.RemoveAt(index);
+                    return true;
+                });
+                PublishAppRules(confirmed);
+            }
+            catch (Exception error)
+            {
+                await ReportAppRulesFailureAsync(error);
+            }
+            finally { editingAppRules = false; }
+        }
+
+        private void PublishAppRules(List<ApplicationRulesModel> confirmed)
+        {
+            SelectedAppRuleItem = null;
+            AppRules = new ObservableCollection<ApplicationRulesModel>(
+                confirmed.Where(x => x.Rule == Models.Enums.AppRules.pause));
+        }
+
+        private async Task ReportAppRulesFailureAsync(Exception error)
+        {
+            Logger.Error(error, "Application rule change was not acknowledged.");
+            await dialogService.ShowDialogAsync(
+                "The application rule change could not be confirmed. Restart the interface to reload the saved rules before trying again.",
+                "Application rules", "OK");
         }
 
         private bool CanRemoveAppRule => SelectedAppRuleItem != null;
@@ -220,9 +274,5 @@ namespace Lively.UI.Shared.ViewModels
             _ = dispatcher.TryEnqueue(userSettings.Save<SettingsModel>);
         }
 
-        public void UpdateAppRulesConfigFile()
-        {
-            _ = dispatcher.TryEnqueue(userSettings.Save<List<ApplicationRulesModel>>);
-        }
     }
 }
