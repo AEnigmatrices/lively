@@ -48,6 +48,7 @@ namespace Lively
         private readonly ScreensaverService screensaverService;
         private readonly RunnerService runnerService;
         private readonly WatchdogProcess watchdogService;
+        private readonly Playback playbackService;
         private int quitRequested;
         // Intentionally retained until OS process teardown, including shutdown of background writers.
         private static CoreInstanceLease instanceLease;
@@ -146,6 +147,7 @@ namespace Lively
             screensaverService = (ScreensaverService)Services.GetRequiredService<IScreensaverService>();
             runnerService = (RunnerService)Services.GetRequiredService<IRunnerService>();
             watchdogService = (WatchdogProcess)Services.GetRequiredService<IWatchdogService>();
+            playbackService = (Playback)Services.GetRequiredService<IPlayback>();
             grpcServer = ConfigureGrpcServer();
 
             try
@@ -386,6 +388,7 @@ namespace Lively
             app.screensaverService?.SealForShutdown();
             app.runnerService?.SealForShutdown();
             _ = app.watchdogService?.SealRecoveryAsync();
+            app.playbackService?.SealForShutdown();
             _ = app.rpcLifetime.Stop();
 
             // Always queue, including RPC and startup callers. Do not block the
@@ -411,7 +414,8 @@ namespace Lively
                     Shutdown,
                     () => screensaverService?.ShutdownAsync() ?? Task.CompletedTask,
                     () => runnerService?.ShutdownAsync() ?? Task.CompletedTask,
-                    () => watchdogService?.SealRecoveryAsync() ?? Task.CompletedTask);
+                    () => watchdogService?.SealRecoveryAsync() ?? Task.CompletedTask,
+                    () => playbackService?.ShutdownAsync() ?? Task.CompletedTask);
             }
             catch (Exception error)
             {

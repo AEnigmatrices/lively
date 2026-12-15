@@ -369,4 +369,21 @@ public sealed class ApplicationShutdownSequenceTests
         }
         finally { release.TrySetResult(); }
     }
+
+    [TestMethod]
+    public async Task PlaybackSourceCleanupFailurePreventsDependencyDisposal()
+    {
+        var failure = new InvalidOperationException("Synthetic playback source cleanup fault.");
+        var order = new List<string>();
+        Exception? observed = null;
+        await ApplicationShutdownSequence.RunAsync(token =>
+        {
+            order.Add("desktop");
+            return Task.FromResult(true);
+        }, () => Task.CompletedTask, () => order.Add("dispose"), Guard,
+            error => { observed = error; order.Add("failure"); }, () => order.Add("shutdown"),
+            drainPlayback: () => throw failure).WaitAsync(Guard);
+        Assert.AreSame(failure, observed);
+        CollectionAssert.AreEqual(new[] { "desktop", "failure", "shutdown" }, order);
+    }
 }

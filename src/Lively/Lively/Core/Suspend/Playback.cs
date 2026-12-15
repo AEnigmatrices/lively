@@ -10,6 +10,8 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
 using System.Windows.Threading;
 
 namespace Lively.Core.Suspend
@@ -20,14 +22,16 @@ namespace Lively.Core.Suspend
     public partial class Playback : IPlayback
     {
         private static readonly NLog.Logger Logger = NLog.LogManager.GetCurrentClassLogger();
-        private PlaybackPolicy _wallpaperPlayback;
+        private volatile PlaybackPolicy _wallpaperPlayback;
         public PlaybackPolicy WallpaperPlaybackPolicy
         {
             get => _wallpaperPlayback;
             set
             {
+                if (monitorLifetime.IsSealed)
+                    return;
                 _wallpaperPlayback = value;
-                PlaybackPolicyChanged?.Invoke(this, _wallpaperPlayback);
+                PlaybackPolicyChanged?.Invoke(this, value);
             }
         }
 
@@ -35,8 +39,9 @@ namespace Lively.Core.Suspend
         public event EventHandler<WallpaperControlEventArgs> WallpaperControlChanged;
 
         private readonly DispatcherTimer dispatcherTimer;
-        private bool isLockScreen, isRemoteSession;
-        private bool disposedValue;
+        private readonly PlaybackMonitorLifetime monitorLifetime;
+        private volatile bool isLockScreen, isRemoteSession;
+        private int disposed;
 
         private readonly IUserSettingsService userSettings;
         private readonly IDisplayManager displayManager;
@@ -54,6 +59,7 @@ namespace Lively.Core.Suspend
             // EVENT_OBJECT_LOCATIONCHANGE has too much noise even with filtering.
             // Not reliable in some systems.
             dispatcherTimer = new();
+            monitorLifetime = new PlaybackMonitorLifetime(dispatcherTimer.Start, dispatcherTimer.Stop);
             dispatcherTimer.Tick += new EventHandler(Timer_Tick);
             dispatcherTimer.Interval = new TimeSpan(0, 0, 0, 0, userSettings.Settings.ProcessTimerInterval);
             WallpaperPlaybackPolicy = PlaybackPolicy.automatic;
@@ -66,6 +72,8 @@ namespace Lively.Core.Suspend
 
         private void SystemEvents_SessionSwitch(object sender, SessionSwitchEventArgs e)
         {
+            if (monitorLifetime.IsSealed)
+                return;
             switch (e.Reason)
             {
                 case SessionSwitchReason.SessionLock:
@@ -102,23 +110,25 @@ namespace Lively.Core.Suspend
             }
         }
 
-        public void Start()
-        {
-            dispatcherTimer.Start();
-        }
+        public void Start() => monitorLifetime.Start();
 
-        public void Stop()
-        {
-            dispatcherTimer.Stop();
-        }
+        public void Stop() => monitorLifetime.Stop();
 
-        public IDisposable DeferPlayback()
+        internal void SealForShutdown() => monitorLifetime.Seal();
+
+        internal Task ShutdownAsync()
         {
-            return new PlaybackDeferrer(this);
+            // A synchronous tick is dispatcher-affine. On normal application
+            // quit this executes on that dispatcher, after the current tick.
+            dispatcherTimer.Dispatcher.VerifyAccess();
+            Dispose();
+            return Task.CompletedTask;
         }
 
         private void Timer_Tick(object sender, EventArgs e)
         {
+            if (!monitorLifetime.TryBeginTick())
+                return;
             try
             {
                 if (IsPauseDueToSystemState()) {
@@ -150,6 +160,7 @@ namespace Lively.Core.Suspend
             {
                 Logger.Error(ex);
             }
+            finally { monitorLifetime.EndTick(); }
         }
 
         private void EvaluatePlaybackByForegroundWindow()
@@ -369,32 +380,38 @@ namespace Lively.Core.Suspend
 
         private void PauseWallpapers()
         {
-            WallpaperControlChanged?.Invoke(this, new WallpaperControlEventArgs(WallpaperControlAction.Pause));
+            if (!monitorLifetime.IsSealed)
+                WallpaperControlChanged?.Invoke(this, new WallpaperControlEventArgs(WallpaperControlAction.Pause));
         }
 
         private void PlayWallpapers()
         {
-            WallpaperControlChanged?.Invoke(this, new WallpaperControlEventArgs(WallpaperControlAction.Play));
+            if (!monitorLifetime.IsSealed)
+                WallpaperControlChanged?.Invoke(this, new WallpaperControlEventArgs(WallpaperControlAction.Play));
         }
 
         private void PauseWallpaper(DisplayMonitor display)
         {
-            WallpaperControlChanged?.Invoke(this, new WallpaperControlEventArgs(WallpaperControlAction.Pause, display));
+            if (!monitorLifetime.IsSealed)
+                WallpaperControlChanged?.Invoke(this, new WallpaperControlEventArgs(WallpaperControlAction.Pause, display));
         }
 
         private void PlayWallpaper(DisplayMonitor display)
         {
-            WallpaperControlChanged?.Invoke(this, new WallpaperControlEventArgs(WallpaperControlAction.Play, display));
+            if (!monitorLifetime.IsSealed)
+                WallpaperControlChanged?.Invoke(this, new WallpaperControlEventArgs(WallpaperControlAction.Play, display));
         }
 
         private void SetWallpaperVolume(int volume)
         {
-            WallpaperControlChanged?.Invoke(this, new WallpaperControlEventArgs(WallpaperControlAction.SetVolume, null, volume));
+            if (!monitorLifetime.IsSealed)
+                WallpaperControlChanged?.Invoke(this, new WallpaperControlEventArgs(WallpaperControlAction.SetVolume, null, volume));
         }
 
         private void SetWallpaperVolume(int volume, DisplayMonitor display)
         {
-            WallpaperControlChanged?.Invoke(this, new WallpaperControlEventArgs(WallpaperControlAction.SetVolume, display, volume));
+            if (!monitorLifetime.IsSealed)
+                WallpaperControlChanged?.Invoke(this, new WallpaperControlEventArgs(WallpaperControlAction.SetVolume, display, volume));
         }
 
         private bool IsPauseDueToSystemState()
@@ -475,27 +492,17 @@ namespace Lively.Core.Suspend
 
         protected virtual void Dispose(bool disposing)
         {
-            if (!disposedValue)
-            {
-                if (disposing)
-                {
-                    // dispose managed state (managed objects)
-                    dispatcherTimer.Stop();
-                    SystemEvents.SessionSwitch -= SystemEvents_SessionSwitch;
-                }
+            SealForShutdown();
+            if (!disposing || Interlocked.Exchange(ref disposed, 1) != 0)
+                return;
 
-                // TODO: free unmanaged resources (unmanaged objects) and override finalizer
-                // TODO: set large fields to null
-                disposedValue = true;
+            try { monitorLifetime.Stop(); }
+            finally
+            {
+                dispatcherTimer.Tick -= Timer_Tick;
+                SystemEvents.SessionSwitch -= SystemEvents_SessionSwitch;
             }
         }
-
-        // // TODO: override finalizer only if 'Dispose(bool disposing)' has code to free unmanaged resources
-        // ~Playback()
-        // {
-        //     // Do not change this code. Put cleanup code in 'Dispose(bool disposing)' method
-        //     Dispose(disposing: false);
-        // }
 
         public void Dispose()
         {

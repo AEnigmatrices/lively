@@ -11,17 +11,19 @@ namespace Lively.Core
         internal static async Task RunAsync(Func<CancellationToken, Task<bool>> drainDesktop,
             Func<Task> stopTransport, Action disposeServices, TimeSpan budget,
             Action<Exception> report, Action shutdown, Func<Task>? drainScreensaver = null,
-            Func<Task>? drainUi = null, Func<Task>? drainWatchdogRecovery = null)
+            Func<Task>? drainUi = null, Func<Task>? drainWatchdogRecovery = null,
+            Func<Task>? drainPlayback = null)
         {
             using var cancellation = new CancellationTokenSource();
             // Begin screensaver drain before awaiting RPC quiescence: an admitted
             // RPC may itself be waiting for screensaver startup to finish.
+            Task playback = drainPlayback == null ? Task.CompletedTask : InvokeTransportAsync(drainPlayback);
             Task watchdog = drainWatchdogRecovery == null ? Task.CompletedTask : InvokeTransportAsync(drainWatchdogRecovery);
             Task ui = drainUi == null ? Task.CompletedTask : InvokeTransportAsync(drainUi);
             Task screensaver = drainScreensaver == null ? Task.CompletedTask : InvokeTransportAsync(drainScreensaver);
             Task<bool> drain = InvokeDrainAsync(drainDesktop, cancellation.Token);
             Task transport = InvokeTransportAsync(stopTransport);
-            Task combined = Task.WhenAll(drain, transport, screensaver, ui, watchdog);
+            Task combined = Task.WhenAll(drain, transport, screensaver, ui, watchdog, playback);
             try
             {
                 await combined.WaitAsync(budget);
