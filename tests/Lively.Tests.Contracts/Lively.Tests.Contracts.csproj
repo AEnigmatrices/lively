@@ -19,6 +19,7 @@
     <Compile Include="../../src/Lively/Lively.Common.Services/GithubUpdaterService.cs" Link="GithubUpdaterService.cs" />
     <Compile Include="../../src/Lively/Lively.Common.Services/AudioCaptureLifetime.cs" Link="AudioCaptureLifetime.cs" />
     <Compile Include="../../src/Lively/Lively.Common.Services/HardwareMonitorLifetime.cs" Link="HardwareMonitorLifetime.cs" />
+    <Compile Include="../../src/Lively/Lively.Common.Services/NowPlayingSubscription.cs" Link="NowPlayingSubscription.cs" />
     <Compile Include="../../src/Lively/Lively.Common.Services/HttpDownloadService.cs" Link="HttpDownloadService.cs" />
     <Compile Include="../../src/Lively/Lively/RPC/AppUpdateServer.cs" Link="AppUpdateServer.cs" />
     <Compile Include="../../src/Lively/Lively/RPC/ServerChangeStream.cs" Link="ServerChangeStream.cs" />
