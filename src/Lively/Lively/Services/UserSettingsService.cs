@@ -18,7 +18,7 @@ namespace Lively.Services
         private readonly IDisplayManager displayManager;
         private readonly SettingsDocumentStore settingsStorage = new(Constants.CommonPaths.UserSettingsPath);
         private readonly ApplicationRulesStore appRulesStorage = new(Constants.CommonPaths.AppRulesPath);
-        private readonly ProtectedJsonStorage<List<WallpaperLayoutModel>> wallpaperLayoutStorage = new(Constants.CommonPaths.WallpaperLayoutPath);
+        private readonly WallpaperLayoutStore wallpaperLayoutStorage = new(Constants.CommonPaths.WallpaperLayoutPath);
 
         public UserSettingsService(IDisplayManager displayManager)
         {
@@ -63,7 +63,8 @@ namespace Lively.Services
         public (SettingsModel Before, SettingsModel After) UpdateSettings(Action<SettingsModel> change) => settingsStorage.Update(change);
         public List<ApplicationRulesModel> AppRules => appRulesStorage.GetSnapshot();
         public void ReplaceAppRules(IEnumerable<ApplicationRulesModel> rules) => appRulesStorage.Replace(rules);
-        public List<WallpaperLayoutModel> WallpaperLayout { get; private set; }
+        public List<WallpaperLayoutModel> WallpaperLayout => wallpaperLayoutStorage.GetSnapshot();
+        public void ReplaceWallpaperLayout(IEnumerable<WallpaperLayoutModel> layout) => wallpaperLayoutStorage.Replace(layout);
 
         public void Save<T>()
         {
@@ -77,7 +78,7 @@ namespace Lively.Services
             }
             else if (typeof(T) == typeof(List<WallpaperLayoutModel>))
             {
-                wallpaperLayoutStorage.Save(WallpaperLayout);
+                wallpaperLayoutStorage.SaveCurrent();
             }
             else
             {
@@ -99,20 +100,13 @@ namespace Lively.Services
             }
             else if (typeof(T) == typeof(List<WallpaperLayoutModel>))
             {
-                WallpaperLayout = LoadDocument(wallpaperLayoutStorage, () => new List<WallpaperLayoutModel>());
+                if (wallpaperLayoutStorage.Reload() is string message)
+                    Logger.Warn(message);
             }
             else
             {
                 throw new InvalidCastException($"Type not found: {typeof(T)}");
             }
-        }
-
-        private static T LoadDocument<T>(ProtectedJsonStorage<T> storage, Func<T> createDefault)
-        {
-            var value = storage.LoadOrCreate(createDefault);
-            if (storage.LastRecoveryMessage is string message)
-                Logger.Warn(message);
-            return value;
         }
 
         private static LivelyMediaPlayer GetAvailableVideoPlayerOrDefault(LivelyMediaPlayer mp)

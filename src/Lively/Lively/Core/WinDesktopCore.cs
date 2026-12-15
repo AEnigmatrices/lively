@@ -778,24 +778,19 @@ namespace Lively.Core
         {
             lock (layoutWriteLock)
             {
-                userSettings.WallpaperLayout.Clear();
-                wallpapers.ForEach(wallpaper =>
-                {
-                    userSettings.WallpaperLayout.Add(new WallpaperLayoutModel(
-                            (DisplayMonitor)wallpaper.Screen,
-                            wallpaper.Model.LivelyInfoFolderPath));
-                });
-                if (userSettings.Settings.WallpaperArrangement == WallpaperArrangement.per)
-                {
-                    userSettings.WallpaperLayout.AddRange(wallpapersDisconnected);
-                }
-                /*
-                layout.AddRange(wallpapersDisconnected.Except(wallpapersDisconnected.FindAll(
-                    layout => Wallpapers.FirstOrDefault(wp => ScreenHelper.ScreenCompare(layout.LivelyScreen, wp.GetScreen(), DisplayIdentificationMode.deviceId)) != null)));
-                */
                 try
                 {
-                    userSettings.Save<List<WallpaperLayoutModel>>();
+                    var candidate = new List<WallpaperLayoutModel>();
+                    wallpapers.ForEach(wallpaper =>
+                    {
+                        candidate.Add(new WallpaperLayoutModel(
+                            (DisplayMonitor)wallpaper.Screen,
+                            wallpaper.Model.LivelyInfoFolderPath));
+                    });
+                    if (userSettings.Settings.WallpaperArrangement == WallpaperArrangement.per)
+                        candidate.AddRange(wallpapersDisconnected);
+
+                    userSettings.ReplaceWallpaperLayout(candidate);
                 }
                 catch (Exception e)
                 {
@@ -1011,8 +1006,7 @@ namespace Lively.Core
                     if (disposedValue)
                         return;
 
-                    // Layout publication clears the settings list. Never enumerate
-                    // that live list across an awaited load or notification.
+                    // The storage owner returns a detached layout snapshot.
                     var saved = userSettings.WallpaperLayout.ToArray();
                     var arrangement = userSettings.Settings.WallpaperArrangement;
                     if (arrangement == WallpaperArrangement.span || arrangement == WallpaperArrangement.duplicate)

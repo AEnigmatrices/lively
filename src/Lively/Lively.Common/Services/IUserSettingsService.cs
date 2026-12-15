@@ -13,7 +13,9 @@ namespace Lively.Common.Services
         // Detached snapshot; replace through the owner instead of mutating it.
         List<ApplicationRulesModel> AppRules { get; }
         void ReplaceAppRules(IEnumerable<ApplicationRulesModel> rules);
+        // Detached layout and display values, not live display-manager objects.
         List<WallpaperLayoutModel> WallpaperLayout { get; }
+        void ReplaceWallpaperLayout(IEnumerable<WallpaperLayoutModel> layout);
         void Save<T>();
         void Load<T>();
     }
