@@ -164,55 +164,11 @@ namespace Lively.Common.Factories
             if (!metadata.IsAbsolutePath)
                 return;
 
-            folderPath = ArchivePathPolicy.GetRoot(folderPath);
-            WallpaperMetadataPolicy.ValidateTypeAndSource(metadata);
-            if (!WallpaperMetadataPolicy.IsOnline(metadata.Type))
-                WallpaperMetadataPolicy.ResolveExternalFile(metadata.FileName);
-            switch (metadata.Type)
-            {
-                case WallpaperType.video:
-                case WallpaperType.gif:
-                case WallpaperType.picture:
-                    {
-                        // Copy media file to destination.
-                        var sourcePath = metadata.FileName;
-                        await Task.Run(() => WallpaperFileTransfer.CopySingleFile(sourcePath, folderPath));
-                        // Change fullpath to relative.
-                        metadata.FileName = Path.GetFileName(sourcePath);
-                    }
-                    break;
-                case WallpaperType.unityaudio:
-                case WallpaperType.app:
-                case WallpaperType.web:
-                case WallpaperType.webaudio:
-                case WallpaperType.bizhawk:
-                case WallpaperType.unity:
-                case WallpaperType.godot:
-                    {
-                        // Copy the entire directory containing the file.
-                        var sourceDir = Path.GetDirectoryName(metadata.FileName);
-                        await Task.Run(() => WallpaperFileTransfer.CopyProject(sourceDir, folderPath));
-                        // Change fullpath to relative.
-                        metadata.FileName = Path.GetFileName(metadata.FileName);
-                    }
-                    break;
-                case WallpaperType.url:
-                case WallpaperType.videostream:
-                    {
-                        // Nothing to do
-                    }
-                    break;
-            }
-
-            // Change fullpath to relative.
-            var thumbnail = WallpaperMetadataPolicy.ResolveLocalFile(folderPath, Path.GetFileName(metadata.Thumbnail), false);
-            var preview = WallpaperMetadataPolicy.ResolveLocalFile(folderPath, Path.GetFileName(metadata.Preview), false);
-            metadata.Thumbnail = File.Exists(thumbnail) ? Path.GetFileName(thumbnail) : null;
-            metadata.Preview = File.Exists(preview) ? Path.GetFileName(preview) : null;
-            metadata.IsAbsolutePath = false;
-
-            // Update wallpaper metadata file.
-            WallpaperFileTransfer.WriteMetadata(folderPath, metadata, true);
+            var committed = await Task.Run(() => WallpaperFileTransfer.ConvertLinkedPackage(folderPath, metadata));
+            metadata.FileName = committed.FileName;
+            metadata.Thumbnail = committed.Thumbnail;
+            metadata.Preview = committed.Preview;
+            metadata.IsAbsolutePath = committed.IsAbsolutePath;
         }
     }
 }

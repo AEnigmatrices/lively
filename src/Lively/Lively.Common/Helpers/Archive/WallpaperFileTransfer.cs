@@ -1,14 +1,17 @@
 using Lively.Models;
+using Lively.Models.Enums;
 using Newtonsoft.Json;
 using System;
 using System.Collections.Generic;
+using System.ComponentModel;
+using System.Runtime.InteropServices;
 using System.IO;
 using System.Text;
 
 namespace Lively.Common.Helpers.Archive
 {
     // Local project copies are bounded, non-overwriting operations. The caller
-    // owns the destination; failure may leave new files, never delete old ones.
+    // owns the destination; rollback is limited to this attempt's new paths.
     public static class WallpaperFileTransfer
     {
         private sealed class Item
@@ -19,7 +22,10 @@ namespace Lively.Common.Helpers.Archive
             internal long Length;
         }
 
-        public static void CopyProject(string sourceDirectory, string destinationDirectory)
+        public static void CopyProject(string sourceDirectory, string destinationDirectory) =>
+            ExecuteCopy(owned => CopyProjectCore(sourceDirectory, destinationDirectory, owned));
+
+        private static void CopyProjectCore(string sourceDirectory, string destinationDirectory, List<Item> owned)
         {
             var source = ArchivePathPolicy.GetRoot(sourceDirectory);
             var destination = ArchivePathPolicy.GetRoot(destinationDirectory);
@@ -47,10 +53,13 @@ namespace Lively.Common.Helpers.Archive
                 {
                     ArchivePathPolicy.CheckDirectoryChain(item.Source);
                     ArchivePathPolicy.RequireMissing(target);
-                    ArchivePathPolicy.CreateDirectory(target);
+                    if (!CreateDirectoryW(target, IntPtr.Zero))
+                        throw new Win32Exception(Marshal.GetLastWin32Error(), "Could not allocate copied project directory.");
+                    owned.Add(new Item { Source = target, Directory = true });
+                    ArchivePathPolicy.CheckDirectoryChain(target);
                 }
                 else
-                    CopyChecked(item.Source, target, item.Length);
+                    CopyChecked(item.Source, target, item.Length, owned);
             }
         }
 
@@ -85,7 +94,10 @@ namespace Lively.Common.Helpers.Archive
             }
         }
 
-        public static void CopySingleFile(string sourceFile, string destinationDirectory)
+        public static void CopySingleFile(string sourceFile, string destinationDirectory) =>
+            ExecuteCopy(owned => CopySingleFileCore(sourceFile, destinationDirectory, owned));
+
+        private static void CopySingleFileCore(string sourceFile, string destinationDirectory, List<Item> owned)
         {
             var source = WallpaperMetadataPolicy.ResolveExternalFile(sourceFile);
             var root = ArchivePathPolicy.GetRoot(destinationDirectory);
@@ -93,10 +105,10 @@ namespace Lively.Common.Helpers.Archive
             var length = new FileInfo(source).Length;
             if (length > ArchiveExtractionLimits.Default.MaxEntryBytes)
                 throw new InvalidDataException("File exceeds copy policy.");
-            CopyChecked(source, destination, length);
+            CopyChecked(source, destination, length, owned);
         }
 
-        private static void CopyChecked(string source, string target, long expected)
+        private static void CopyChecked(string source, string target, long expected, List<Item> owned)
         {
             WallpaperMetadataPolicy.ResolveExternalFile(source);
             ArchivePathPolicy.CheckDirectoryChain(Path.GetDirectoryName(target));
@@ -107,6 +119,7 @@ namespace Lively.Common.Helpers.Archive
                     throw new InvalidDataException("Project source changed after preflight.");
                 using (var output = new FileStream(target, FileMode.CreateNew, FileAccess.Write, FileShare.None))
                 {
+                    owned.Add(new Item { Source = target });
                     var buffer = new byte[81920];
                     long copied = 0;
                     while (true)
@@ -120,9 +133,115 @@ namespace Lively.Common.Helpers.Archive
                     }
                     if (copied != expected)
                         throw new InvalidDataException("Project source was truncated during copy.");
+                    output.Flush(flushToDisk: true);
                 }
             }
         }
+
+        private static void ExecuteCopy(Action<List<Item>> action, Func<bool> canRollback = null)
+        {
+            var owned = new List<Item>();
+            try { action(owned); }
+            catch (Exception original)
+            {
+                try
+                {
+                    if (canRollback != null && !canRollback())
+                        throw new IOException("Metadata state changed or could not be confirmed; copied content was retained.");
+                    // Reverse creation order; never recursively remove a directory
+                    // or remove a pre-existing path. Refuse redirected paths.
+                    for (int i = owned.Count - 1; i >= 0; i--)
+                    {
+                        var item = owned[i];
+                        ArchivePathPolicy.CheckDirectoryChain(Path.GetDirectoryName(item.Source));
+                        var attributes = File.GetAttributes(item.Source);
+                        if ((attributes & FileAttributes.ReparsePoint) != 0 ||
+                            ((attributes & FileAttributes.Directory) != 0) != item.Directory)
+                            throw new InvalidDataException("Copied path changed before rollback.");
+                        if (item.Directory)
+                            Directory.Delete(item.Source, false);
+                        else
+                            File.Delete(item.Source);
+                    }
+                }
+                catch (Exception cleanup)
+                {
+                    throw new AggregateException("Wallpaper copy failed and rollback could not safely finish.", original, cleanup);
+                }
+                throw;
+            }
+        }
+
+        // Keep the established root-relative project layout. Only publish the
+        // portable document after all new assets are copied and flushed.
+        // If publication throws, roll back only while the prior metadata
+        // bytes can still be confirmed. This is not a multi-writer CAS.
+        public static LivelyInfoModel ConvertLinkedPackage(string folderPath, LivelyInfoModel metadata)
+        {
+            if (!metadata.IsAbsolutePath)
+                return metadata;
+
+            var folder = ArchivePathPolicy.GetRoot(folderPath);
+            WallpaperMetadataPolicy.ValidateTypeAndSource(metadata);
+            var target = WallpaperMetadataPolicy.ResolveLocalFile(folder, "LivelyInfo.json", true);
+            var before = ReadMetadataBytes(target);
+            var candidate = new LivelyInfoModel(metadata) { AppVersion = metadata.AppVersion };
+            if (!WallpaperMetadataPolicy.IsOnline(candidate.Type))
+                WallpaperMetadataPolicy.ResolveExternalFile(candidate.FileName);
+            var thumbnail = WallpaperMetadataPolicy.ResolveLocalFile(folder, Path.GetFileName(candidate.Thumbnail), false);
+            var preview = WallpaperMetadataPolicy.ResolveLocalFile(folder, Path.GetFileName(candidate.Preview), false);
+            candidate.Thumbnail = File.Exists(thumbnail) ? Path.GetFileName(thumbnail) : null;
+            candidate.Preview = File.Exists(preview) ? Path.GetFileName(preview) : null;
+            ExecuteCopy(owned =>
+            {
+                switch (candidate.Type)
+                {
+                    case WallpaperType.video:
+                    case WallpaperType.gif:
+                    case WallpaperType.picture:
+                        CopySingleFileCore(candidate.FileName, folder, owned);
+                        candidate.FileName = Path.GetFileName(candidate.FileName);
+                        break;
+                    case WallpaperType.unityaudio:
+                    case WallpaperType.app:
+                    case WallpaperType.web:
+                    case WallpaperType.webaudio:
+                    case WallpaperType.bizhawk:
+                    case WallpaperType.unity:
+                    case WallpaperType.godot:
+                        CopyProjectCore(Path.GetDirectoryName(candidate.FileName), folder, owned);
+                        candidate.FileName = Path.GetFileName(candidate.FileName);
+                        break;
+                    case WallpaperType.url:
+                    case WallpaperType.videostream:
+                        break;
+                    default:
+                        throw new InvalidDataException("Unsupported wallpaper type for portable conversion.");
+                }
+                candidate.IsAbsolutePath = false;
+                // Check that the original document is still present before
+                // starting publication; no external writer lock is implied.
+                if (!before.AsSpan().SequenceEqual(ReadMetadataBytes(target)))
+                    throw new IOException("Wallpaper metadata changed during copy.");
+                WriteMetadata(folder, candidate, true);
+            }, () => before.AsSpan().SequenceEqual(ReadMetadataBytes(
+                WallpaperMetadataPolicy.ResolveLocalFile(folder, "LivelyInfo.json", true))));
+            return candidate;
+        }
+
+        private static byte[] ReadMetadataBytes(string path)
+        {
+            using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+            if (stream.Length > 1024 * 1024)
+                throw new InvalidDataException("Wallpaper metadata exceeds policy.");
+            var bytes = new byte[(int)stream.Length];
+            stream.ReadExactly(bytes);
+            return bytes;
+        }
+
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, ExactSpelling = true, SetLastError = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool CreateDirectoryW(string lpPathName, IntPtr lpSecurityAttributes);
 
         // Path-only capture APIs still require a fresh checked leaf. This is
         // not an exclusive handle reservation or protection against races.

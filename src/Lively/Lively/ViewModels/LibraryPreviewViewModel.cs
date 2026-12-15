@@ -53,10 +53,18 @@ namespace Lively.ViewModels
 
         [ObservableProperty]
         [NotifyCanExecuteChangedFor(nameof(CancelCommand))]
+        [NotifyCanExecuteChangedFor(nameof(StartCommand))]
         private bool isProcessing = false;
 
         [ObservableProperty]
         private double currentProgress;
+
+        [ObservableProperty]
+        private string saveError;
+
+        [ObservableProperty]
+        [NotifyCanExecuteChangedFor(nameof(StartCommand))]
+        private bool isSaveBlocked;
 
         public IWallpaper Wallpaper { get; set; }
 
@@ -78,9 +86,13 @@ namespace Lively.ViewModels
 
         internal void MarkDialogClosed() => dialogState.MarkClosed();
 
-        [RelayCommand]
+        private bool CanStart() => !IsProcessing && !IsSaveBlocked;
+
+        [RelayCommand(CanExecute = nameof(CanStart))]
         private async Task Start()
         {
+            if (IsSaveBlocked)
+                return;
             if (!dialogState.TryBeginSave())
             {
                 RequestCancellation();
@@ -91,6 +103,8 @@ namespace Lively.ViewModels
             try
             {
                 IsProcessing = true;
+                SaveError = string.Empty;
+                CurrentProgress = 0;
                 var modelPath = Wallpaper.Model.LivelyInfoFolderPath;
                 string destPath;
                 if (creationStage == null)
@@ -126,12 +140,21 @@ namespace Lively.ViewModels
                     await wallpaperLibraryFactory.ConvertAbsoluteToRelativePathAsync(metadata, destPath);
                 else
                     WallpaperFileTransfer.WriteMetadata(destPath, metadata, true);
-                Wallpaper.Model.LivelyInfo = metadata;
                 committed = true;
+                Wallpaper.Model.LivelyInfo = metadata;
             }
-            catch (Exception error) when (dialogState.CancellationRequested)
+            catch (Exception error)
             {
                 Logger.Error(error);
+                if (!committed && !dialogState.CancellationRequested)
+                {
+                    // An incomplete or unconfirmed rollback must not admit
+                    // another copy against an uncertain directory state.
+                    IsSaveBlocked = error is AggregateException;
+                    SaveError = IsSaveBlocked
+                        ? "Wallpaper save could not be confirmed. Close this preview before trying again."
+                        : "Wallpaper save failed. Check the source files and try again.";
+                }
             }
             finally
             {
