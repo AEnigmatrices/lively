@@ -1,5 +1,6 @@
 ﻿using Lively.Common.JsonConverters;
 using Lively.Common.Helpers.Storage;
+using Lively.Common.Helpers.Archive;
 using Lively.Models.LivelyControls;
 using Newtonsoft.Json;
 using System;
@@ -71,6 +72,65 @@ namespace Lively.Common.Helpers
         {
             var serializedJson = JsonConvert.SerializeObject(controls, Formatting.Indented);
             AtomicFileWriter.WriteText(propertyPath, serializedJson);
+        }
+
+        // First copy must never replace a customization, even if another
+        // process publishes it after our initial existence check.
+        public static void EnsureControlCopy(string defaultPath, string copyPath)
+        {
+            var target = Path.GetFullPath(copyPath);
+            var parent = Path.GetDirectoryName(target);
+            ArchivePathPolicy.CheckDirectoryChain(parent);
+            if (IsRegularFile(target))
+                return;
+
+            var source = RequireDefaultSource(defaultPath, target);
+            ArchivePathPolicy.CreateDirectory(parent);
+            CopyControlBytes(source, target, replaceExisting: false);
+        }
+
+        // Explicit user reset replaces only the customization file.
+        public static void RestoreDefaultControls(string defaultPath, string copyPath)
+        {
+            var target = Path.GetFullPath(copyPath);
+            var source = RequireDefaultSource(defaultPath, target);
+            CopyControlBytes(source, target, replaceExisting: true);
+        }
+
+        private static string RequireDefaultSource(string defaultPath, string target)
+        {
+            var source = Path.GetFullPath(defaultPath);
+            if (string.Equals(source, target, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException("Default and customization paths must be distinct.");
+            ArchivePathPolicy.CheckDirectoryChain(Path.GetDirectoryName(source));
+            if (!IsRegularFile(source))
+                throw new FileNotFoundException("Default wallpaper properties not found.", source);
+            return source;
+        }
+
+        private static bool IsRegularFile(string path)
+        {
+            FileAttributes attributes;
+            try { attributes = File.GetAttributes(path); }
+            catch (FileNotFoundException) { return false; }
+            catch (DirectoryNotFoundException) { return false; }
+            if ((attributes & (FileAttributes.Directory | FileAttributes.ReparsePoint)) != 0)
+                throw new InvalidDataException("Wallpaper properties must be a regular file.");
+            return true;
+        }
+
+        private static void CopyControlBytes(string source, string target, bool replaceExisting)
+        {
+            AtomicFileWriter.Write(target, output =>
+            {
+                // Do not deserialize or re-encode the default file; preserve
+                // its bytes including BOM, unknown members and whitespace.
+                ArchivePathPolicy.CheckDirectoryChain(Path.GetDirectoryName(source));
+                if (!IsRegularFile(source))
+                    throw new FileNotFoundException("Default wallpaper properties not found.", source);
+                using var input = File.OpenRead(source);
+                input.CopyTo(output);
+            }, replaceExisting);
         }
 
         public static void LocalizeControls(string locPath, IDictionary<string, ControlModel> controls, string languageCode = "")

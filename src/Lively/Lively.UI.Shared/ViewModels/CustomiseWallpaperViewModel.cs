@@ -202,7 +202,7 @@ namespace Lively.UI.Shared.ViewModels
         {
             try
             {
-                File.Copy(Model.LivelyPropertyPath, currentFilePath, true);
+                LivelyPropertyUtil.RestoreDefaultControls(Model.LivelyPropertyPath, currentFilePath);
                 WallpaperSendMsg(new LivelyButton() { Name = "lively_default_settings_reload", IsDefault = true });
                 Load(Model);
             }
@@ -282,11 +282,10 @@ namespace Lively.UI.Shared.ViewModels
                         wallpaperDataDirectoryPath = Path.Combine(dataFolder, new DirectoryInfo(obj.LivelyInfoFolderPath).Name, "duplicate");
                         break;
                 }
-                Directory.CreateDirectory(wallpaperDataDirectoryPath);
-                //copy the original file if not found..
+                // Copy only when missing; the shared helper validates the
+                // destination chain before creating the directory.
                 propertyCopyPath = Path.Combine(wallpaperDataDirectoryPath, "LivelyProperties.json");
-                if (!File.Exists(propertyCopyPath))
-                    File.Copy(obj.LivelyPropertyPath, propertyCopyPath);
+                LivelyPropertyUtil.EnsureControlCopy(obj.LivelyPropertyPath, propertyCopyPath);
             }
             else if (items.Count() == 1)
             {

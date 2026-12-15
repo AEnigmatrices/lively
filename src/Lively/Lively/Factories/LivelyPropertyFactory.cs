@@ -1,4 +1,5 @@
 ﻿using Lively.Common;
+using Lively.Common.Helpers;
 using Lively.Common.Services;
 using Lively.Models;
 using Lively.Models.Enums;
@@ -33,11 +34,9 @@ namespace Lively.Factories
                         wallpaperDataDirectoryPath = Path.Combine(dataFolder, new DirectoryInfo(model.LivelyInfoFolderPath).Name, "duplicate");
                         break;
                 }
-                Directory.CreateDirectory(wallpaperDataDirectoryPath);
-                // Copy the original file if not found..
+                // Publish only a complete missing customization copy.
                 propertyCopyPath = Path.Combine(wallpaperDataDirectoryPath, "LivelyProperties.json");
-                if (!File.Exists(propertyCopyPath))
-                    File.Copy(model.LivelyPropertyPath, propertyCopyPath);
+                LivelyPropertyUtil.EnsureControlCopy(model.LivelyPropertyPath, propertyCopyPath);
             }
             catch { /* Ignore, file related issue so consider wallpaper uncustomisable. */ }
 

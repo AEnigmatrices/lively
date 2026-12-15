@@ -19,7 +19,7 @@ namespace Lively.Common.Helpers.Storage
             });
         }
 
-        internal static void Write(string filePath, Action<Stream> write)
+        internal static void Write(string filePath, Action<Stream> write, bool replaceExisting = true)
         {
             var target = Path.GetFullPath(filePath);
             var parent = Path.GetDirectoryName(target);
@@ -27,7 +27,10 @@ namespace Lively.Common.Helpers.Storage
                 throw new IOException("Storage target must be a file.");
 
             ArchivePathPolicy.CheckDirectoryChain(parent);
-            CheckTarget(target);
+            if (replaceExisting)
+                CheckTarget(target);
+            else
+                ArchivePathPolicy.RequireMissing(target);
             var temporary = Path.Combine(parent, Guid.NewGuid().ToString("N") + ".json-pending");
             bool owned = false;
             try
@@ -47,7 +50,7 @@ namespace Lively.Common.Helpers.Storage
                 // Never delete the target, truncate it, or fall back to copy.
                 // A simultaneous first publication may fail rather than
                 // overwrite a destination that appeared after inspection.
-                if (CheckTarget(target))
+                if (replaceExisting && CheckTarget(target))
                     File.Replace(temporary, target, null);
                 else
                     File.Move(temporary, target);
