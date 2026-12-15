@@ -3,6 +3,7 @@ using CommunityToolkit.Mvvm.Input;
 using Lively.Common.Helpers;
 using Lively.Common.Services;
 using Lively.Grpc.Client;
+using Lively.UI.Shared.Helpers;
 using Lively.Models;
 using Lively.Models.Enums;
 using System.Diagnostics;
@@ -12,11 +13,13 @@ namespace Lively.UI.Shared.ViewModels
     public partial class SettingsScreensaverViewModel : ObservableObject
     {
         private readonly IUserSettingsClient userSettings;
+        private readonly SettingsSaveBoundary settingsSave;
         private readonly IDispatcherService dispatcher;
 
-        public SettingsScreensaverViewModel(IUserSettingsClient userSettings, IDispatcherService dispatcher)
+        public SettingsScreensaverViewModel(SettingsSaveBoundary settingsSave, IUserSettingsClient userSettings, IDispatcherService dispatcher)
         {
             this.userSettings = userSettings;
+            this.settingsSave = settingsSave;
             this.dispatcher = dispatcher;
 
             IsFadeIn = userSettings.Settings.ScreensaverFadeIn;
@@ -111,7 +114,7 @@ namespace Lively.UI.Shared.ViewModels
 
         private void UpdateSettingsConfigFile()
         {
-            dispatcher.TryEnqueue(userSettings.Save<SettingsModel>);
+            settingsSave.Queue(dispatcher.TryEnqueue);
         }
     }
 }

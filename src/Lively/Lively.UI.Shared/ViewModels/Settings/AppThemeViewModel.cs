@@ -4,6 +4,7 @@ using Lively.Common;
 using Lively.Common.Helpers.Files;
 using Lively.Common.Services;
 using Lively.Grpc.Client;
+using Lively.UI.Shared.Helpers;
 using Lively.Models;
 using Lively.Models.Enums;
 using Lively.UI.Shared.Factories;
@@ -20,12 +21,13 @@ namespace Lively.UI.Shared.ViewModels
     {
         private readonly IResourceService i18n;
         private readonly IUserSettingsClient userSettings;
+        private readonly SettingsSaveBoundary settingsSave;
         private readonly IAppThemeFactory themeFactory;
         private readonly MainViewModel mainVm;
         private readonly IFileService fileService;
         private readonly IDispatcherService dispatcher;
 
-        public AppThemeViewModel(IUserSettingsClient userSettings,
+        public AppThemeViewModel(SettingsSaveBoundary settingsSave, IUserSettingsClient userSettings,
             IAppThemeFactory themeFactory,
             MainViewModel mainVm,
             IFileService fileService,
@@ -33,6 +35,7 @@ namespace Lively.UI.Shared.ViewModels
             IDispatcherService dispatcher)
         {
             this.userSettings = userSettings;
+            this.settingsSave = settingsSave;
             this.themeFactory = themeFactory;
             this.mainVm = mainVm;
             this.fileService = fileService;
@@ -155,7 +158,7 @@ namespace Lively.UI.Shared.ViewModels
 
         public void UpdateSettingsConfigFile()
         {
-            dispatcher.TryEnqueue(userSettings.Save<SettingsModel>);
+            settingsSave.Queue(dispatcher.TryEnqueue);
         }
 
     }

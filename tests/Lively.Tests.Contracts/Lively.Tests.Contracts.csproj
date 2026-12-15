@@ -32,6 +32,7 @@
     <Compile Include="../../src/Lively/Lively.Grpc.Client/BoundedCommandWait.cs" Link="BoundedCommandWait.cs" />
     <Compile Include="../../src/Lively/Lively.Grpc.Client/SettingsRpcSequence.cs" Link="SettingsRpcSequence.cs" />
     <Compile Include="../../src/Lively/Lively.Grpc.Client/SettingsDraftClientState.cs" Link="SettingsDraftClientState.cs" />
+    <Compile Include="../../src/Lively/Lively.UI.Shared/Helpers/SettingsSaveBoundary.cs" Link="SettingsSaveBoundary.cs" />
     <Compile Include="../../src/Lively/Lively.Grpc.Client/ApplicationRulesClientState.cs" Link="ApplicationRulesClientState.cs" />
     <Compile Include="../../src/Lively/Lively.Grpc.Client/BoundedUnaryCall.cs" Link="BoundedUnaryCall.cs" />
     <Compile Include="../../src/Lively/Lively.Grpc.Client/BoundedFiniteStream.cs" Link="BoundedFiniteStream.cs" />

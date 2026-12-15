@@ -14,6 +14,7 @@
     <Compile Include="$(MSBuildThisFileDirectory)Factories\IAudioDeviceFactory.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Factories\IAppThemeFactory.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Helpers\WebViewUtil.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)Helpers\SettingsSaveBoundary.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)ViewModels\AboutViewModel.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)ViewModels\AddWallpaperCreateViewModel.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)ViewModels\AddWallpaperDataViewModel.cs" />

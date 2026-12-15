@@ -1,6 +1,7 @@
 ﻿using Lively.Common.Helpers.Pinvoke;
 using Lively.Common.Services;
 using Lively.Grpc.Client;
+using Lively.UI.Shared.Helpers;
 using Lively.Models;
 using Lively.Models.Enums;
 using Lively.UI.Shared.ViewModels;
@@ -24,6 +25,7 @@ namespace Lively.UI.WinUI
 
         private readonly IDesktopCoreClient desktopCore;
         private readonly IUserSettingsClient userSettings;
+        private readonly SettingsSaveBoundary settingsSave;
         private readonly LibraryViewModel libraryVm;
         private readonly IDialogService dialogService;
         private readonly ICommandsClient commands;
@@ -34,7 +36,7 @@ namespace Lively.UI.WinUI
             MainViewModel mainVm,
             IDialogService dialogService,
             ICommandsClient commands,
-            IUserSettingsClient userSettings,
+            SettingsSaveBoundary settingsSave, IUserSettingsClient userSettings,
             LibraryViewModel libraryVm,
             IResourceService i18n,
             IMainNavigator navigator)
@@ -42,6 +44,7 @@ namespace Lively.UI.WinUI
             this.desktopCore = desktopCore;
             this.libraryVm = libraryVm;
             this.userSettings = userSettings;
+            this.settingsSave = settingsSave;
             this.dialogService = dialogService;
             this.commands = commands;
             this.navigator = navigator;
@@ -96,7 +99,10 @@ namespace Lively.UI.WinUI
 
                 await dialogService.ShowWaitDialogAsync(new TrayMenuHelp(), 4);
                 userSettings.Settings.IsFirstRun = false;
-                userSettings.Save<SettingsModel>();
+                // Keep the window open so the failure notification is visible.
+                // The next close remains available; do not retry an ambiguous write.
+                if (!settingsSave.TrySave())
+                    return;
 
                 this.Close();
             }
@@ -105,7 +111,10 @@ namespace Lively.UI.WinUI
                 args.Handled = true;
 
                 userSettings.Settings.IsUpdatedNotify = false;
-                userSettings.Save<SettingsModel>();
+                // Keep the window open so the failure notification is visible.
+                // The next close remains available; do not retry an ambiguous write.
+                if (!settingsSave.TrySave())
+                    return;
 
                 this.Close();
             }

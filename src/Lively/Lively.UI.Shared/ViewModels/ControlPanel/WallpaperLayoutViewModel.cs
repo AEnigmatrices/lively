@@ -2,6 +2,7 @@
 using CommunityToolkit.Mvvm.Input;
 using Lively.Common.Services;
 using Lively.Grpc.Client;
+using Lively.UI.Shared.Helpers;
 using Lively.Models;
 using Lively.Models.Enums;
 using Microsoft.Extensions.DependencyInjection;
@@ -15,6 +16,7 @@ namespace Lively.UI.Shared.ViewModels
     public partial class WallpaperLayoutViewModel : ObservableObject
     {
         private readonly IUserSettingsClient userSettings;
+        private readonly SettingsSaveBoundary settingsSave;
         private readonly IDesktopCoreClient desktopCore;
         private readonly IDisplayManagerClient displayManager;
         private readonly IDispatcherService dispatcher;
@@ -24,7 +26,7 @@ namespace Lively.UI.Shared.ViewModels
 
         private CustomiseWallpaperViewModel customiseWallpaperViewModel;
 
-        public WallpaperLayoutViewModel(IUserSettingsClient userSettings,
+        public WallpaperLayoutViewModel(SettingsSaveBoundary settingsSave, IUserSettingsClient userSettings,
             IDesktopCoreClient desktopCore,
             IDisplayManagerClient displayManager,
             IDispatcherService dispatcher,
@@ -34,6 +36,7 @@ namespace Lively.UI.Shared.ViewModels
         {
             this.displayManager = displayManager;
             this.userSettings = userSettings;
+            this.settingsSave = settingsSave;
             this.desktopCore = desktopCore;
             this.libraryVm = libraryVm;
             this.dispatcher = dispatcher;
@@ -244,7 +247,7 @@ namespace Lively.UI.Shared.ViewModels
 
         private void UpdateSettingsConfigFile()
         {
-            dispatcher.TryEnqueue(userSettings.Save<SettingsModel>);
+            settingsSave.Queue(dispatcher.TryEnqueue);
         }
 
         private void DesktopCore_WallpaperChanged(object sender, EventArgs e)

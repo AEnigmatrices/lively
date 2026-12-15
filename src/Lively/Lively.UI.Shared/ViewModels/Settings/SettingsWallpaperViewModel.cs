@@ -22,6 +22,7 @@ namespace Lively.UI.Shared.ViewModels
     public partial class SettingsWallpaperViewModel : ObservableObject
     {
         private readonly IUserSettingsClient userSettings;
+        private readonly SettingsSaveBoundary settingsSave;
         private readonly IDesktopCoreClient desktopCore;
         private readonly IDialogService dialogService;
         private readonly IDispatcherService dispatcher;
@@ -31,7 +32,7 @@ namespace Lively.UI.Shared.ViewModels
         private readonly IApplicationsRulesFactory appRuleFactory;
         private readonly ICommandsClient commandsClient;
 
-        public SettingsWallpaperViewModel(IUserSettingsClient userSettings,
+        public SettingsWallpaperViewModel(SettingsSaveBoundary settingsSave, IUserSettingsClient userSettings,
             IDesktopCoreClient desktopCore,
             IDialogService dialogService,
             IDispatcherService dispatcher,
@@ -43,6 +44,7 @@ namespace Lively.UI.Shared.ViewModels
         {
             this.i18n = i18n;
             this.userSettings = userSettings;
+            this.settingsSave = settingsSave;
             this.desktopCore = desktopCore;
             this.dialogService = dialogService;
             this.appRuleFactory = appRuleFactory;
@@ -451,7 +453,7 @@ namespace Lively.UI.Shared.ViewModels
 
         public void UpdateSettingsConfigFile()
         {
-            _ = dispatcher.TryEnqueue(userSettings.Save<SettingsModel>);
+            _ = settingsSave.Queue(dispatcher.TryEnqueue);
         }
 
         private bool IsVideoPlayerAvailable(LivelyMediaPlayer mp)

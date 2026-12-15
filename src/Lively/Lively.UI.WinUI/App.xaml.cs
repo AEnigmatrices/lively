@@ -9,6 +9,7 @@ using Lively.ML.DepthEstimate;
 using Lively.Models.Enums;
 using Lively.Models;
 using Lively.UI.Shared.Factories;
+using Lively.UI.Shared.Helpers;
 using Lively.UI.Shared.ViewModels;
 using Lively.UI.WinUI.Services;
 using Lively.UI.WinUI.Views.LivelyProperty;
@@ -137,6 +138,9 @@ namespace Lively.UI.WinUI
                 // Singleton
                 .AddSingleton<IDesktopCoreClient, WinDesktopCoreClient>()
                 .AddSingleton<IUserSettingsClient, UserSettingsClient>()
+                .AddSingleton(sp => new SettingsSaveBoundary(
+                    sp.GetRequiredService<IUserSettingsClient>().Save<SettingsModel>,
+                    error => Logger.Error(error, "Settings save could not be confirmed.")))
                 .AddSingleton<IDisplayManagerClient, DisplayManagerClient>()
                 .AddSingleton<ICommandsClient, CommandsClient>()
                 .AddSingleton<IAppUpdaterClient, AppUpdaterClient>()

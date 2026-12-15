@@ -3,6 +3,7 @@ using CommunityToolkit.Mvvm.Input;
 using Lively.Common.Factories;
 using Lively.Common.Services;
 using Lively.Grpc.Client;
+using Lively.UI.Shared.Helpers;
 using Lively.Models;
 using Lively.Models.Enums;
 using System;
@@ -19,16 +20,18 @@ namespace Lively.UI.Shared.ViewModels
         private bool editingAppRules;
         private readonly IDialogService dialogService;
         private readonly IUserSettingsClient userSettings;
+        private readonly SettingsSaveBoundary settingsSave;
         private readonly IDispatcherService dispatcher;
         private readonly IApplicationsRulesFactory appRuleFactory;
 
         public SettingsPerformanceViewModel(
-            IUserSettingsClient userSettings,
+            SettingsSaveBoundary settingsSave, IUserSettingsClient userSettings,
             IDialogService dialogService,
             IDispatcherService dispatcher,
             IApplicationsRulesFactory appRuleFactory)
         {
             this.userSettings = userSettings;
+            this.settingsSave = settingsSave;
             this.dialogService = dialogService;
             this.dispatcher = dispatcher;
             this.appRuleFactory = appRuleFactory;
@@ -271,7 +274,7 @@ namespace Lively.UI.Shared.ViewModels
 
         public void UpdateSettingsConfigFile()
         {
-            _ = dispatcher.TryEnqueue(userSettings.Save<SettingsModel>);
+            _ = settingsSave.Queue(dispatcher.TryEnqueue);
         }
 
     }

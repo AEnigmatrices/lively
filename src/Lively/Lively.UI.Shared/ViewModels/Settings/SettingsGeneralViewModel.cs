@@ -4,6 +4,7 @@ using Lively.Common;
 using Lively.Common.Helpers.Archive;
 using Lively.Common.Services;
 using Lively.Grpc.Client;
+using Lively.UI.Shared.Helpers;
 using Lively.Models;
 using Lively.Models.Enums;
 using System;
@@ -17,6 +18,7 @@ namespace Lively.UI.Shared.ViewModels
     public partial class SettingsGeneralViewModel : ObservableObject
     {
         private readonly IUserSettingsClient userSettings;
+        private readonly SettingsSaveBoundary settingsSave;
         private readonly IDesktopCoreClient desktopCore;
         private readonly IDisplayManagerClient displayManager;
         private readonly IDialogService dialogService;
@@ -26,7 +28,7 @@ namespace Lively.UI.Shared.ViewModels
         private readonly IFileService fileService;
 
         public SettingsGeneralViewModel(LibraryViewModel libraryVm, IDesktopCoreClient desktopCore,
-            IUserSettingsClient userSettings,
+            SettingsSaveBoundary settingsSave, IUserSettingsClient userSettings,
             IDisplayManagerClient displayManager,
             IDispatcherService dispatcher,
             IFileService fileService,
@@ -37,6 +39,7 @@ namespace Lively.UI.Shared.ViewModels
             this.desktopCore = desktopCore;
             this.displayManager = displayManager;
             this.userSettings = userSettings;
+            this.settingsSave = settingsSave;
             this.dialogService = dialogService;
             this.dispatcher = dispatcher;
             this.fileService = fileService;
@@ -247,7 +250,7 @@ namespace Lively.UI.Shared.ViewModels
 
         public void UpdateSettingsConfigFile()
         {
-            dispatcher.TryEnqueue(userSettings.Save<SettingsModel>);
+            settingsSave.Queue(dispatcher.TryEnqueue);
         }
     }
 }

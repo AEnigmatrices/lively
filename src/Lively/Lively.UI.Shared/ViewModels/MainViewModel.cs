@@ -27,6 +27,7 @@ namespace Lively.UI.Shared.ViewModels
         private static readonly NLog.Logger Logger = NLog.LogManager.GetCurrentClassLogger();
 
         private readonly IUserSettingsClient userSettings;
+        private readonly SettingsSaveBoundary settingsSave;
         private readonly IDesktopCoreClient desktopCore;
         private readonly IDisplayManagerClient displayManager;
         private readonly IDispatcherService dispatcher;
@@ -42,7 +43,7 @@ namespace Lively.UI.Shared.ViewModels
 
         private CancellationTokenSource wallpaperImportCts;
 
-        public MainViewModel(IUserSettingsClient userSettings,
+        public MainViewModel(SettingsSaveBoundary settingsSave, IUserSettingsClient userSettings,
                              IDesktopCoreClient desktopCore,
                              IDispatcherService dispatcher,
                              IDisplayManagerClient displayManager,
@@ -58,6 +59,7 @@ namespace Lively.UI.Shared.ViewModels
         {
             this.commandsClient = commandsClient;
             this.userSettings = userSettings;
+            this.settingsSave = settingsSave;
             this.desktopCore = desktopCore;
             this.displayManager = displayManager;
             this.dialogService = dialogService;
@@ -88,6 +90,10 @@ namespace Lively.UI.Shared.ViewModels
 
             if (!desktopCore.IsCoreInitialized)
                 ShowError(new WorkerWException(i18n.GetString("LivelyExceptionWorkerWSetupFail")));
+
+            settingsSave.SaveFailed += SettingsSave_Failed;
+            if (settingsSave.LastFailure is Exception failure)
+                SettingsSave_Failed(failure);
         }
 
         [ObservableProperty]
@@ -216,6 +222,19 @@ namespace Lively.UI.Shared.ViewModels
             });
         }
 
+        private void SettingsSave_Failed(Exception error)
+        {
+            if (!dispatcher.TryEnqueue(() =>
+            {
+                ErrorNotification ??= new();
+                ErrorNotification.Title = i18n.GetString("TextError");
+                ErrorNotification.Message =
+                    "One or more settings changes could not be confirmed. Close and reopen the interface to reload the saved settings before making further changes.";
+                ErrorNotification.IsOpen = true;
+            }))
+                Logger.Warn("Settings failure notification could not be dispatched.");
+        }
+
         private void ShowError(Exception ex)
         {
             ErrorNotification ??= new();
@@ -240,7 +259,7 @@ namespace Lively.UI.Shared.ViewModels
                 {
                     IsControlPanelTeachingTipOpen = true;
                     userSettings.Settings.ControlPanelOpened = true;
-                    userSettings.Save<SettingsModel>();
+                    settingsSave.TrySave();
                 }
             });
         }
