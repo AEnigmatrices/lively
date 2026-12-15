@@ -14,12 +14,10 @@ namespace Lively.Services
 {
     public class UserSettingsService : IUserSettingsService
     {
-        private static readonly NLog.Logger Logger = NLog.LogManager.GetCurrentClassLogger();
-
         private readonly IDisplayManager displayManager;
-        private readonly string settingsPath = Constants.CommonPaths.UserSettingsPath;
-        private readonly string appRulesPath = Constants.CommonPaths.AppRulesPath;
-        private readonly string wallpaperLayoutPath = Constants.CommonPaths.WallpaperLayoutPath;
+        private readonly ProtectedJsonStorage<SettingsModel> settingsStorage = new(Constants.CommonPaths.UserSettingsPath);
+        private readonly ProtectedJsonStorage<List<ApplicationRulesModel>> appRulesStorage = new(Constants.CommonPaths.AppRulesPath);
+        private readonly ProtectedJsonStorage<List<WallpaperLayoutModel>> wallpaperLayoutStorage = new(Constants.CommonPaths.WallpaperLayoutPath);
 
         public UserSettingsService(IDisplayManager displayManager)
         {
@@ -68,15 +66,15 @@ namespace Lively.Services
         {
             if (typeof(T) == typeof(SettingsModel))
             {
-                JsonStorage<SettingsModel>.StoreData(settingsPath, Settings);
+                settingsStorage.Save(Settings);
             }
             else if (typeof(T) == typeof(List<ApplicationRulesModel>))
             {
-                JsonStorage<List<ApplicationRulesModel>>.StoreData(appRulesPath, AppRules);
+                appRulesStorage.Save(AppRules);
             }
             else if (typeof(T) == typeof(List<WallpaperLayoutModel>))
             {
-                JsonStorage<List<WallpaperLayoutModel>>.StoreData(wallpaperLayoutPath, WallpaperLayout);
+                wallpaperLayoutStorage.Save(WallpaperLayout);
             }
             else
             {
@@ -88,53 +86,20 @@ namespace Lively.Services
         {
             if (typeof(T) == typeof(SettingsModel))
             {
-                Settings = LoadOrInitialize(settingsPath, () => {
-                    Settings = new SettingsModel();
-                    Save<SettingsModel>();
-                    return Settings;
-                });
+                Settings = settingsStorage.LoadOrCreate(() => new SettingsModel());
             }
             else if (typeof(T) == typeof(List<ApplicationRulesModel>))
             {
-                AppRules = LoadOrInitialize(appRulesPath, () => {
-                    AppRules = [];
-                    Save<List<ApplicationRulesModel>>();
-                    return AppRules;
-                });
+                AppRules = appRulesStorage.LoadOrCreate(() => new List<ApplicationRulesModel>());
             }
             else if (typeof(T) == typeof(List<WallpaperLayoutModel>))
             {
-                WallpaperLayout = LoadOrInitialize(wallpaperLayoutPath, () => {
-                    WallpaperLayout = [];
-                    Save<List<WallpaperLayoutModel>>();
-                    return WallpaperLayout;
-                });
+                WallpaperLayout = wallpaperLayoutStorage.LoadOrCreate(() => new List<WallpaperLayoutModel>());
             }
             else
             {
                 throw new InvalidCastException($"Type not found: {typeof(T)}");
             }
-        }
-
-        private static T LoadOrInitialize<T>(string path, Func<T> defaultAction)
-        {
-            if (File.Exists(path))
-            {
-                try
-                {
-                    return JsonStorage<T>.LoadData(path);
-                }
-                catch (Exception ex)
-                {
-                    Logger.Error(ex);
-                }
-            }
-            else
-            {
-                Logger.Info($"File not found for {typeof(T).FullName}, creating default at {path}");
-            }
-
-            return defaultAction();
         }
 
         private static LivelyMediaPlayer GetAvailableVideoPlayerOrDefault(LivelyMediaPlayer mp)

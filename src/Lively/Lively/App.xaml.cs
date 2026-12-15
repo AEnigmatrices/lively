@@ -144,7 +144,19 @@ namespace Lively
 
             //App() -> OnStartup() -> App.Startup event.
             _serviceProvider = ConfigureServices();
-            var userSettings = Services.GetRequiredService<IUserSettingsService>();
+            IUserSettingsService userSettings;
+            try
+            {
+                userSettings = Services.GetRequiredService<IUserSettingsService>();
+            }
+            catch (Exception error)
+            {
+                Logger.Error(error, "Application settings could not be loaded.");
+                _ = MessageBox.Show($"Application settings could not be loaded. Startup stopped without resetting unreadable data.\n{error.Message}",
+                    "Lively Wallpaper (personal fork)");
+                QuitApp();
+                return;
+            }
             desktopCore = Services.GetRequiredService<IDesktopCore>();
             screensaverService = (ScreensaverService)Services.GetRequiredService<IScreensaverService>();
             runnerService = (RunnerService)Services.GetRequiredService<IRunnerService>();

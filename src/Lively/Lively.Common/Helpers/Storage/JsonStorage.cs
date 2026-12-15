@@ -21,7 +21,9 @@ namespace Lively.Common.Helpers.Storage
             return (tmp != null ? tmp : throw new ArgumentNullException("json null/corrupt"));
         }
 
-        public static void StoreData(string filePath, T data)
+        public static void StoreData(string filePath, T data) => StoreData(filePath, data, replaceExisting: true);
+
+        internal static void StoreData(string filePath, T data, bool replaceExisting)
         {
             JsonSerializer serializer = new JsonSerializer
             {
@@ -36,7 +38,7 @@ namespace Lively.Common.Helpers.Storage
                 using StreamWriter sw = new StreamWriter(stream, new UTF8Encoding(false, true), 1024, leaveOpen: true);
                 using JsonWriter writer = new JsonTextWriter(sw);
                 serializer.Serialize(writer, data, typeof(T));
-            });
+            }, replaceExisting);
         }
     }
 }
