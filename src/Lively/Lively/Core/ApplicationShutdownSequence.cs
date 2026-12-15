@@ -12,7 +12,8 @@ namespace Lively.Core
             Func<Task> stopTransport, Action disposeServices, TimeSpan budget,
             Action<Exception> report, Action shutdown, Func<Task>? drainScreensaver = null,
             Func<Task>? drainUi = null, Func<Task>? drainWatchdogRecovery = null,
-            Func<Task>? drainPlayback = null, Func<Task>? drainPlayerInput = null)
+            Func<Task>? drainPlayback = null, Func<Task>? drainPlayerInput = null,
+            Func<Task>? drainWatchdogTransport = null)
         {
             using var cancellation = new CancellationTokenSource();
             // Begin screensaver drain before awaiting RPC quiescence: an admitted
@@ -27,9 +28,12 @@ namespace Lively.Core
             // Player termination may be necessary to unblock a write. Join only
             // after the owner attempts settle, and within the same total budget.
             Task playerInput = drainPlayerInput == null ? Task.CompletedTask :
-                DrainPlayerInputAsync(owners, drainPlayerInput);
+                DrainAfterOwnersAsync(owners, drainPlayerInput);
+            Task watchdogTransport = drainWatchdogTransport == null ? Task.CompletedTask :
+                DrainAfterOwnersAsync(owners, drainWatchdogTransport);
             // Keep the individual tasks so simultaneous failures remain visible.
-            Task combined = Task.WhenAll(drain, transport, screensaver, ui, watchdog, playback, playerInput);
+            Task combined = Task.WhenAll(drain, transport, screensaver, ui, watchdog, playback,
+                playerInput, watchdogTransport);
             try
             {
                 await combined.WaitAsync(budget);
@@ -71,7 +75,7 @@ namespace Lively.Core
 
         private static async Task InvokeTransportAsync(Func<Task> stop) => await stop();
 
-        private static async Task DrainPlayerInputAsync(Task owners, Func<Task> drain)
+        private static async Task DrainAfterOwnersAsync(Task owners, Func<Task> drain)
         {
             try { await owners; }
             catch { /* Individual owner failures are retained by the combined task. */ }

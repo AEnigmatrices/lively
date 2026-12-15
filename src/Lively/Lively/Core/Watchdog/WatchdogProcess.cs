@@ -12,6 +12,9 @@ namespace Lively.Core.Watchdog
     public class WatchdogProcess : IWatchdogService, IDisposable
     {
         private Process subProcess;
+        private WatchdogTransport transport;
+        private readonly WatchdogTransportRetirements retiredTransports = new();
+        private bool transportSealed;
         private readonly object gate = new();
         private readonly Dictionary<Process, WatchdogRegistration> registrations = new();
         private readonly WatchdogRecoverySchedule recovery;
@@ -33,7 +36,7 @@ namespace Lively.Core.Watchdog
             {
                 lock (gate)
                 {
-                    try { return !disposed && healthy && subProcess != null && !subProcess.HasExited; }
+                    try { return !disposed && !transportSealed && healthy && subProcess != null && !subProcess.HasExited; }
                     catch { return false; }
                 }
             }
@@ -43,7 +46,7 @@ namespace Lively.Core.Watchdog
         {
             lock (gate)
             {
-                if (disposed || IsRunning)
+                if (disposed || transportSealed || IsRunning)
                     return;
                 if (!RetireTransport())
                     return;
@@ -64,6 +67,7 @@ namespace Lively.Core.Watchdog
                     };
                     if (!subProcess.Start())
                         throw new InvalidOperationException("Watchdog process did not start.");
+                    transport = new WatchdogTransport(subProcess.StandardInput, subProcess.StandardOutput);
                     using var parent = Process.GetCurrentProcess();
                     var parentHandle = WatchdogHandleTransfer.DuplicateFor(parent, subProcess, false);
                     Exchange("PARENT " + FormatHandle(parentHandle), "READY");
@@ -202,9 +206,31 @@ namespace Lively.Core.Watchdog
             Exchange("ADD " + id + " " + FormatHandle(handle), "ADDED " + id);
         }
 
-        private void Exchange(string command, string expected) =>
-            WatchdogExchange.Require(subProcess.StandardInput, subProcess.StandardOutput,
-                command, expected, ExchangeTimeout);
+private void Exchange(string command, string expected) =>
+            transport.Require(command, expected, ExchangeTimeout);
+
+        // Called after the owner attempts (including recovery) settle. Do not
+        // acquire the synchronous gate on the dispatcher or kill the watchdog:
+        // its parent handle remains authoritative after pipe EOF.
+        internal Task SealTransportAsync() => Task.Run(async () =>
+        {
+            lock (gate)
+            {
+                transportSealed = true;
+                healthy = false;
+                RetireStreams();
+            }
+            await retiredTransports.DrainAsync().ConfigureAwait(false);
+        });
+
+        // Called under gate; the worker owns streams independent of Process.
+        private void RetireStreams()
+        {
+            if (transport == null)
+                return;
+            retiredTransports.Track(transport.Retire());
+            transport = null;
+        }
 
         private bool RetireTransport()
         {
@@ -234,6 +260,7 @@ namespace Lively.Core.Watchdog
                 Logger.Error($"Failed to retire watchdog transport: {e.Message}");
                 return false;
             }
+            RetireStreams();
             subProcess.Dispose();
             subProcess = null;
             return true;
@@ -255,6 +282,8 @@ namespace Lively.Core.Watchdog
                 // Normal Core shutdown must not kill or clear the watchdog.
                 // Its independently duplicated handles remain valid until
                 // it observes Core exit and performs cleanup.
+                transportSealed = true;
+                RetireStreams();
                 subProcess?.Dispose();
                 subProcess = null;
                 healthy = false;

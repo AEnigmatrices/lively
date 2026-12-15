@@ -460,4 +460,56 @@ public sealed class ApplicationShutdownSequenceTests
         finally { release.TrySetResult(); }
     }
 
+    [TestMethod]
+    public async Task WatchdogTransportDrainFollowsOwnersWithoutWaitingForPlayerInput()
+    {
+        var owner = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var input = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var transport = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var order = new List<string>();
+        var shutdown = ApplicationShutdownSequence.RunAsync(_ => owner.Task,
+            () => Task.CompletedTask, () => order.Add("dispose"), Guard,
+            _ => order.Add("failure"), () => order.Add("shutdown"),
+            drainPlayerInput: () => input.Task, drainWatchdogTransport: () =>
+            {
+                entered.TrySetResult();
+                return transport.Task;
+            });
+        try
+        {
+            Assert.IsFalse(entered.Task.IsCompleted);
+            owner.TrySetResult(true);
+            await entered.Task.WaitAsync(Guard);
+            Assert.IsFalse(shutdown.IsCompleted);
+            Assert.AreEqual(0, order.Count);
+        }
+        finally
+        {
+            owner.TrySetResult(true);
+            transport.TrySetResult();
+            input.TrySetResult();
+            await shutdown.WaitAsync(Guard);
+        }
+        CollectionAssert.AreEqual(new[] { "dispose", "shutdown" }, order);
+    }
+
+    [TestMethod]
+    public async Task WatchdogTransportFailurePreventsDisposalEvenAfterOwnerFailure()
+    {
+        var owner = new IOException("Synthetic owner failure.");
+        var transport = new InvalidOperationException("Synthetic retirement failure.");
+        var reports = new List<Exception>();
+        int disposals = 0, shutdowns = 0;
+        await ApplicationShutdownSequence.RunAsync(_ => Task.FromException<bool>(owner),
+            () => Task.CompletedTask, () => disposals++, Guard, reports.Add, () => shutdowns++,
+            drainWatchdogTransport: () => Task.FromException(transport)).WaitAsync(Guard);
+        Assert.AreEqual(0, disposals);
+        Assert.AreEqual(1, shutdowns);
+        Assert.AreEqual(1, reports.Count);
+        Assert.IsInstanceOfType<AggregateException>(reports[0]);
+        CollectionAssert.AreEquivalent(new Exception[] { owner, transport },
+            ((AggregateException)reports[0]).InnerExceptions.ToArray());
+    }
+
 }

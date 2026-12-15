@@ -428,7 +428,8 @@ namespace Lively
                     () => runnerService?.ShutdownAsync() ?? Task.CompletedTask,
                     () => watchdogService?.SealRecoveryAsync() ?? Task.CompletedTask,
                     () => playbackService?.ShutdownAsync() ?? Task.CompletedTask,
-                    () => playerInputReleases?.DrainAsync() ?? Task.CompletedTask);
+                    () => playerInputReleases?.DrainAsync() ?? Task.CompletedTask,
+                    () => watchdogService?.SealTransportAsync() ?? Task.CompletedTask);
             }
             catch (Exception error)
             {
