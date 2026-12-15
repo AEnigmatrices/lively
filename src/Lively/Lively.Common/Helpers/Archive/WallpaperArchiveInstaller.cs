@@ -74,7 +74,7 @@ namespace Lively.Common.Helpers.Archive
             }
         }
 
-        private static void RemoveOwnedStage(string directory)
+        internal static void RemoveOwnedStage(string directory)
         {
             ArchivePathPolicy.CheckDirectoryChain(directory);
             // Avoid recursive Directory.Delete on a tree with unknown links.
