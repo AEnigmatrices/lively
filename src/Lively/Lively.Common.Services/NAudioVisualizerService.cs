@@ -7,6 +7,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Numerics;
+using System.Threading;
 
 namespace Lively.Common.Services
 {
@@ -17,15 +18,17 @@ namespace Lively.Common.Services
         public event EventHandler<double[]> AudioDataAvailable;
 
         private readonly int maxSample = 128;
-        private WasapiLoopbackCapture capture;
-        private readonly List<Complex[]> smooth = new();
+        private readonly AudioCaptureLifetime<WasapiLoopbackCapture> lifetime;
+        private int disposed;
         private readonly static int vertical_smoothness = 2;
         private readonly static int horizontal_smoothness = 1;
         private readonly MMDeviceEnumerator deviceEnum = new();
-        private string captureDeviceId = null;
+
 
         public NAudioVisualizerService()
         {
+            lifetime = new AudioCaptureLifetime<WasapiLoopbackCapture>(CreateWasapiLoopbackCapture,
+                item => item.StartRecording(), item => item.StopRecording(), ReleaseCapture);
             var HRESULT = deviceEnum.RegisterEndpointNotificationCallback(this);
             if (HRESULT != 0)
             {
@@ -37,9 +40,7 @@ namespace Lively.Common.Services
         {
             try
             {
-                captureDeviceId = deviceId;
-                capture ??= CreateWasapiLoopbackCapture(captureDeviceId);
-                capture?.StartRecording();
+                lifetime.Start(deviceId);
             }
             catch (Exception ex) {
                 Debug.WriteLine($"Failed to initialize audio visualizer: {ex.Message}");
@@ -48,25 +49,33 @@ namespace Lively.Common.Services
 
         public void Stop()
         {
-            capture?.StopRecording();
+            try { lifetime.Stop(); }
+            catch (Exception error) { Debug.WriteLine($"Failed to stop audio capture: {error.Message}"); }
         }
 
         private WasapiLoopbackCapture CreateWasapiLoopbackCapture(string deviceId)
         {
             var device = GetDeviceById(deviceId);
             var tempCapture = device != null ? new WasapiLoopbackCapture(device) : new WasapiLoopbackCapture();
-            tempCapture.DataAvailable += ProcessAudioData;
-            tempCapture.RecordingStopped += (s, a) =>
-            {
-                tempCapture?.Dispose();
-            };
+            // Retired callbacks cannot mutate the next generation's samples.
+            var smooth = new List<Complex[]>();
+            tempCapture.DataAvailable += (s, a) => ProcessAudioData(tempCapture, a, smooth);
+            tempCapture.RecordingStopped += (s, a) => lifetime.RecordingStopped(tempCapture);
             return tempCapture;
         }
 
-        private void ProcessAudioData(object sender, WaveInEventArgs e)
+        private static void ReleaseCapture(WasapiLoopbackCapture item)
+        {
+            try { item.Dispose(); }
+            catch (Exception error) { Debug.WriteLine($"Failed to release audio capture: {error.Message}"); }
+        }
+
+        private void ProcessAudioData(WasapiLoopbackCapture sender, WaveInEventArgs e, List<Complex[]> smooth)
         {
             try
             {
+                if (!lifetime.IsCurrent(sender))
+                    return;
                 var buffer = new WaveBuffer(e.Buffer); // save the buffer in the class variable
 
                 int len = buffer.FloatBuffer.Length / 8;
@@ -85,9 +94,10 @@ namespace Lively.Common.Services
                 var audioData = new double[maxSample];
                 for (int i = 0; i < maxSample; i++)
                 {
-                    audioData[i] = BothSmooth(i);
+                    audioData[i] = BothSmooth(i, smooth);
                 }
-                AudioDataAvailable?.Invoke(this, audioData);
+                if (lifetime.IsCurrent(sender))
+                    AudioDataAvailable?.Invoke(this, audioData);
             }
             catch (Exception ex)
             {
@@ -95,7 +105,7 @@ namespace Lively.Common.Services
             }
         }
 
-        private double BothSmooth(int i)
+        private double BothSmooth(int i, List<Complex[]> smooth)
         {
             var s = smooth.ToArray();
             double value = 0;
@@ -121,11 +131,7 @@ namespace Lively.Common.Services
             {
                 try
                 {
-                    capture?.StopRecording();
-                    //var enumerator = new MMDeviceEnumerator();
-                    //var defaultDevice = enumerator.GetDefaultAudioEndpoint(DataFlow.Render, Role.Multimedia);
-                    capture = CreateWasapiLoopbackCapture(captureDeviceId);
-                    capture.StartRecording();
+                    lifetime.Restart();
                 }
                 catch (Exception e)
                 {
@@ -156,10 +162,14 @@ namespace Lively.Common.Services
 
         public void Dispose()
         {
-            deviceEnum?.UnregisterEndpointNotificationCallback(this);
-            Stop();
-            //Calling dispose outside hangs.
-            //capture?.Dispose();
+            if (Interlocked.Exchange(ref disposed, 1) != 0)
+                return;
+            try { lifetime.Seal(); }
+            catch (Exception error) { Debug.WriteLine($"Failed to seal audio capture: {error.Message}"); }
+            // Never hold the control gate across COM unregister or wait for
+            // RecordingStopped on the UI thread that may deliver it.
+            try { deviceEnum.UnregisterEndpointNotificationCallback(this); }
+            catch (Exception error) { Debug.WriteLine($"Failed to unregister audio notifications: {error.Message}"); }
         }
 
         private static MMDevice GetDeviceById(string id)
