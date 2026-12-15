@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.ExceptionServices;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -22,7 +23,7 @@ namespace Lively.Core
 
         internal async Task<bool> DrainAsync(SemaphoreSlim gate, Action stopSources,
             Func<Task<bool>> cleanup, CancellationToken cancellationToken,
-            Func<Task> drainSources = null)
+            Func<Task> drainSources = null, Func<Task> drainAfterCleanup = null)
         {
             if (TryBeginShutdown())
             {
@@ -36,14 +37,28 @@ namespace Lively.Core
                     // Cancellation only abandons a queued gate acquisition.
                     // Once cleanup starts it retains ownership until it settles.
                     await gate.WaitAsync(cancellationToken);
+                    bool drained = false;
+                    Exception cleanupFailure = null;
+                    try { drained = await cleanup(); }
+                    catch (Exception error) { cleanupFailure = error; }
+                    finally { gate.Release(); }
+
+                    // Other sources (e.g. screenshot IPC) can depend on actual
+                    // player teardown. Never await these before cleanup or
+                    // under the mutation gate; preserve both failure outcomes.
                     try
                     {
-                        CompleteShutdown(await cleanup());
+                        if (drainAfterCleanup != null)
+                            await drainAfterCleanup();
                     }
-                    finally
+                    catch (Exception error) when (cleanupFailure != null)
                     {
-                        gate.Release();
+                        throw new AggregateException(cleanupFailure, error);
                     }
+
+                    if (cleanupFailure != null)
+                        ExceptionDispatchInfo.Capture(cleanupFailure).Throw();
+                    CompleteShutdown(drained);
                 }
                 catch (Exception error)
                 {

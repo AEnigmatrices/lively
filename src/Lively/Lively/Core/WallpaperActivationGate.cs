@@ -22,7 +22,8 @@ namespace Lively.Core
         // Queue only final synchronous desktop side effects. The caller must
         // not await this while already owning the desktop mutation gate.
         // The per-instance lock is never held during native or user code.
-        internal Task ApplyIfCurrentAsync(SemaphoreSlim mutationGate, Func<bool> relevant, Action apply)
+        internal Task ApplyIfCurrentAsync(SemaphoreSlim mutationGate, Func<bool> relevant, Action apply,
+            CancellationToken cancellationToken = default)
         {
             return DesktopMutationSequence.RunIfAsync(mutationGate,
                 () => IsClaimedActive && relevant(),
@@ -31,7 +32,7 @@ namespace Lively.Core
                     if (IsClaimedActive)
                         apply();
                     return Task.CompletedTask;
-                });
+                }, cancellationToken);
         }
 
         private bool IsClaimedActive

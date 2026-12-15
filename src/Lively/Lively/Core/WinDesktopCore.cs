@@ -53,6 +53,7 @@ namespace Lively.Core
         public IntPtr DesktopWorkerW => workerW;
         private readonly DesktopMutationLifetime mutationLifetime = new();
         private readonly DesktopEventLifetime desktopEvents = new((error, source) => Logger.Error(error, source));
+        private readonly DesktopEventLifetime activationEffects = new((error, source) => Logger.Error(error, source));
         private readonly SessionUnlockRecovery unlockRecovery = new(error => Logger.Error(error, "Session unlock recovery failed."));
         private bool disposedValue => mutationLifetime.IsStopping;
         private bool isRaisedDesktopWithLayeredShellView;
@@ -428,7 +429,7 @@ namespace Lively.Core
                 foreach (var candidate in committed)
                 {
                     if (activationGates.TryGetValue(candidate, out var activation) && activation.Commit())
-                        _ = ApplyWallpaperActivationAsync(candidate, activation);
+                        ScheduleWallpaperActivation(candidate, activation);
                 }
 
                 // A successful explicit selection supersedes any older restore
@@ -511,7 +512,7 @@ namespace Lively.Core
         {
             if (!disposedValue && sender is IWallpaper wallpaper && wallpaper.IsLoaded && !wallpaper.IsExited &&
                 activationGates.TryGetValue(wallpaper, out var activation) && activation.MarkLoaded())
-                _ = ApplyWallpaperActivationAsync(wallpaper, activation);
+                ScheduleWallpaperActivation(wallpaper, activation);
         }
 
         private void RetireWallpaperActivation(IWallpaper wallpaper)
@@ -541,21 +542,16 @@ namespace Lively.Core
                     wallpapers, wallpaper, RefreshDesktop, token));
         }
         private bool CanApplyWallpaperActivation(IWallpaper wallpaper, WallpaperActivationGate activation) =>
-            activation.IsActive && wallpaper.IsLoaded && IsWallpaperAttached(wallpaper);
+            !disposedValue && activation.IsActive && wallpaper.IsLoaded && IsWallpaperAttached(wallpaper);
 
-        private async Task ApplyWallpaperActivationAsync(IWallpaper wallpaper, WallpaperActivationGate activation)
+        private void ScheduleWallpaperActivation(IWallpaper wallpaper, WallpaperActivationGate activation)
         {
-            // This is a best-effort post-commit side effect, not part of attachment.
-            // Never let screenshot/accent failures roll back a committed arrangement.
-            try
-            {
-                if (CanApplyWallpaperActivation(wallpaper, activation))
-                    await SetDesktopPictureOrLockscreen(wallpaper, activation);
-            }
-            catch (Exception error)
-            {
-                Logger.Error(error, "Wallpaper activation callback failed.");
-            }
+            // Best-effort post-commit effects retain their own completion.
+            // Never await them from the attachment or player-removal path.
+            activationEffects.TryRun("Wallpaper activation callback failed.", token =>
+                CanApplyWallpaperActivation(wallpaper, activation)
+                    ? SetDesktopPictureOrLockscreen(wallpaper, activation, token)
+                    : Task.CompletedTask);
         }
 
         private bool ShouldApplyWallpaperAccent(IWallpaper wallpaper) =>
@@ -564,7 +560,8 @@ namespace Lively.Core
             (!displayManager.IsMultiScreen() || userSettings.Settings.WallpaperArrangement == WallpaperArrangement.span ||
              wallpaper.Screen.IsPrimary);
 
-        private async Task SetDesktopPictureOrLockscreen(IWallpaper wallpaper, WallpaperActivationGate activation)
+        private async Task SetDesktopPictureOrLockscreen(IWallpaper wallpaper, WallpaperActivationGate activation,
+            CancellationToken cancellationToken)
         {
             var thumbRequiredAvgColor = ShouldApplyWallpaperAccent(wallpaper);
             if (!userSettings.Settings.DesktopAutoWallpaper && !thumbRequiredAvgColor)
@@ -574,7 +571,11 @@ namespace Lively.Core
             // gate. A close/reset must be able to retire the wallpaper while they run.
             var resolvedScreenshotDir = PackageUtil.ValidateAndResolvePath(Constants.CommonPaths.ScreenshotDir);
             var imgPath = Path.Combine(resolvedScreenshotDir, Path.GetRandomFileName() + ".jpg");
+            cancellationToken.ThrowIfCancellationRequested();
+            // The existing capture API is not cancellable. Own its actual task;
+            // a caller deadline must not pretend the capture has completed.
             await wallpaper.ScreenCapture(imgPath);
+            cancellationToken.ThrowIfCancellationRequested();
             if (!CanApplyWallpaperActivation(wallpaper, activation))
                 return;
 
@@ -583,8 +584,9 @@ namespace Lively.Core
             {
                 try
                 {
-                    color = await Task.Run(() => ttbService.GetAverageColor(imgPath));
+                    color = await Task.Run(() => ttbService.GetAverageColor(imgPath), cancellationToken);
                 }
+                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
                 catch (Exception error)
                 {
                     Logger.Error(error, "Failed to calculate taskbar accent.");
@@ -593,6 +595,9 @@ namespace Lively.Core
 
             // The original Loaded/Commit caller never awaits this callback under
             // the mutation gate. Recheck relevance after waiting for that gate.
+            cancellationToken.ThrowIfCancellationRequested();
+            if (!CanApplyWallpaperActivation(wallpaper, activation))
+                return;
             await activation.ApplyIfCurrentAsync(semaphoreSlimWallpaperLoadingLock,
                 () => CanApplyWallpaperActivation(wallpaper, activation),
                 () =>
@@ -627,7 +632,7 @@ namespace Lively.Core
                     desktop.SetPosition(span ? DesktopWallpaperPosition.Span : scaler);
                     if (CanApplyWallpaperActivation(wallpaper, activation))
                         desktop.SetWallpaper(span ? null : wallpaper.Screen.DeviceId, imgPath);
-                });
+                }, cancellationToken);
         }
 
         /// <summary>
@@ -1541,12 +1546,17 @@ namespace Lively.Core
                     catch (Exception error) { errors.Add(error); }
                     WallpaperRemoval.ThrowFailures(errors);
                     return wallpapers.Count == 0 && pendingWallpaperCleanup.Count == 0;
-                }, cancellationToken, () => Task.WhenAll(unlockRecovery.SealAsync(), desktopEvents.SealAsync()));
+                }, cancellationToken,
+                () => Task.WhenAll(unlockRecovery.SealAsync(), desktopEvents.SealAsync()),
+                // Capture may depend on player exit. Join only after cleanup
+                // attempts and after releasing the desktop mutation gate.
+                activationEffects.SealAsync);
 
         private void StopDesktopSources()
         {
             _ = unlockRecovery.SealAsync();
             _ = desktopEvents.SealAsync();
+            _ = activationEffects.SealAsync();
             WallpaperChanged -= SetupDesktop_WallpaperChanged;
             SystemEvents.SessionSwitch -= SystemEvents_SessionSwitch;
             displayManager.DisplayUpdated -= DisplaySettingsChanged_Hwnd;

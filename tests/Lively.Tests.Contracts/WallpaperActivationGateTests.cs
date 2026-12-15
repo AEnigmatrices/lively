@@ -180,4 +180,114 @@ public sealed class WallpaperActivationGateTests
         Assert.IsTrue(next);
         Assert.AreEqual(1, gate.CurrentCount);
     }
+
+    [TestMethod]
+    public async Task ShutdownCancelsQueuedActivationWithoutWaitingForMutationOwner()
+    {
+        using var gate = new SemaphoreSlim(0, 1);
+        var activation = new WallpaperActivationGate();
+        activation.MarkLoaded();
+        Assert.IsTrue(activation.Commit());
+        var errors = new List<Exception>();
+        var effects = new DesktopEventLifetime((error, _) => errors.Add(error));
+        int applied = 0;
+        Assert.IsTrue(effects.TryRun("activation", token =>
+            activation.ApplyIfCurrentAsync(gate, () => true, () => applied++, token)));
+        await effects.SealAsync().WaitAsync(Guard);
+        Assert.AreEqual(0, applied);
+        Assert.AreEqual(0, errors.Count);
+        Assert.AreEqual(0, gate.CurrentCount);
+        gate.Release();
+    }
+
+    [TestMethod]
+    public async Task ShutdownCleansUpPlayerBeforeJoiningActualCaptureOutsideGate()
+    {
+        using var gate = new SemaphoreSlim(1, 1);
+        var lifetime = new DesktopMutationLifetime();
+        var errors = new List<Exception>();
+        var effects = new DesktopEventLifetime((error, _) => errors.Add(error));
+        var playerStopped = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseCapture = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var postCleanup = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var activation = new WallpaperActivationGate();
+        activation.MarkLoaded();
+        Assert.IsTrue(activation.Commit());
+        int applied = 0;
+        Assert.IsTrue(effects.TryRun("activation", async token =>
+        {
+            await playerStopped.Task;
+            await releaseCapture.Task;
+            token.ThrowIfCancellationRequested();
+            await activation.ApplyIfCurrentAsync(gate, () => true, () => applied++, token);
+        }));
+        var shutdown = lifetime.DrainAsync(gate, () => { _ = effects.SealAsync(); },
+            () =>
+            {
+                Assert.AreEqual(0, gate.CurrentCount);
+                playerStopped.TrySetResult();
+                return Task.FromResult(true);
+            }, CancellationToken.None, drainAfterCleanup: () =>
+            {
+                Assert.AreEqual(1, gate.CurrentCount);
+                postCleanup.TrySetResult();
+                return effects.SealAsync();
+            });
+        try
+        {
+            await postCleanup.Task.WaitAsync(Guard);
+            Assert.IsTrue(playerStopped.Task.IsCompletedSuccessfully);
+            Assert.IsFalse(shutdown.IsCompleted);
+            Assert.IsFalse(effects.TryRun("late", _ => Task.CompletedTask));
+        }
+        finally
+        {
+            playerStopped.TrySetResult();
+            releaseCapture.TrySetResult();
+            Assert.IsTrue(await shutdown.WaitAsync(Guard));
+        }
+        Assert.AreEqual(0, applied);
+        Assert.AreEqual(0, errors.Count);
+        Assert.AreEqual(1, gate.CurrentCount);
+    }
+
+    [TestMethod]
+    public async Task CleanupFailureStillJoinsPostCleanupDrain()
+    {
+        using var gate = new SemaphoreSlim(1, 1);
+        var lifetime = new DesktopMutationLifetime();
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var failure = new InvalidOperationException("Synthetic cleanup failure.");
+        var shutdown = lifetime.DrainAsync(gate, () => { },
+            () => Task.FromException<bool>(failure), CancellationToken.None,
+            drainAfterCleanup: () =>
+            {
+                Assert.AreEqual(1, gate.CurrentCount);
+                entered.TrySetResult();
+                return release.Task;
+            });
+        try
+        {
+            await entered.Task.WaitAsync(Guard);
+            Assert.IsFalse(shutdown.IsCompleted);
+        }
+        finally { release.TrySetResult(); }
+        Assert.AreSame(failure, await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => shutdown.WaitAsync(Guard)));
+    }
+
+    [TestMethod]
+    public async Task CleanupAndPostCleanupFailuresAreBothRetained()
+    {
+        using var gate = new SemaphoreSlim(1, 1);
+        var lifetime = new DesktopMutationLifetime();
+        var cleanupFailure = new InvalidOperationException("Synthetic player cleanup failure.");
+        var drainFailure = new IOException("Synthetic effect drain failure.");
+        var shutdown = lifetime.DrainAsync(gate, () => { },
+            () => Task.FromException<bool>(cleanupFailure), CancellationToken.None,
+            drainAfterCleanup: () => Task.FromException(drainFailure));
+        var failure = await Assert.ThrowsExactlyAsync<AggregateException>(() => shutdown.WaitAsync(Guard));
+        CollectionAssert.AreEqual(new Exception[] { cleanupFailure, drainFailure }, failure.InnerExceptions.ToArray());
+        Assert.AreEqual(1, gate.CurrentCount);
+    }
 }
