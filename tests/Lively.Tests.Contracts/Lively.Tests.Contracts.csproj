@@ -65,6 +65,7 @@
     <Compile Include="../../src/Lively/Lively/Services/UiWindowRestore.cs" Link="UiWindowRestore.cs" />
     <Compile Include="../../src/Lively/Lively/Services/UiMainTransition.cs" Link="UiMainTransition.cs" />
     <Compile Include="../../src/Lively/Lively/Services/UiShutdownDrain.cs" Link="UiShutdownDrain.cs" />
+    <Compile Include="../../src/Lively/Lively/Services/UiWriterReleaseTracker.cs" Link="UiWriterReleaseTracker.cs" />
     <Compile Include="../../src/Lively/Lively/Services/ScreensaverTransitionCoordinator.cs" Link="ScreensaverTransitionCoordinator.cs" />
     <Compile Include="../../src/Lively/Lively/Services/ScreensaverWindowOwnership.cs" Link="ScreensaverWindowOwnership.cs" />
     <Compile Include="../../src/Lively/Lively/Views/PreviewPlayerLifetime.cs" Link="PreviewPlayerLifetime.cs" />

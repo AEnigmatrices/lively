@@ -136,4 +136,33 @@ public sealed class UiCommandQueueTests
         finally { Assert.IsNull(await replacement.ReleaseAfterExit().WaitAsync(Guard)); }
         Assert.AreEqual("new" + Environment.NewLine, writer.ToString());
     }
+
+    [TestMethod]
+    public async Task ReleaseJoinsPumpFaultReportingEvenAfterWriterDisposal()
+    {
+        var reported = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseReport = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var failure = new IOException("Synthetic pipe failure.");
+        var writer = new TestWriter { Write = _ => throw failure };
+        var queue = new UiCommandQueue(writer, error =>
+        {
+            reported.TrySetResult();
+            releaseReport.Task.GetAwaiter().GetResult();
+        });
+        try
+        {
+            Assert.IsTrue(queue.TryEnqueue("uncertain"));
+            await reported.Task.WaitAsync(Guard);
+            var release = queue.ReleaseAfterExit();
+            Assert.AreSame(release, queue.ReleaseAfterExit());
+            Assert.IsFalse(release.IsCompleted);
+            Assert.IsFalse(queue.TryEnqueue("late"));
+        }
+        finally
+        {
+            releaseReport.TrySetResult();
+            Assert.IsNull(await queue.ReleaseAfterExit().WaitAsync(Guard));
+        }
+        Assert.AreEqual(1, writer.DisposalCount);
+    }
 }

@@ -87,4 +87,35 @@ public sealed class UiShutdownDrainTests
         Assert.AreSame(releaseFailure, error.InnerExceptions[1]);
         CollectionAssert.AreEqual(new[] { 2 }, released);
     }
+
+    [TestMethod]
+    public async Task WriterDrainRunsAfterChildAttemptsEvenWhenExitIsUnconfirmed()
+    {
+        var failure = new InvalidOperationException("Synthetic unconfirmed child exit.");
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        bool attempted = false;
+        var drain = UiShutdownDrain.DrainThenReleaseAsync(() =>
+        {
+            attempted = true;
+            throw failure;
+        }, () =>
+        {
+            Assert.IsTrue(attempted);
+            return release.Task;
+        });
+        try { Assert.IsFalse(drain.IsCompleted); }
+        finally { release.TrySetResult(); }
+        Assert.AreSame(failure, await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => drain.WaitAsync(Guard)));
+    }
+
+    [TestMethod]
+    public async Task ChildAndWriterFailuresAreBothPreserved()
+    {
+        var childFailure = new InvalidOperationException("Synthetic exit fault.");
+        var writerFailure = new IOException("Synthetic disposal fault.");
+        var drain = UiShutdownDrain.DrainThenReleaseAsync(() => throw childFailure,
+            () => Task.FromException(writerFailure));
+        var actual = await Assert.ThrowsExactlyAsync<AggregateException>(() => drain.WaitAsync(Guard));
+        CollectionAssert.AreEqual(new Exception[] { childFailure, writerFailure }, actual.InnerExceptions.ToArray());
+    }
 }

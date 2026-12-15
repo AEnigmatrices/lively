@@ -27,6 +27,22 @@ namespace Lively.Services
             return drain.Value;
         }
 
+        // Writer release can depend on process exit. Always attempt child
+        // cleanup first; preserve both failures and never join under uiGate.
+        internal static async Task DrainThenReleaseAsync(Action children, Func<Task> release)
+        {
+            Exception? childFailure = null;
+            try { children(); }
+            catch (Exception error) { childFailure = error; }
+            try { await release().ConfigureAwait(false); }
+            catch (Exception error) when (childFailure != null)
+            {
+                throw new AggregateException(childFailure, error);
+            }
+            if (childFailure != null)
+                ExceptionDispatchInfo.Capture(childFailure).Throw();
+        }
+
         // Every child is attempted, and release itself must confirm exit.
         // The caller reserves the snapshot until this operation completes.
         internal static void DrainChildren<T>(IEnumerable<T> children, Action<T> stop, Func<T, bool> release)

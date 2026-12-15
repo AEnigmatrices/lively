@@ -23,6 +23,7 @@ namespace Lively.Services
         private Process restoreTarget;
         private UiCommandQueue mainCommands;
         private readonly UiProcessOwnership ownedUi = new();
+        private readonly UiWriterReleaseTracker writerReleases = new();
         private readonly IWatchdogService watchdog;
         private readonly object uiGate = new();
         private readonly UiMainTransition mainTransition = new();
@@ -354,7 +355,7 @@ namespace Lively.Services
                 restoreTarget = null;
                 StopMainCommands();
                 if (mainCommands != null)
-                    _ = mainCommands.ReleaseAfterExit();
+                    writerReleases.Track(mainCommands.ReleaseAfterExit());
                 mainCommands = null;
                 processUI = null;
             }
@@ -512,21 +513,24 @@ namespace Lively.Services
                 drainingOwnedUi = true;
             }
 
-            try
+            await UiShutdownDrain.DrainThenReleaseAsync(() =>
             {
-                UiShutdownDrain.DrainChildren(children,
-                    child => { StopChild(child, 0); },
-                    child =>
-                    {
-                        lock (uiGate)
-                            return ReleaseExitedUi(child);
-                    });
-            }
-            finally
-            {
-                lock (uiGate)
-                    drainingOwnedUi = false;
-            }
+                try
+                {
+                    UiShutdownDrain.DrainChildren(children,
+                        child => { StopChild(child, 0); },
+                        child =>
+                        {
+                            lock (uiGate)
+                                return ReleaseExitedUi(child);
+                        });
+                }
+                finally
+                {
+                    lock (uiGate)
+                        drainingOwnedUi = false;
+                }
+            }, writerReleases.DrainAsync).ConfigureAwait(false);
         }
 
         protected virtual void Dispose(bool disposing)

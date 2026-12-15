@@ -17,6 +17,8 @@ namespace Lively.Services
         private readonly Action<Exception> report;
         private readonly int capacity;
         private bool accepting = true, pumping;
+        private Task? pumpTask;
+        private Task<Exception?>? releaseTask;
 
         internal UiCommandQueue(TextWriter writer, Action<Exception> report, int capacity = 32)
         {
@@ -41,7 +43,7 @@ namespace Lively.Services
                 if (!pumping)
                 {
                     pumping = true;
-                    _ = Task.Run(Pump);
+                    pumpTask = Task.Run(Pump);
                 }
                 return true;
             }
@@ -64,8 +66,21 @@ namespace Lively.Services
         // actual writer until its active write returns, without blocking exit.
         internal Task<Exception?> ReleaseAfterExit()
         {
-            StopAdmission();
-            return input.Seal();
+            lock (gate)
+            {
+                if (releaseTask != null)
+                    return releaseTask;
+                StopAdmission();
+                // Release the writer without waiting under the queue gate.
+                // Join the pump too, including any final fault reporting.
+                return releaseTask = JoinReleaseAsync(input.Seal(), pumpTask ?? Task.CompletedTask);
+            }
+        }
+
+        private static async Task<Exception?> JoinReleaseAsync(Task<Exception?> writer, Task pump)
+        {
+            await Task.WhenAll(writer, pump).ConfigureAwait(false);
+            return await writer.ConfigureAwait(false);
         }
 
         private void Pump()
