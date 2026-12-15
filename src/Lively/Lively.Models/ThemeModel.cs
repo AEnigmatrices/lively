@@ -29,6 +29,7 @@ namespace Lively.Models
             License = model.License;
             AccentColor = model.AccentColor;
             Tags = model.Tags;
+            DirectoryPath = model.DirectoryPath;
         }
 
         public ThemeModel() { }
@@ -46,6 +47,10 @@ namespace Lively.Models
         public string AccentColor { get; set; }
         public ThemeType Type { get; set; }
         public List<string> Tags { get; set; }
+
+        // Runtime-only entry identity; never derived from the asset path.
+        [JsonIgnore]
+        public string DirectoryPath { get; set; }
 
         [JsonIgnore]
         public bool IsEditable { get; set; }

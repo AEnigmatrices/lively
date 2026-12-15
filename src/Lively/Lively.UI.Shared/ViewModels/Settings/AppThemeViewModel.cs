@@ -1,7 +1,7 @@
 ﻿using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Lively.Common;
-using Lively.Common.Helpers.Files;
+using Lively.Common.Helpers.Archive;
 using Lively.Common.Services;
 using Lively.Grpc.Client;
 using Lively.UI.Shared.Helpers;
@@ -61,7 +61,7 @@ namespace Lively.UI.Shared.ViewModels
                 AppThemeBackground.dynamic => Themes[1],
                 AppThemeBackground.default_mica => Themes[0],
                 AppThemeBackground.default_acrylic => Themes[0],
-                AppThemeBackground.custom => Themes.Skip(2).FirstOrDefault(x => Directory.GetParent(x.File).FullName.Equals(userSettings.Settings.ApplicationThemeBackgroundPath)) ?? Themes[0],
+                AppThemeBackground.custom => Themes.Skip(2).FirstOrDefault(x => string.Equals(x.DirectoryPath, userSettings.Settings.ApplicationThemeBackgroundPath, StringComparison.OrdinalIgnoreCase)) ?? Themes[0],
                 _ => Themes[0],
             };
             SelectedAppThemeIndex = (int)userSettings.Settings.ApplicationTheme;
@@ -93,7 +93,7 @@ namespace Lively.UI.Shared.ViewModels
                 else
                 {
                     userSettings.Settings.ApplicationThemeBackground = AppThemeBackground.custom;
-                    userSettings.Settings.ApplicationThemeBackgroundPath = Directory.GetParent(_selectedItem.File).FullName;
+                    userSettings.Settings.ApplicationThemeBackgroundPath = _selectedItem.DirectoryPath;
                 }
 
                 if (prevPath != userSettings.Settings.ApplicationThemeBackgroundPath || prevTheme != userSettings.Settings.ApplicationThemeBackground)
@@ -138,21 +138,40 @@ namespace Lively.UI.Shared.ViewModels
 
         private RelayCommand<ThemeModel> _deleteCommand;
         public RelayCommand<ThemeModel> DeleteCommand =>
-            _deleteCommand ??= new RelayCommand<ThemeModel>(async (obj) => {
-                if (obj.IsEditable)
+            _deleteCommand ??= new RelayCommand<ThemeModel>(obj =>
+            {
+                if (obj == null || !obj.IsEditable || !Themes.Contains(obj))
+                    return;
+
+                try
                 {
-                    SelectedItem = SelectedItem != obj ? SelectedItem : Themes[0];
-                    Themes.Remove(obj);
-                    await FileUtil.TryDeleteDirectoryAsync(Directory.GetParent(obj.File).FullName, 1000, 4000);
+                    ManagedThemeStorage.Retire(Constants.CommonPaths.ThemeDir, obj.DirectoryPath);
                 }
+                catch (Exception error)
+                {
+                    mainVm.ShowError(error);
+                    return;
+                }
+
+                if (SelectedItem == obj)
+                    SelectedItem = Themes[0];
+                Themes.Remove(obj);
             });
 
         private RelayCommand<ThemeModel> _openCommand;
         public RelayCommand<ThemeModel> OpenCommand =>
-            _openCommand ??= new RelayCommand<ThemeModel>(async (obj) => {
-                if (obj.IsEditable)
+            _openCommand ??= new RelayCommand<ThemeModel>(async obj =>
+            {
+                if (obj == null || !obj.IsEditable || !Themes.Contains(obj))
+                    return;
+                try
                 {
-                    await fileService.OpenFolderAsync(Directory.GetParent(obj.File).FullName);
+                    await fileService.OpenFolderAsync(ManagedThemeStorage.RequireManagedDirectory(
+                        Constants.CommonPaths.ThemeDir, obj.DirectoryPath));
+                }
+                catch (Exception error)
+                {
+                    mainVm.ShowError(error);
                 }
             });
 

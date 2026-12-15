@@ -235,7 +235,7 @@ namespace Lively.UI.Shared.ViewModels
                 Logger.Warn("Settings failure notification could not be dispatched.");
         }
 
-        private void ShowError(Exception ex)
+        internal void ShowError(Exception ex)
         {
             ErrorNotification ??= new();
             ErrorNotification.Title = i18n.GetString("TextError");
@@ -480,7 +480,7 @@ namespace Lively.UI.Shared.ViewModels
                                     string themeFile = null;
                                     try
                                     {
-                                        themeFile = themeFactory.CreateFromDirectory(userThemeDir).File;
+                                        themeFile = themeFactory.CreateFromWallpaper(wallpaper.LivelyInfoFolderPath).File;
                                     }
                                     catch { }
                                     AppThemeBackground = themeFile;

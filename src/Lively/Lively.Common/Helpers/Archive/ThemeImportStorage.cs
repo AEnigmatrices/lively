@@ -51,6 +51,7 @@ namespace Lively.Common.Helpers.Archive
                 {
                     File = Path.Combine(destination, leaf),
                     Preview = Path.Combine(destination, leaf),
+                    DirectoryPath = destination,
                     IsEditable = true
                 };
                 ArchivePathPolicy.CreateDirectory(root);
