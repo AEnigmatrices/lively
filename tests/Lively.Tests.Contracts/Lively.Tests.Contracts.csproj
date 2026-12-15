@@ -49,6 +49,7 @@
     <Compile Include="../../src/Lively/Lively/Core/Wallpapers/PlayerInputStream.cs" Link="PlayerInputStream.cs" />
     <Compile Include="../../src/Lively/Lively/Core/DesktopMutationSequence.cs" Link="DesktopMutationSequence.cs" />
     <Compile Include="../../src/Lively/Lively/Core/SessionUnlockRecovery.cs" Link="SessionUnlockRecovery.cs" />
+    <Compile Include="../../src/Lively/Lively/Core/DesktopEventLifetime.cs" Link="DesktopEventLifetime.cs" />
     <Compile Include="../../src/Lively/Lively/Core/PeriodicWorkLoop.cs" Link="PeriodicWorkLoop.cs" />
     <Compile Include="../../src/Lively/Lively/Core/Suspend/PlaybackMonitorLifetime.cs" Link="PlaybackMonitorLifetime.cs" />
     <Compile Include="../../src/Lively/Lively/Core/Watchdog/WatchdogRecoverySchedule.cs" Link="WatchdogRecoverySchedule.cs" />

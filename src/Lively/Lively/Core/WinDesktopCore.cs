@@ -52,6 +52,7 @@ namespace Lively.Core
         private IntPtr workerW, progman, shellDLL_DefView, original_WorkerW;
         public IntPtr DesktopWorkerW => workerW;
         private readonly DesktopMutationLifetime mutationLifetime = new();
+        private readonly DesktopEventLifetime desktopEvents = new((error, source) => Logger.Error(error, source));
         private readonly SessionUnlockRecovery unlockRecovery = new(error => Logger.Error(error, "Session unlock recovery failed."));
         private bool disposedValue => mutationLifetime.IsStopping;
         private bool isRaisedDesktopWithLayeredShellView;
@@ -260,27 +261,20 @@ namespace Lively.Core
             WallpaperReset?.Invoke(this, EventArgs.Empty);
         }
 
-        private async void WorkerWHook_EventReceived(object sender, WinEventHookEventArgs e)
+        private void WorkerWHook_EventReceived(object sender, WinEventHookEventArgs e)
         {
             if (disposedValue || e.EventType != WindowEvent.EVENT_OBJECT_DESTROY ||
                 e.WindowHandle == IntPtr.Zero || e.WindowHandle != workerW)
                 return;
 
             var destroyedWorker = e.WindowHandle;
-            try
-            {
-                // A replacement or reset may complete before this event acquires
-                // the mutation gate. Do not recover a stale WorkerW notification.
-                await DesktopMutationSequence.RunIfAsync(semaphoreSlimWallpaperLoadingLock,
+            // A replacement or reset may complete before this event acquires
+            // the mutation gate. Do not recover a stale WorkerW notification.
+            desktopEvents.TryRun("WorkerW recovery failed.", token =>
+                DesktopMutationSequence.RunIfAsync(semaphoreSlimWallpaperLoadingLock,
                     () => !disposedValue && destroyedWorker == workerW,
-                    RecoverDestroyedWorkerCoreAsync);
-            }
-            catch (Exception error)
-            {
-                Logger.Error(error, "WorkerW recovery failed.");
-            }
+                    RecoverDestroyedWorkerCoreAsync, token));
         }
-
         // Caller owns the desktop mutation gate.
         private async Task RecoverDestroyedWorkerCoreAsync()
         {
@@ -530,7 +524,7 @@ namespace Lively.Core
             wallpaper.Loaded -= Wallpaper_Loaded;
         }
 
-        private async void Wallpaper_Exited(object sender, EventArgs e)
+        private void Wallpaper_Exited(object sender, EventArgs e)
         {
             if (sender is not IWallpaper wallpaper)
                 return;
@@ -542,17 +536,10 @@ namespace Lively.Core
             if (disposedValue)
                 return;
 
-            try
-            {
-                await mutationLifetime.RefreshExitedAsync(semaphoreSlimWallpaperLoadingLock,
-                    wallpapers, wallpaper, RefreshDesktop);
-            }
-            catch (Exception error)
-            {
-                Logger.Error(error, "Wallpaper exit refresh failed.");
-            }
+            desktopEvents.TryRun("Wallpaper exit refresh failed.", token =>
+                mutationLifetime.RefreshExitedAsync(semaphoreSlimWallpaperLoadingLock,
+                    wallpapers, wallpaper, RefreshDesktop, token));
         }
-
         private bool CanApplyWallpaperActivation(IWallpaper wallpaper, WallpaperActivationGate activation) =>
             activation.IsActive && wallpaper.IsLoaded && IsWallpaperAttached(wallpaper);
 
@@ -810,11 +797,12 @@ namespace Lively.Core
             }
         }
 
-        private async void DisplaySettingsChanged_Hwnd(object sender, EventArgs e)
+        private void DisplaySettingsChanged_Hwnd(object sender, EventArgs e)
         {
-            try
-            {
-                await DesktopMutationSequence.RunAsync(semaphoreSlimWallpaperLoadingLock, async () =>
+            if (disposedValue)
+                return;
+            desktopEvents.TryRun("Display change mutation failed.", token =>
+                DesktopMutationSequence.RunAsync(semaphoreSlimWallpaperLoadingLock, async () =>
                 {
                     if (disposedValue)
                         return;
@@ -838,12 +826,7 @@ namespace Lively.Core
                                 WallpaperChanged?.Invoke(this, EventArgs.Empty);
                         }
                     }
-                });
-            }
-            catch (Exception error)
-            {
-                Logger.Error(error, "Display change mutation failed.");
-            }
+                }, token));
         }
 
         // Caller owns the mutation gate. Preserve immediate disposal policy for
@@ -1266,11 +1249,12 @@ namespace Lively.Core
             }
         }
 
-        private async void WndProc_TaskbarCreated(object sender, EventArgs e)
+        private void WndProc_TaskbarCreated(object sender, EventArgs e)
         {
-            try
-            {
-                await DesktopMutationSequence.RunIfAsync(semaphoreSlimWallpaperLoadingLock,
+            if (disposedValue)
+                return;
+            desktopEvents.TryRun("Explorer recovery failed.", token =>
+                DesktopMutationSequence.RunIfAsync(semaphoreSlimWallpaperLoadingLock,
                     () => !disposedValue, async () =>
                     {
                         Logger.Info("WM_TASKBARCREATED: New taskbar created.");
@@ -1298,12 +1282,7 @@ namespace Lively.Core
                             prevExplorerCrashTime = DateTime.Now;
                             prevExplorerPid = newExplorerPid;
                         }
-                    });
-            }
-            catch (Exception error)
-            {
-                Logger.Error(error, "Explorer recovery failed.");
-            }
+                    }, token));
         }
 
         private void SystemEvents_SessionSwitch(object sender, SessionSwitchEventArgs e)
@@ -1562,11 +1541,12 @@ namespace Lively.Core
                     catch (Exception error) { errors.Add(error); }
                     WallpaperRemoval.ThrowFailures(errors);
                     return wallpapers.Count == 0 && pendingWallpaperCleanup.Count == 0;
-                }, cancellationToken, unlockRecovery.SealAsync);
+                }, cancellationToken, () => Task.WhenAll(unlockRecovery.SealAsync(), desktopEvents.SealAsync()));
 
         private void StopDesktopSources()
         {
             _ = unlockRecovery.SealAsync();
+            _ = desktopEvents.SealAsync();
             WallpaperChanged -= SetupDesktop_WallpaperChanged;
             SystemEvents.SessionSwitch -= SystemEvents_SessionSwitch;
             displayManager.DisplayUpdated -= DisplaySettingsChanged_Hwnd;

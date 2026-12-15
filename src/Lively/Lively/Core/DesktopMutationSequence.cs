@@ -54,7 +54,8 @@ namespace Lively.Core
             return await shutdownCompletion.Task;
         }
 
-        internal Task RefreshExitedAsync<T>(SemaphoreSlim gate, List<T> active, T exited, Action refresh)
+        internal Task RefreshExitedAsync<T>(SemaphoreSlim gate, List<T> active, T exited, Action refresh,
+            CancellationToken cancellationToken = default)
             where T : class
         {
             return DesktopMutationSequence.RunIfAsync(gate,
@@ -63,7 +64,7 @@ namespace Lively.Core
                 {
                     refresh();
                     return Task.CompletedTask;
-                });
+                }, cancellationToken);
         }
     }
 
@@ -71,11 +72,15 @@ namespace Lively.Core
     {
         // Do not change synchronization context: the desktop caller may own a dispatcher.
         // Operations called from inside this boundary must not reacquire the gate.
-        internal static async Task RunAsync(SemaphoreSlim gate, Func<Task> operation)
+        internal static async Task RunAsync(SemaphoreSlim gate, Func<Task> operation,
+            CancellationToken cancellationToken = default)
         {
-            await gate.WaitAsync();
+            await gate.WaitAsync(cancellationToken);
             try
             {
+                // Cancel only before mutation admission. Once the operation
+                // starts, retain the gate until its actual completion.
+                cancellationToken.ThrowIfCancellationRequested();
                 await operation();
             }
             finally
@@ -86,9 +91,10 @@ namespace Lively.Core
 
         // Re-evaluate event relevance after entering the gate, not before
         // waiting behind a competing mutation. Exceptions still release it.
-        internal static Task RunIfAsync(SemaphoreSlim gate, Func<bool> shouldRun, Func<Task> operation)
+        internal static Task RunIfAsync(SemaphoreSlim gate, Func<bool> shouldRun, Func<Task> operation,
+            CancellationToken cancellationToken = default)
         {
-            return RunAsync(gate, () => shouldRun() ? operation() : Task.CompletedTask);
+            return RunAsync(gate, () => shouldRun() ? operation() : Task.CompletedTask, cancellationToken);
         }
 
         // One restore intent per display. Caller serializes mutations and uses
