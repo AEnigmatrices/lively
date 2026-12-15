@@ -13,12 +13,12 @@ namespace Lively.Grpc.Client
 {
     public class UserSettingsClient : IUserSettingsClient
     {
-        public SettingsModel Settings { get; private set; }
+        public SettingsModel Settings => settingsState.Current;
         public List<ApplicationRulesModel> AppRules => rulesState.GetSnapshot();
 
         private readonly SettingsService.SettingsServiceClient client;
         private static readonly TimeSpan SettingsBudget = TimeSpan.FromSeconds(30);
-        private readonly SettingsRpcSequence settingsSequence = new SettingsRpcSequence(SettingsBudget);
+        private readonly SettingsDraftClientState settingsState = new SettingsDraftClientState(SettingsBudget);
         private readonly ApplicationRulesClientState rulesState = new ApplicationRulesClientState(SettingsBudget);
 
         private static Task<T> InvokeAsync<T>(Func<CancellationToken, AsyncUnaryCall<T>> start, TimeSpan budget)
@@ -49,8 +49,7 @@ namespace Lively.Grpc.Client
             {
                 // Capture the editable draft on the calling thread, before
                 // waiting for admission. Do not enumerate it after an await.
-                var request = CreateGrpcSettings(Settings);
-                await settingsSequence.RunAsync(async budget =>
+                await settingsState.SaveAsync(CreateGrpcSettings, async (request, budget) =>
                 {
                     _ = await InvokeAsync(token => client.SetSettingsAsync(request, cancellationToken: token), budget).ConfigureAwait(false);
                 }).ConfigureAwait(false);
@@ -71,10 +70,10 @@ namespace Lively.Grpc.Client
         {
             if (typeof(T) == typeof(SettingsModel))
             {
-                await settingsSequence.RunAsync(async budget =>
+                await settingsState.ReloadAsync(async budget =>
                 {
                     var resp = await InvokeAsync(token => client.GetSettingsAsync(new Empty(), cancellationToken: token), budget).ConfigureAwait(false);
-                    Settings = CreateSettingsFromGrpc(resp);
+                    return CreateSettingsFromGrpc(resp);
                 }).ConfigureAwait(false);
             }
             else if (typeof(T) == typeof(List<ApplicationRulesModel>))
