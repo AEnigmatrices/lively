@@ -340,33 +340,34 @@ namespace Lively.UI.Shared.ViewModels
                     if (!await dialogService.ShowConfirmationDialogAsync($"{i18n.GetString("DescriptionConfirmFileConvertion/Text")}"))
                         return null;
 
-                    var fileName = Path.GetFileNameWithoutExtension(filePath) + newExt;
-                    var outPath = Path.Combine(Constants.CommonPaths.TempDir, fileName);
-
-                    if (!await mediaFormatConverter.TryConvertAsync(filePath, outPath))
-                        return null;
-
-                    filePath = outPath;
-                    fileType = FileTypes.GetFileType(filePath);
+                    return await MediaConversionWorkspace.RunAsync(Constants.CommonPaths.TempDir, filePath, newExt,
+                        mediaFormatConverter.TryConvertAsync,
+                        converted => AddLocalWallpaperAsync(converted, FileTypes.GetFileType(converted), autoSetWallpaper),
+                        retainAfterHandoff: true, cleanupError: error => Logger.Error(error), cancellation: cancellation);
                 }
 
-                var arguments = fileType.IsApplicationWallpaper() ? 
-                    await dialogService.ShowTextInputDialogAsync(i18n.GetString("TextWallpaperCommandlineArgs"), "Examples: --myarguments1 -myargument2") : 
-                    string.Empty;
-
-                // Show and confirm project files.
-                if (fileType.IsDirectoryProject() && !await dialogService.ShowWallpaperProjectDirectoryDialogAsync(Path.GetDirectoryName(filePath)))
-                    return null;
-
-                var result = await desktopCore.CreateWallpaper(filePath, fileType, arguments);
-                var model = result != null ? AddWallpaper(result) : null;
-
-                if (autoSetWallpaper && model != null)
-                    await desktopCore.SetWallpaper(model, userSettings.Settings.SelectedDisplay);
-
-                return model;
+                return await AddLocalWallpaperAsync(filePath, fileType, autoSetWallpaper);
             }
             throw new InvalidOperationException($"{i18n.GetString("TextUnsupportedFile")} ({Path.GetExtension(filePath)})");
+        }
+
+        private async Task<LibraryModel> AddLocalWallpaperAsync(string filePath, WallpaperType fileType, bool autoSetWallpaper)
+        {
+            var arguments = fileType.IsApplicationWallpaper() ?
+                await dialogService.ShowTextInputDialogAsync(i18n.GetString("TextWallpaperCommandlineArgs"), "Examples: --myarguments1 -myargument2") :
+                string.Empty;
+
+            // Show and confirm project files.
+            if (fileType.IsDirectoryProject() && !await dialogService.ShowWallpaperProjectDirectoryDialogAsync(Path.GetDirectoryName(filePath)))
+                return null;
+
+            var result = await desktopCore.CreateWallpaper(filePath, fileType, arguments);
+            var model = result != null ? AddWallpaper(result) : null;
+
+            if (autoSetWallpaper && model != null)
+                await desktopCore.SetWallpaper(model, userSettings.Settings.SelectedDisplay);
+
+            return model;
         }
 
         /// <summary>
@@ -390,20 +391,24 @@ namespace Lively.UI.Shared.ViewModels
                     }
                     else
                     {
+                        var root = StartupStoragePolicy.RequireDefaultLibrary(userSettings.Settings.WallpaperDir);
+                        Task<string> InstallMedia(string source) => WallpaperMediaInstaller.InstallAsync(root,
+                            stage => wallpaperLibraryFactory.CreateMediaWallpaperPackageAsync(source, stage, true),
+                            cancellationToken);
+
+                        string wallpaperDirectory;
                         if (mediaFormatConverter.RequiresConversion(file, out var newExt))
                         {
-                            var fileName = Path.GetFileNameWithoutExtension(file) + newExt;
-                            var outPath = Path.Combine(Constants.CommonPaths.TempDir, fileName);
-                            if (!await mediaFormatConverter.TryConvertAsync(file, outPath))
+                            wallpaperDirectory = await MediaConversionWorkspace.RunAsync(Constants.CommonPaths.TempDir, file, newExt,
+                                mediaFormatConverter.TryConvertAsync, InstallMedia,
+                                retainAfterHandoff: false, cleanupError: error => Logger.Error(error), cancellation: cancellationToken);
+                            if (wallpaperDirectory == null)
                                 continue;
-
-                            file = outPath;
                         }
-
-                        var root = StartupStoragePolicy.RequireDefaultLibrary(userSettings.Settings.WallpaperDir);
-                        var wallpaperDirectory = await WallpaperMediaInstaller.InstallAsync(root,
-                            stage => wallpaperLibraryFactory.CreateMediaWallpaperPackageAsync(file, stage, true),
-                            cancellationToken);
+                        else
+                        {
+                            wallpaperDirectory = await InstallMedia(file);
+                        }
                         // The complete package has committed. As with ZIP imports,
                         // retain it if UI registration fails; a later scan can recover it.
                         if (AddWallpaperFolder(wallpaperDirectory) == null)
