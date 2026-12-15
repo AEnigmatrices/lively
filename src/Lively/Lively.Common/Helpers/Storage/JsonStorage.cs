@@ -9,8 +9,12 @@ namespace Lively.Common.Helpers.Storage
     {
         public static T LoadData(string filePath)
         {
-            // deserialize JSON directly from a file
             using StreamReader file = File.OpenText(filePath);
+            return ReadData(file);
+        }
+
+        internal static T ReadData(TextReader file)
+        {
             var serializer = new JsonSerializer
             {
                 //TypeNameHandling = TypeNameHandling.Auto
@@ -25,6 +29,11 @@ namespace Lively.Common.Helpers.Storage
 
         internal static void StoreData(string filePath, T data, bool replaceExisting)
         {
+            AtomicFileWriter.Write(filePath, stream => WriteData(stream, data), replaceExisting);
+        }
+
+        internal static void WriteData(Stream stream, T data)
+        {
             JsonSerializer serializer = new JsonSerializer
             {
                 Formatting = Formatting.Indented,
@@ -33,12 +42,9 @@ namespace Lively.Common.Helpers.Storage
                 //TypeNameHandling = TypeNameHandling.Auto,
             };
 
-            AtomicFileWriter.Write(filePath, stream =>
-            {
-                using StreamWriter sw = new StreamWriter(stream, new UTF8Encoding(false, true), 1024, leaveOpen: true);
-                using JsonWriter writer = new JsonTextWriter(sw);
-                serializer.Serialize(writer, data, typeof(T));
-            }, replaceExisting);
+            using StreamWriter sw = new StreamWriter(stream, new UTF8Encoding(false, true), 1024, leaveOpen: true);
+            using JsonWriter writer = new JsonTextWriter(sw);
+            serializer.Serialize(writer, data, typeof(T));
         }
     }
 }

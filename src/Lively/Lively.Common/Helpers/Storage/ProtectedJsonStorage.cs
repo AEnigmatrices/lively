@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Text;
 using Lively.Common.Helpers.Archive;
 
 namespace Lively.Common.Helpers.Storage
@@ -9,33 +10,48 @@ namespace Lively.Common.Helpers.Storage
     public sealed class ProtectedJsonStorage<T>
     {
         private readonly string path;
+        private readonly string backupPath;
         private readonly object gate = new object();
-        private bool loaded;
+        private byte[] loadedBytes;
 
         public ProtectedJsonStorage(string path)
         {
             this.path = Path.GetFullPath(path);
+            backupPath = this.path + ".bak";
         }
 
         public T LoadOrCreate(Func<T> createDefault)
         {
             lock (gate)
             {
-                loaded = false;
+                loadedBytes = null;
                 try
                 {
                     ArchivePathPolicy.CheckDirectoryChain(Path.GetDirectoryName(path));
                     T value;
-                    if (ExistsRegularFile())
-                        value = JsonStorage<T>.LoadData(path);
+                    byte[] bytes;
+                    if (ExistsRegularFile(path))
+                    {
+                        bytes = File.ReadAllBytes(path);
+                        value = ReadSnapshot(bytes);
+                    }
+                    else if (ExistsRegularFile(backupPath))
+                    {
+                        // Restore exactly the bytes we validated. Never replace
+                        // a primary that appears during this recovery.
+                        bytes = File.ReadAllBytes(backupPath);
+                        value = ReadSnapshot(bytes);
+                        Publish(path, bytes, replaceExisting: false);
+                    }
                     else
                     {
                         value = createDefault();
                         if (value is null)
                             throw new InvalidDataException("Default storage document is null.");
-                        JsonStorage<T>.StoreData(path, value, replaceExisting: false);
+                        bytes = Serialize(value);
+                        Publish(path, bytes, replaceExisting: false);
                     }
-                    loaded = true;
+                    loadedBytes = bytes;
                     return value;
                 }
                 catch (Exception error)
@@ -49,15 +65,71 @@ namespace Lively.Common.Helpers.Storage
         {
             lock (gate)
             {
-                if (!loaded)
+                if (loadedBytes is null)
                     throw new InvalidOperationException($"Saving is blocked until application data loads successfully: '{path}'.");
                 if (value is null)
                     throw new ArgumentNullException(nameof(value));
-                JsonStorage<T>.StoreData(path, value);
+
+                // Complete serialization before changing either file.
+                var next = Serialize(value);
+                // Validate the exact serialized bytes using the established reader.
+                ReadSnapshot(next);
+
+                // Do not rotate an unreadable or externally changed primary
+                // into the backup. Revoke save admission on a failed check.
+                try
+                {
+                    ArchivePathPolicy.CheckDirectoryChain(Path.GetDirectoryName(path));
+                    if (!ExistsRegularFile(path) ||
+                        !File.ReadAllBytes(path).AsSpan().SequenceEqual(loadedBytes))
+                        throw new InvalidDataException("Application data changed since it was loaded; reload before saving.");
+                }
+                catch
+                {
+                    loadedBytes = null;
+                    throw;
+                }
+
+                // Back up the last validated bytes first. If backup publication
+                // fails, do not publish the new primary. This is two atomic
+                // file operations, not a multi-file atomic transaction.
+                Publish(backupPath, loadedBytes, replaceExisting: true);
+                try
+                {
+                    // Recheck after backup publication to narrow the race.
+                    ArchivePathPolicy.CheckDirectoryChain(Path.GetDirectoryName(path));
+                    if (!ExistsRegularFile(path) ||
+                        !File.ReadAllBytes(path).AsSpan().SequenceEqual(loadedBytes))
+                        throw new InvalidDataException("Application data changed during save; reload before saving.");
+                    Publish(path, next, replaceExisting: true);
+                    loadedBytes = next;
+                }
+                catch
+                {
+                    loadedBytes = null;
+                    throw;
+                }
             }
         }
 
-        private bool ExistsRegularFile()
+        private static T ReadSnapshot(byte[] bytes)
+        {
+            using var stream = new MemoryStream(bytes, writable: false);
+            using var reader = new StreamReader(stream, Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
+            return JsonStorage<T>.ReadData(reader);
+        }
+
+        private static byte[] Serialize(T value)
+        {
+            using var stream = new MemoryStream();
+            JsonStorage<T>.WriteData(stream, value);
+            return stream.ToArray();
+        }
+
+        private static void Publish(string target, byte[] bytes, bool replaceExisting) =>
+            AtomicFileWriter.Write(target, stream => stream.Write(bytes, 0, bytes.Length), replaceExisting);
+
+        private static bool ExistsRegularFile(string path)
         {
             FileAttributes attributes;
             try { attributes = File.GetAttributes(path); }
