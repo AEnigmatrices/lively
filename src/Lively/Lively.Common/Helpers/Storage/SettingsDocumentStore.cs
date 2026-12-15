@@ -45,7 +45,19 @@ namespace Lively.Common.Helpers.Storage
             }
         }
 
-        // Retained for startup and legacy callers during migration.
+        // Runtime changes share the owner gate without writing the file.
+        // A subsequent whole-document save may include these changes.
+        public void UpdateRuntime(Action<SettingsModel> change)
+        {
+            lock (gate)
+            {
+                var candidate = RequireCurrent().CopyForUpdate();
+                change(candidate);
+                current = candidate;
+            }
+        }
+
+        // Retained for legacy callers during migration.
         public void SaveCurrent()
         {
             lock (gate)

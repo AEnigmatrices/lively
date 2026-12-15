@@ -28,39 +28,41 @@ namespace Lively.Services
             Load<List<ApplicationRulesModel>>();
             Load<List<WallpaperLayoutModel>>();
 
-            // Fallback incase player plugin is changed/missing.
-            Settings.VideoPlayer = GetAvailableVideoPlayerOrDefault(Settings.VideoPlayer);
-            Settings.GifPlayer = GetAvailableGifPlayerOrDefault(Settings.GifPlayer);
-            Settings.WebBrowser = GetAvailableWebPlayerOrDefault(Settings.WebBrowser);
-            Settings.PicturePlayer = GetAvailablePicturePlayerOrDefault(Settings.PicturePlayer);
-            // Fallback incase display disconnected or not set.
-            Settings.SelectedAudioOutputDisplay = ResolveDisplay(Settings.SelectedAudioOutputDisplay);
-            Settings.SelectedDisplay = ResolveDisplay(Settings.SelectedDisplay);
-
-            // Previous installed version is different from current instance.  
-            if (!Settings.AppVersion.Equals(Assembly.GetExecutingAssembly().GetName().Version.ToString(), StringComparison.OrdinalIgnoreCase))
+            // Preserve startup normalization and existing version-save order.
+            UpdateRuntimeSettings(settings =>
             {
-                Settings.AppPreviousVersion = Settings.AppVersion;
-                Settings.AppVersion = Assembly.GetExecutingAssembly().GetName().Version.ToString();
-                Settings.IsUpdated = true;
-                // This flag is set to false once UI program closes after notifying user.
-                Settings.IsUpdatedNotify = true;
-                // Save the new AppVersion.
-                Save<SettingsModel>();
+                settings.VideoPlayer = GetAvailableVideoPlayerOrDefault(settings.VideoPlayer);
+                settings.GifPlayer = GetAvailableGifPlayerOrDefault(settings.GifPlayer);
+                settings.WebBrowser = GetAvailableWebPlayerOrDefault(settings.WebBrowser);
+                settings.PicturePlayer = GetAvailablePicturePlayerOrDefault(settings.PicturePlayer);
+                settings.SelectedAudioOutputDisplay = ResolveDisplay(settings.SelectedAudioOutputDisplay);
+                settings.SelectedDisplay = ResolveDisplay(settings.SelectedDisplay);
+            });
+
+            var version = Assembly.GetExecutingAssembly().GetName().Version.ToString();
+            if (!Settings.AppVersion.Equals(version, StringComparison.OrdinalIgnoreCase))
+            {
+                UpdateSettings(settings =>
+                {
+                    settings.AppPreviousVersion = settings.AppVersion;
+                    settings.AppVersion = version;
+                    settings.IsUpdated = true;
+                    settings.IsUpdatedNotify = true;
+                });
             }
             else if (Settings.IsUpdated)
             {
-                // IsUpdated is set only once after each update.
-                Settings.IsUpdated = false;
-                Save<SettingsModel>();
+                UpdateSettings(settings => settings.IsUpdated = false);
             }
 
-            // Reject unsupported language.
-            Settings.Language = Languages.SupportedLanguages.FirstOrDefault(x => x.Code == Settings.Language)?.Code ?? string.Empty;
+            // Language normalization follows any version save, as before.
+            UpdateRuntimeSettings(settings =>
+                settings.Language = Languages.SupportedLanguages.FirstOrDefault(x => x.Code == settings.Language)?.Code ?? string.Empty);
         }
 
         public SettingsModel Settings => settingsStorage.Current;
         public (SettingsModel Before, SettingsModel After) UpdateSettings(Action<SettingsModel> change) => settingsStorage.Update(change);
+        public void UpdateRuntimeSettings(Action<SettingsModel> change) => settingsStorage.UpdateRuntime(change);
         public List<ApplicationRulesModel> AppRules => appRulesStorage.GetSnapshot();
         public void ReplaceAppRules(IEnumerable<ApplicationRulesModel> rules) => appRulesStorage.Replace(rules);
         public List<WallpaperLayoutModel> WallpaperLayout => wallpaperLayoutStorage.GetSnapshot();

@@ -26,7 +26,7 @@ using static Lively.Common.CommandlineArgs;
 namespace Lively.Commandline
 {
     //Doc: https://github.com/rocksdanister/lively/wiki/Command-Line-Controls
-    //Note: No user settings should be saved here, changes are temporary only.
+    // Volume is runtime-only; arrangement changes retain their durable save.
     public class CommandHandler : ICommandHandler
     {
         private static readonly NLog.Logger Logger = NLog.LogManager.GetCurrentClassLogger();
@@ -98,16 +98,18 @@ namespace Lively.Commandline
 
             if (!string.IsNullOrEmpty(opts.Volume) && float.TryParse(opts.Volume, out float val))
             {
-                if (opts.Volume.StartsWith('+') || opts.Volume.StartsWith('-'))
+                userSettings.UpdateRuntimeSettings(settings =>
                 {
-                    var clampedValue = Clamp((int)val, -100, 100);
-                    var newVolume = Clamp(userSettings.Settings.AudioVolumeGlobal + clampedValue, 0, 100);
-                    userSettings.Settings.AudioVolumeGlobal = newVolume;
-                }
-                else
-                {
-                    userSettings.Settings.AudioVolumeGlobal = Clamp((int)val, 0, 100);
-                }
+                    if (opts.Volume.StartsWith('+') || opts.Volume.StartsWith('-'))
+                    {
+                        var clampedValue = Clamp((int)val, -100, 100);
+                        settings.AudioVolumeGlobal = Clamp(settings.AudioVolumeGlobal + clampedValue, 0, 100);
+                    }
+                    else
+                    {
+                        settings.AudioVolumeGlobal = Clamp((int)val, 0, 100);
+                    }
+                });
             }
 
             if (opts.Play != null)
@@ -144,14 +146,20 @@ namespace Lively.Commandline
                     Logger.Error(error, "Failed to close wallpapers before arrangement change.");
                     return;
                 }
-                userSettings.Settings.WallpaperArrangement = opts.WallpaperArrangement switch
+                try
                 {
-                    "per" => WallpaperArrangement.per,
-                    "span" => WallpaperArrangement.span,
-                    "duplicate" => WallpaperArrangement.duplicate,
-                    _ => WallpaperArrangement.per,
-                };
-                userSettings.Save<SettingsModel>();
+                    userSettings.UpdateSettings(settings => settings.WallpaperArrangement = opts.WallpaperArrangement switch
+                    {
+                        "per" => WallpaperArrangement.per,
+                        "span" => WallpaperArrangement.span,
+                        "duplicate" => WallpaperArrangement.duplicate,
+                        _ => WallpaperArrangement.per,
+                    });
+                }
+                catch (Exception error)
+                {
+                    Logger.Error(error, "Failed to persist wallpaper arrangement change.");
+                }
             }
         }
 
