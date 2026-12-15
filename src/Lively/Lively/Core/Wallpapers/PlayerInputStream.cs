@@ -17,6 +17,7 @@ namespace Lively.Core.Wallpapers
             new(TaskCreationOptions.RunContinuationsAsynchronously);
         // Configured by the factory before startup. Register only acquired writers.
         internal PlayerInputReleaseTracker? ReleaseTracker { private get; set; }
+        internal PlayerOutputSendLifetime? OutputSends => ReleaseTracker?.OutputSends;
         private TextWriter? writer;
         private bool sealedInput;
         private bool writing;
@@ -119,10 +120,11 @@ namespace Lively.Core.Wallpapers
     internal sealed class PlayerInputReleaseTracker
     {
         private readonly UiWriterReleaseTracker releases = new();
+        internal PlayerOutputSendLifetime OutputSends { get; } = new();
 
         internal void Track(Task<Exception?> release) => releases.Track(release);
 
         // Called only after wallpaper-producing shutdown participants settle.
-        internal Task DrainAsync() => releases.DrainAsync();
+        internal Task DrainAsync() => Task.WhenAll(OutputSends.SealAsync(), releases.DrainAsync());
     }
 }

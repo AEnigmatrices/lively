@@ -1,6 +1,7 @@
 #nullable enable
 using System;
 using System.Threading.Tasks;
+using Lively.Services;
 
 namespace Lively.Core.Wallpapers
 {
@@ -40,15 +41,20 @@ namespace Lively.Core.Wallpapers
         // The synchronous send may block; it must not hold up the request deadline
         // or handler removal. Normal command delivery is reviewed separately.
         internal async Task RunAsync(Action subscribe, Action unsubscribe, Action send,
-            Task stopped, TimeSpan timeout, TimeProvider? clock = null)
+            Task stopped, TimeSpan timeout, TimeProvider? clock = null,
+            PlayerOutputSendLifetime? lifetime = null)
         {
             ValidateTimeout(timeout);
+            var reservation = lifetime?.TryReserve();
+            if (lifetime != null && reservation == null)
+                throw new OperationCanceledException("Wallpaper output requests are stopping.");
+            Task worker = Task.CompletedTask;
             try
             {
                 if (stopped.IsCompleted)
                     throw new OperationCanceledException("Wallpaper stopped.");
                 subscribe();
-                _ = Task.Run(() =>
+                worker = Task.Run(() =>
                 {
                     if (stopped.IsCompleted || completion.Task.IsCompleted)
                         return;
@@ -65,7 +71,12 @@ namespace Lively.Core.Wallpapers
             {
                 // Mark terminal before detaching; late callbacks become no-ops.
                 completion.TrySetResult(new OperationCanceledException("Output request ended."));
-                unsubscribe();
+                try { unsubscribe(); }
+                finally
+                {
+                    if (reservation != null)
+                        _ = PlayerOutputSendLifetime.CompleteAsync(worker, reservation);
+                }
             }
         }
 
@@ -85,6 +96,45 @@ namespace Lively.Core.Wallpapers
         {
             if (timeout <= TimeSpan.Zero || timeout.TotalMilliseconds > uint.MaxValue - 1)
                 throw new ArgumentOutOfRangeException(nameof(timeout));
+        }
+    }
+
+    // Own a reservation before attaching a handler, and retain it until both
+    // handler detachment and the actual worker have settled. Request timeout
+    // does not mean the underlying synchronous command has finished.
+    internal sealed class PlayerOutputSendLifetime
+    {
+        private readonly object gate = new();
+        private readonly UiWriterReleaseTracker pending = new();
+        private bool sealedAdmission;
+
+        internal TaskCompletionSource<Exception?>? TryReserve()
+        {
+            lock (gate)
+            {
+                if (sealedAdmission)
+                    return null;
+                var completion = new TaskCompletionSource<Exception?>(
+                    TaskCreationOptions.RunContinuationsAsynchronously);
+                pending.Track(completion.Task);
+                return completion;
+            }
+        }
+
+        internal static async Task CompleteAsync(Task worker,
+            TaskCompletionSource<Exception?> completion)
+        {
+            Exception? failure = null;
+            try { await worker.ConfigureAwait(false); }
+            catch (Exception error) { failure = error; }
+            completion.TrySetResult(failure);
+        }
+
+        internal Task SealAsync()
+        {
+            lock (gate)
+                sealedAdmission = true;
+            return pending.DrainAsync();
         }
     }
 }

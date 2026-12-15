@@ -475,7 +475,7 @@ namespace Lively.Core.Wallpapers
                     FilePath = outputPath,
                     Format = ScreenshotFormat.jpeg,
                     Delay = 0
-                }), stopped.Task, TimeSpan.FromSeconds(5));
+                }), stopped.Task, TimeSpan.FromSeconds(5), lifetime: inputStream.OutputSends);
         }
 
         public void Dispose()

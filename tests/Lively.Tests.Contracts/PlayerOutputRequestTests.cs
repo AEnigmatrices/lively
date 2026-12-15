@@ -161,4 +161,121 @@ public sealed class PlayerOutputRequestTests
         clock.Timer.Fire();
     }
 
+    [TestMethod]
+    public async Task TimedOutRequestRetainsActualSendUntilApplicationDrain()
+    {
+        var tracker = new PlayerInputReleaseTracker();
+        var input = new PlayerInputStream(_ => { }) { ReleaseTracker = tracker };
+        var clock = new ManualDeadlineClock(Guard);
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var request = new PlayerOutputRequest(_ => false);
+        int detached = 0;
+        var running = request.RunAsync(() => { }, () => detached++, () =>
+        {
+            entered.TrySetResult();
+            release.Task.GetAwaiter().GetResult();
+        }, new TaskCompletionSource().Task, Guard, clock, input.OutputSends);
+        try
+        {
+            await entered.Task.WaitAsync(Guard);
+            clock.Timer.Fire();
+            await Assert.ThrowsExactlyAsync<TimeoutException>(() => running.WaitAsync(Guard));
+            Assert.AreEqual(1, detached);
+            var drain = tracker.DrainAsync();
+            Assert.IsFalse(drain.IsCompleted);
+            release.TrySetResult();
+            await drain.WaitAsync(Guard);
+        }
+        finally
+        {
+            release.TrySetResult();
+            await tracker.DrainAsync().WaitAsync(Guard);
+        }
+    }
+
+    [TestMethod]
+    public async Task SealedLifetimeRejectsRequestBeforeSubscription()
+    {
+        var lifetime = new PlayerOutputSendLifetime();
+        await lifetime.SealAsync().WaitAsync(Guard);
+        int calls = 0;
+        var request = new PlayerOutputRequest(_ => false);
+        try
+        {
+            await request.RunAsync(() => calls++, () => calls++, () => calls++,
+                new TaskCompletionSource().Task, Guard, lifetime: lifetime).WaitAsync(Guard);
+            Assert.Fail("Expected sealed admission.");
+        }
+        catch (OperationCanceledException) { }
+        Assert.AreEqual(0, calls);
+    }
+
+    [TestMethod]
+    public async Task MatchingResponseDoesNotReleaseBlockedSendWorker()
+    {
+        var lifetime = new PlayerOutputSendLifetime();
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var request = new PlayerOutputRequest(line => line == "match");
+        var running = request.RunAsync(() => { }, () => { }, () =>
+        {
+            request.Observe("match");
+            release.Task.GetAwaiter().GetResult();
+        }, new TaskCompletionSource().Task, Guard, lifetime: lifetime);
+        try
+        {
+            await running.WaitAsync(Guard);
+            var drain = lifetime.SealAsync();
+            Assert.IsFalse(drain.IsCompleted);
+            release.TrySetResult();
+            await drain.WaitAsync(Guard);
+        }
+        finally
+        {
+            release.TrySetResult();
+            await lifetime.SealAsync().WaitAsync(Guard);
+        }
+    }
+
+    [TestMethod]
+    public async Task ReservationIncludesHandlerDetachmentEvenAfterSendCompletes()
+    {
+        var lifetime = new PlayerOutputSendLifetime();
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var request = new PlayerOutputRequest(line => line == "match");
+        var running = Task.Run(() => request.RunAsync(() => { }, () =>
+        {
+            entered.TrySetResult();
+            release.Task.GetAwaiter().GetResult();
+        }, () => request.Observe("match"), new TaskCompletionSource().Task,
+            Guard, lifetime: lifetime));
+        try
+        {
+            await entered.Task.WaitAsync(Guard);
+            var drain = lifetime.SealAsync();
+            Assert.IsFalse(drain.IsCompleted);
+            release.TrySetResult();
+            await running.WaitAsync(Guard);
+            await drain.WaitAsync(Guard);
+        }
+        finally
+        {
+            release.TrySetResult();
+            await lifetime.SealAsync().WaitAsync(Guard);
+        }
+    }
+
+    [TestMethod]
+    public async Task RequestSendFailureDoesNotStrandLifetime()
+    {
+        var lifetime = new PlayerOutputSendLifetime();
+        var failure = new IOException("Synthetic send failure.");
+        var request = new PlayerOutputRequest(_ => false);
+        Assert.AreSame(failure, await Assert.ThrowsExactlyAsync<IOException>(() =>
+            request.RunAsync(() => { }, () => { }, () => throw failure,
+                new TaskCompletionSource().Task, Guard, lifetime: lifetime).WaitAsync(Guard)));
+        await lifetime.SealAsync().WaitAsync(Guard);
+    }
+
 }
