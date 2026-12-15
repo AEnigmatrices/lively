@@ -18,14 +18,16 @@ namespace Lively.Grpc.Client
 
         private readonly SettingsService.SettingsServiceClient client;
         private static readonly TimeSpan SettingsBudget = TimeSpan.FromSeconds(30);
+        private readonly SettingsRpcSequence settingsSequence = new SettingsRpcSequence(SettingsBudget);
+        private readonly SettingsRpcSequence rulesSequence = new SettingsRpcSequence(SettingsBudget);
 
-        private static Task<T> InvokeAsync<T>(Func<CancellationToken, AsyncUnaryCall<T>> start)
+        private static Task<T> InvokeAsync<T>(Func<CancellationToken, AsyncUnaryCall<T>> start, TimeSpan budget)
         {
             return BoundedCommandWait.RunAsync<T>(async token =>
             {
                 using var call = start(token);
                 return await call.ResponseAsync.ConfigureAwait(false);
-            }, SettingsBudget);
+            }, budget);
         }
 
         public UserSettingsClient()
@@ -39,54 +41,35 @@ namespace Lively.Grpc.Client
             }).Wait();
         }
 
-        private async Task SetSettingsAsync()
-        {
-            var request = CreateGrpcSettings(Settings);
-            _ = await InvokeAsync(token => client.SetSettingsAsync(request, cancellationToken: token)).ConfigureAwait(false);
-        }
-
-        private async Task<SettingsModel> GetSettingsAsync()
-        {
-            var resp = await InvokeAsync(token => client.GetSettingsAsync(new Empty(), cancellationToken: token)).ConfigureAwait(false);
-            return CreateSettingsFromGrpc(resp);
-        }
-
-        private async Task<List<ApplicationRulesModel>> GetAppRulesSettingsAsync()
-        {
-            var appRules = new List<ApplicationRulesModel>();
-            var resp = await InvokeAsync(token => client.GetAppRulesSettingsAsync(new Empty(), cancellationToken: token)).ConfigureAwait(false);
-            foreach (var item in resp.AppRules)
-            {
-                appRules.Add(new ApplicationRulesModel(item.AppName, (Models.Enums.AppRules)((int)item.Rule)));
-            }
-            return appRules;
-        }
-
-        private async Task SetAppRulesSettingsAsync()
-        {
-            var tmp = new AppRulesSettings();
-            foreach (var item in AppRules)
-            {
-                tmp.AppRules.Add(new AppRulesDataModel
-                {
-                    AppName = item.AppName,
-                    Rule = (Common.Proto.Settings.AppRules)((int)item.Rule)
-                });
-            }
-            _ = await InvokeAsync(token => client.SetAppRulesSettingsAsync(tmp, cancellationToken: token)).ConfigureAwait(false);
-        }
-
         public void Save<T>() => SaveAsync<T>().GetAwaiter().GetResult();
 
         public async Task SaveAsync<T>()
         {
             if (typeof(T) == typeof(SettingsModel))
             {
-                await SetSettingsAsync().ConfigureAwait(false);
+                // Capture the editable draft on the calling thread, before
+                // waiting for admission. Do not enumerate it after an await.
+                var request = CreateGrpcSettings(Settings);
+                await settingsSequence.RunAsync(async budget =>
+                {
+                    _ = await InvokeAsync(token => client.SetSettingsAsync(request, cancellationToken: token), budget).ConfigureAwait(false);
+                }).ConfigureAwait(false);
             }
             else if (typeof(T) == typeof(List<ApplicationRulesModel>))
             {
-                await SetAppRulesSettingsAsync().ConfigureAwait(false);
+                var request = new AppRulesSettings();
+                foreach (var item in AppRules)
+                {
+                    request.AppRules.Add(new AppRulesDataModel
+                    {
+                        AppName = item.AppName,
+                        Rule = (Common.Proto.Settings.AppRules)((int)item.Rule)
+                    });
+                }
+                await rulesSequence.RunAsync(async budget =>
+                {
+                    _ = await InvokeAsync(token => client.SetAppRulesSettingsAsync(request, cancellationToken: token), budget).ConfigureAwait(false);
+                }).ConfigureAwait(false);
             }
             else
             {
@@ -100,11 +83,22 @@ namespace Lively.Grpc.Client
         {
             if (typeof(T) == typeof(SettingsModel))
             {
-                Settings = await GetSettingsAsync().ConfigureAwait(false);
+                await settingsSequence.RunAsync(async budget =>
+                {
+                    var resp = await InvokeAsync(token => client.GetSettingsAsync(new Empty(), cancellationToken: token), budget).ConfigureAwait(false);
+                    Settings = CreateSettingsFromGrpc(resp);
+                }).ConfigureAwait(false);
             }
             else if (typeof(T) == typeof(List<ApplicationRulesModel>))
             {
-                AppRules = await GetAppRulesSettingsAsync().ConfigureAwait(false);
+                await rulesSequence.RunAsync(async budget =>
+                {
+                    var resp = await InvokeAsync(token => client.GetAppRulesSettingsAsync(new Empty(), cancellationToken: token), budget).ConfigureAwait(false);
+                    var appRules = new List<ApplicationRulesModel>();
+                    foreach (var item in resp.AppRules)
+                        appRules.Add(new ApplicationRulesModel(item.AppName, (Models.Enums.AppRules)((int)item.Rule)));
+                    AppRules = appRules;
+                }).ConfigureAwait(false);
             }
             else
             {
