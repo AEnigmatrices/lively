@@ -401,19 +401,13 @@ namespace Lively.UI.Shared.ViewModels
                         }
 
                         var root = StartupStoragePolicy.RequireDefaultLibrary(userSettings.Settings.WallpaperDir);
-                        var wallpaperDirectory = ManagedWallpaperStorage.AllocateLinkedEntry(root);
-                        bool registered = false;
-                        try
-                        {
-                            var metadata = await wallpaperLibraryFactory.CreateMediaWallpaperPackageAsync(file, wallpaperDirectory, true);
-                            if (metadata != null)
-                                registered = AddWallpaperFolder(wallpaperDirectory) != null;
-                        }
-                        finally
-                        {
-                            if (!registered)
-                                Logger.Info($"Incomplete media entry retained at: {ManagedWallpaperStorage.RetireEntry(root, wallpaperDirectory)}");
-                        }
+                        var wallpaperDirectory = await WallpaperMediaInstaller.InstallAsync(root,
+                            stage => wallpaperLibraryFactory.CreateMediaWallpaperPackageAsync(file, stage, true),
+                            cancellationToken);
+                        // The complete package has committed. As with ZIP imports,
+                        // retain it if UI registration fails; a later scan can recover it.
+                        if (AddWallpaperFolder(wallpaperDirectory) == null)
+                            throw new InvalidOperationException("Media wallpaper installed but library registration failed.");
                     }
                 }
                 catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
