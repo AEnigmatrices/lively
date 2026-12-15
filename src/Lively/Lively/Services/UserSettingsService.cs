@@ -16,7 +16,7 @@ namespace Lively.Services
     {
         private static readonly NLog.Logger Logger = NLog.LogManager.GetCurrentClassLogger();
         private readonly IDisplayManager displayManager;
-        private readonly ProtectedJsonStorage<SettingsModel> settingsStorage = new(Constants.CommonPaths.UserSettingsPath);
+        private readonly SettingsDocumentStore settingsStorage = new(Constants.CommonPaths.UserSettingsPath);
         private readonly ApplicationRulesStore appRulesStorage = new(Constants.CommonPaths.AppRulesPath);
         private readonly ProtectedJsonStorage<List<WallpaperLayoutModel>> wallpaperLayoutStorage = new(Constants.CommonPaths.WallpaperLayoutPath);
 
@@ -59,7 +59,8 @@ namespace Lively.Services
             Settings.Language = Languages.SupportedLanguages.FirstOrDefault(x => x.Code == Settings.Language)?.Code ?? string.Empty;
         }
 
-        public SettingsModel Settings { get; private set; }
+        public SettingsModel Settings => settingsStorage.Current;
+        public (SettingsModel Before, SettingsModel After) UpdateSettings(Action<SettingsModel> change) => settingsStorage.Update(change);
         public List<ApplicationRulesModel> AppRules => appRulesStorage.GetSnapshot();
         public void ReplaceAppRules(IEnumerable<ApplicationRulesModel> rules) => appRulesStorage.Replace(rules);
         public List<WallpaperLayoutModel> WallpaperLayout { get; private set; }
@@ -68,7 +69,7 @@ namespace Lively.Services
         {
             if (typeof(T) == typeof(SettingsModel))
             {
-                settingsStorage.Save(Settings);
+                settingsStorage.SaveCurrent();
             }
             else if (typeof(T) == typeof(List<ApplicationRulesModel>))
             {
@@ -88,7 +89,8 @@ namespace Lively.Services
         {
             if (typeof(T) == typeof(SettingsModel))
             {
-                Settings = LoadDocument(settingsStorage, () => new SettingsModel());
+                if (settingsStorage.Reload() is string message)
+                    Logger.Warn(message);
             }
             else if (typeof(T) == typeof(List<ApplicationRulesModel>))
             {

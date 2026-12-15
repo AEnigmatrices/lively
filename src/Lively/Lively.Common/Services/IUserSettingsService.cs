@@ -8,6 +8,7 @@ namespace Lively.Common.Services
     public interface IUserSettingsService
     {
         SettingsModel Settings { get; }
+        (SettingsModel Before, SettingsModel After) UpdateSettings(Action<SettingsModel> change);
         //IWeatherModel WeatherSettings { get; }
         // Detached snapshot; replace through the owner instead of mutating it.
         List<ApplicationRulesModel> AppRules { get; }

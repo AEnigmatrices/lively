@@ -143,6 +143,11 @@ namespace Lively.Models
         public bool IsRestartAfterLockscreen { get; set; }
         public bool IsWorkerWParent { get; set; }
 
+        // Settings fields are scalars/strings except the two live monitor
+        // references. Keep those references for display-manager identity;
+        // callers may replace them, but must not mutate their properties.
+        public SettingsModel CopyForUpdate() => (SettingsModel)MemberwiseClone();
+
         public SettingsModel()
         {
             SavedURL = "https://livelywallpaper.net/demo";

@@ -844,10 +844,9 @@ namespace Lively.Core
             var orphanWallpapers = wallpapers.FindAll(wallpaper =>
                 !allScreens.Any(screen => wallpaper.Screen.Equals(screen)));
 
-            userSettings.Settings.SelectedDisplay =
-                allScreens.Find(x => userSettings.Settings.SelectedDisplay?.Equals(x) == true) ??
-                displayManager.PrimaryDisplayMonitor;
-            userSettings.Save<SettingsModel>();
+            userSettings.UpdateSettings(settings =>
+                settings.SelectedDisplay = allScreens.Find(x => settings.SelectedDisplay?.Equals(x) == true) ??
+                    displayManager.PrimaryDisplayMonitor);
 
             var arrangement = userSettings.Settings.WallpaperArrangement;
             if (arrangement == WallpaperArrangement.per || arrangement == WallpaperArrangement.duplicate)

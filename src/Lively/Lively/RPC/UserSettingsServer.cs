@@ -80,131 +80,122 @@ namespace Lively.RPC
             {
                 throw new RpcException(new Status(StatusCode.InvalidArgument, "Only the default fork library is supported."));
             }
-            bool restartRequired = (Models.Enums.AppTheme)req.ApplicationTheme != userSettings.Settings.ApplicationTheme;// || req.Language != userSettings.Settings.Language;
-            if (req.Startup != userSettings.Settings.Startup)
-            {
-                userSettings.Settings.Startup = req.Startup;
-                _ = WindowsStartup.TrySetStartup(userSettings.Settings.Startup);
-            }
-
-            if (req.Language != userSettings.Settings.Language)
-            {
-                userSettings.Settings.Language = req.Language;
-                _ = Application.Current.Dispatcher.BeginInvoke(DispatcherPriority.Normal, new ThreadStart(delegate
-                {
-                    i18n.SetCulture(userSettings.Settings.Language);
-                }));
-            }
-
-            if (req.SysTrayIcon != userSettings.Settings.SysTrayIcon)
-            {
-                userSettings.Settings.SysTrayIcon = req.SysTrayIcon;
-                _ = Application.Current.Dispatcher.BeginInvoke(DispatcherPriority.Normal, new ThreadStart(delegate
-                {
-                    sysTray.Visibility(userSettings.Settings.SysTrayIcon);
-                }));
-            }
-
-            if ((Models.Enums.TaskbarTheme)req.SystemTaskbarTheme != userSettings.Settings.SystemTaskbarTheme)
-            {
-                userSettings.Settings.SystemTaskbarTheme = (Models.Enums.TaskbarTheme)req.SystemTaskbarTheme;
-                ttbService.Start(userSettings.Settings.SystemTaskbarTheme);
-            }
-
-            if ((Models.Enums.AppTheme)req.ApplicationTheme != userSettings.Settings.ApplicationTheme)
-            {
-                _ = Application.Current.Dispatcher.BeginInvoke(DispatcherPriority.Normal, new ThreadStart(delegate
-                {
-                    App.ChangeTheme((Models.Enums.AppTheme)req.ApplicationTheme);
-                }));
-            }
-
-            if ((Models.Enums.ScreensaverIdleTime)((int)req.ScreensaverIdleWait) != userSettings.Settings.ScreensaverIdleDelay)
-            {
-                userSettings.Settings.ScreensaverIdleDelay = (Models.Enums.ScreensaverIdleTime)((int)req.ScreensaverIdleWait);
-
-                if (userSettings.Settings.ScreensaverIdleDelay == Models.Enums.ScreensaverIdleTime.none)
-                    desktopCore.StopScreensaverIdleTimer();
-                else
-                    desktopCore.StartScreensaverIdleTimer(userSettings.Settings.ScreensaverIdleDelay.ToMilliseconds());
-            }
-
-            userSettings.Settings.SavedURL = req.SavedUrl;
-            userSettings.Settings.ProcessMonitorAlgorithm = (ProcessMonitorAlgorithm)((int)req.ProcessMonitorAlogorithm);
-            userSettings.Settings.SelectedDisplay = displayManager.DisplayMonitors.FirstOrDefault(x => req.SelectedDisplay.DeviceId == x.DeviceId) ?? displayManager.PrimaryDisplayMonitor;
-            userSettings.Settings.WallpaperArrangement = (WallpaperArrangement)((int)req.WallpaperArrangement);
-            userSettings.Settings.AppVersion = req.AppVersion;
-            userSettings.Settings.AppPreviousVersion = req.AppPreviousVersion;
-            userSettings.Settings.ScreensaverType = (ScreensaverType)req.ScreensaverType;
-            userSettings.Settings.ScreensaverArragement = (WallpaperArrangement)req.ScreensaverArrangement;
-            //userSettings.Settings.Startup = req.Startup;
-            userSettings.Settings.IsFirstRun = req.IsFirstRun;
-            userSettings.Settings.ControlPanelOpened = req.ControlPanelOpened;
-            userSettings.Settings.AppFocusPause = (Models.Enums.AppRules)((int)req.AppFocusPause);
-            userSettings.Settings.AppFullscreenPause = (Models.Enums.AppRules)((int)req.AppFullscreenPause);
-            userSettings.Settings.BatteryPause = (Models.Enums.AppRules)((int)req.BatteryPause);
-            userSettings.Settings.VideoPlayer = (LivelyMediaPlayer)((int)req.VideoPlayer);
-            userSettings.Settings.VideoPlayerHwAccel = req.VideoPlayerHwAccel;
-            userSettings.Settings.WebBrowser = (LivelyWebBrowser)((int)req.WebBrowser);
-            userSettings.Settings.GifPlayer = (LivelyGifPlayer)((int)req.GifPlayer);
-            userSettings.Settings.PicturePlayer = (LivelyPicturePlayer)((int)req.PicturePlayer);
-            userSettings.Settings.WallpaperWaitTime = req.WallpaperWaitTime;
-            userSettings.Settings.ProcessTimerInterval = req.ProcessTimerInterval;
-            userSettings.Settings.StreamQuality = (Models.Enums.StreamQualitySuggestion)((int)req.StreamQuality);
-            userSettings.Settings.LivelyZipGenerate = req.LivelyZipGenerate;
-            userSettings.Settings.ScalerVideo = (WallpaperScaler)((int)req.ScalerVideo);
-            userSettings.Settings.ScalerGif = (WallpaperScaler)((int)req.ScalerGif);
-            userSettings.Settings.GifCapture = req.GifCapture;
-            userSettings.Settings.MultiFileAutoImport = req.MultiFileAutoImport;
-            userSettings.Settings.SafeShutdown = req.SafeShutdown;
-            userSettings.Settings.IsRestart = req.IsRestart;
-            userSettings.Settings.InputForward = (Models.Enums.InputForwardMode)req.InputForward;
-            userSettings.Settings.MouseInputMovAlways = req.MouseInputMovAlways;
-            userSettings.Settings.TileSize = req.TileSize;
-            userSettings.Settings.UIMode = (LivelyGUIState)((int)req.LivelyGuiRendering);
-            userSettings.Settings.WallpaperDir = libraryRoot;
-            userSettings.Settings.WallpaperDirMoveExistingWallpaperNewDir = false;
-            //userSettings.Settings.SysTrayIcon = req.SysTrayIcon;
-            userSettings.Settings.WebDebugPort = req.WebDebugPort;
-            userSettings.Settings.AutoDetectOnlineStreams = req.AutoDetectOnlineStreams;
-            userSettings.Settings.ExtractStreamMetaData = req.ExtractStreamMetaData;
-            userSettings.Settings.WallpaperBundleVersion = req.WallpaperBundleVersion;
-            userSettings.Settings.AudioVolumeGlobal = req.AudioVolumeGlobal;
-            userSettings.Settings.AudioOnlyOnDesktop = req.AudioOnlyOnDesktop;
-            userSettings.Settings.WallpaperScaling = (WallpaperScaler)req.WallpaperScaling;
-            userSettings.Settings.CefDiskCache = req.CefDiskCache;
-            userSettings.Settings.DebugMenu = req.DebugMenu;
-            userSettings.Settings.IsBetaOptIn = req.TestBuild;
-            userSettings.Settings.ApplicationTheme = (Models.Enums.AppTheme)req.ApplicationTheme;
-            userSettings.Settings.RemoteDesktopPause = (Models.Enums.AppRules)req.RemoteDesktopPause;
-            userSettings.Settings.PowerSaveModePause = (Models.Enums.AppRules)req.PowerSaveModePause;
-            userSettings.Settings.LockScreenAutoWallpaper = req.LockScreenAutoWallpaper;
-            userSettings.Settings.DesktopAutoWallpaper = req.DesktopAutoWallpaper;
-            //userSettings.Settings.SystemTaskbarTheme = (Common.TaskbarTheme)req.SystemTaskbarTheme;
-            userSettings.Settings.ScreensaverOledWarning = req.ScreensaverOledWarning;
-            userSettings.Settings.ScreensaverEmptyScreenShowBlack = req.ScreensaverEmptyScreenShowBlack;
-            userSettings.Settings.ScreensaverLockOnResume = req.ScreensaverLockOnResume;
-            userSettings.Settings.KeepAwakeUI = req.KeepAwakeUi;
-            userSettings.Settings.DisplayPauseSettings = (DisplayPause)req.DisplayPauseSettings;
-            userSettings.Settings.RememberSelectedScreen = req.RememberSelectedScreen;
-            userSettings.Settings.IsUpdated = req.Updated;
-            userSettings.Settings.IsUpdatedNotify = req.UpdatedNotify;
-            userSettings.Settings.ApplicationThemeBackground = (Models.Enums.AppThemeBackground)req.ApplicationThemeBackground;
-            userSettings.Settings.ApplicationThemeBackgroundPath = req.ApplicationThemeBackgroundPath;
-            userSettings.Settings.ThemeBundleVersion = req.ThemeBundleVersion;
-            userSettings.Settings.IsScreensaverPluginNotify = req.ScreensaverPluginNotify;
-            userSettings.Settings.ScreensaverGlobalVolume = req.ScreensaverVolumeGlobal;
-            userSettings.Settings.ScreensaverFadeIn = req.ScreensaverFadeIn;
-            userSettings.Settings.VideoTargetColorSpaceMode = (TargetColorspaceHintMode)req.VideoTargetColorSpaceMode;
-            userSettings.Settings.VisualizerAudioDeviceId = req.VisualizerAudioDeviceId;
-            userSettings.Settings.DisplayAudioOutput = (Models.Enums.DisplayAudioMode)req.DisplayAudioOutput;
-            userSettings.Settings.SelectedAudioOutputDisplay = displayManager.DisplayMonitors.FirstOrDefault(x => req.SelectedAudioOutputDisplay.DeviceId == x.DeviceId) ?? displayManager.PrimaryDisplayMonitor;
-            userSettings.Settings.IsRestartAfterLockscreen = req.RestartAfterLockscreen;
-
-            // Persist before requesting replacement, but do not hold the
-            // settings write lock throughout the frontend exit wait.
+            bool restartRequired;
+            // Serialize RPC commits and their immediate side effects, but
+            // never hold this lock through the asynchronous frontend restart.
             lock (settingsWriteLock)
-                userSettings.Save<SettingsModel>();
+            {
+                var (before, after) = userSettings.UpdateSettings(settings =>
+                {
+                    settings.Startup = req.Startup;
+                    settings.Language = req.Language;
+                    settings.SysTrayIcon = req.SysTrayIcon;
+                    settings.SystemTaskbarTheme = (Models.Enums.TaskbarTheme)req.SystemTaskbarTheme;
+                    settings.ScreensaverIdleDelay = (Models.Enums.ScreensaverIdleTime)((int)req.ScreensaverIdleWait);
+                    settings.SavedURL = req.SavedUrl;
+                    settings.ProcessMonitorAlgorithm = (ProcessMonitorAlgorithm)((int)req.ProcessMonitorAlogorithm);
+                    settings.SelectedDisplay = displayManager.DisplayMonitors.FirstOrDefault(x => req.SelectedDisplay.DeviceId == x.DeviceId) ?? displayManager.PrimaryDisplayMonitor;
+                    settings.WallpaperArrangement = (WallpaperArrangement)((int)req.WallpaperArrangement);
+                    settings.AppVersion = req.AppVersion;
+                    settings.AppPreviousVersion = req.AppPreviousVersion;
+                    settings.ScreensaverType = (ScreensaverType)req.ScreensaverType;
+                    settings.ScreensaverArragement = (WallpaperArrangement)req.ScreensaverArrangement;
+                    settings.IsFirstRun = req.IsFirstRun;
+                    settings.ControlPanelOpened = req.ControlPanelOpened;
+                    settings.AppFocusPause = (Models.Enums.AppRules)((int)req.AppFocusPause);
+                    settings.AppFullscreenPause = (Models.Enums.AppRules)((int)req.AppFullscreenPause);
+                    settings.BatteryPause = (Models.Enums.AppRules)((int)req.BatteryPause);
+                    settings.VideoPlayer = (LivelyMediaPlayer)((int)req.VideoPlayer);
+                    settings.VideoPlayerHwAccel = req.VideoPlayerHwAccel;
+                    settings.WebBrowser = (LivelyWebBrowser)((int)req.WebBrowser);
+                    settings.GifPlayer = (LivelyGifPlayer)((int)req.GifPlayer);
+                    settings.PicturePlayer = (LivelyPicturePlayer)((int)req.PicturePlayer);
+                    settings.WallpaperWaitTime = req.WallpaperWaitTime;
+                    settings.ProcessTimerInterval = req.ProcessTimerInterval;
+                    settings.StreamQuality = (Models.Enums.StreamQualitySuggestion)((int)req.StreamQuality);
+                    settings.LivelyZipGenerate = req.LivelyZipGenerate;
+                    settings.ScalerVideo = (WallpaperScaler)((int)req.ScalerVideo);
+                    settings.ScalerGif = (WallpaperScaler)((int)req.ScalerGif);
+                    settings.GifCapture = req.GifCapture;
+                    settings.MultiFileAutoImport = req.MultiFileAutoImport;
+                    settings.SafeShutdown = req.SafeShutdown;
+                    settings.IsRestart = req.IsRestart;
+                    settings.InputForward = (Models.Enums.InputForwardMode)req.InputForward;
+                    settings.MouseInputMovAlways = req.MouseInputMovAlways;
+                    settings.TileSize = req.TileSize;
+                    settings.UIMode = (LivelyGUIState)((int)req.LivelyGuiRendering);
+                    settings.WallpaperDir = libraryRoot;
+                    settings.WallpaperDirMoveExistingWallpaperNewDir = false;
+                    settings.WebDebugPort = req.WebDebugPort;
+                    settings.AutoDetectOnlineStreams = req.AutoDetectOnlineStreams;
+                    settings.ExtractStreamMetaData = req.ExtractStreamMetaData;
+                    settings.WallpaperBundleVersion = req.WallpaperBundleVersion;
+                    settings.AudioVolumeGlobal = req.AudioVolumeGlobal;
+                    settings.AudioOnlyOnDesktop = req.AudioOnlyOnDesktop;
+                    settings.WallpaperScaling = (WallpaperScaler)req.WallpaperScaling;
+                    settings.CefDiskCache = req.CefDiskCache;
+                    settings.DebugMenu = req.DebugMenu;
+                    settings.IsBetaOptIn = req.TestBuild;
+                    settings.ApplicationTheme = (Models.Enums.AppTheme)req.ApplicationTheme;
+                    settings.RemoteDesktopPause = (Models.Enums.AppRules)req.RemoteDesktopPause;
+                    settings.PowerSaveModePause = (Models.Enums.AppRules)req.PowerSaveModePause;
+                    settings.LockScreenAutoWallpaper = req.LockScreenAutoWallpaper;
+                    settings.DesktopAutoWallpaper = req.DesktopAutoWallpaper;
+                    settings.ScreensaverOledWarning = req.ScreensaverOledWarning;
+                    settings.ScreensaverEmptyScreenShowBlack = req.ScreensaverEmptyScreenShowBlack;
+                    settings.ScreensaverLockOnResume = req.ScreensaverLockOnResume;
+                    settings.KeepAwakeUI = req.KeepAwakeUi;
+                    settings.DisplayPauseSettings = (DisplayPause)req.DisplayPauseSettings;
+                    settings.RememberSelectedScreen = req.RememberSelectedScreen;
+                    settings.IsUpdated = req.Updated;
+                    settings.IsUpdatedNotify = req.UpdatedNotify;
+                    settings.ApplicationThemeBackground = (Models.Enums.AppThemeBackground)req.ApplicationThemeBackground;
+                    settings.ApplicationThemeBackgroundPath = req.ApplicationThemeBackgroundPath;
+                    settings.ThemeBundleVersion = req.ThemeBundleVersion;
+                    settings.IsScreensaverPluginNotify = req.ScreensaverPluginNotify;
+                    settings.ScreensaverGlobalVolume = req.ScreensaverVolumeGlobal;
+                    settings.ScreensaverFadeIn = req.ScreensaverFadeIn;
+                    settings.VideoTargetColorSpaceMode = (TargetColorspaceHintMode)req.VideoTargetColorSpaceMode;
+                    settings.VisualizerAudioDeviceId = req.VisualizerAudioDeviceId;
+                    settings.DisplayAudioOutput = (Models.Enums.DisplayAudioMode)req.DisplayAudioOutput;
+                    settings.SelectedAudioOutputDisplay = displayManager.DisplayMonitors.FirstOrDefault(x => req.SelectedAudioOutputDisplay.DeviceId == x.DeviceId) ?? displayManager.PrimaryDisplayMonitor;
+                    settings.IsRestartAfterLockscreen = req.RestartAfterLockscreen;
+                });
+
+                // Only apply external effects after the document commit.
+                restartRequired = before.ApplicationTheme != after.ApplicationTheme;
+                if (before.Startup != after.Startup)
+                    _ = WindowsStartup.TrySetStartup(after.Startup);
+
+                if (before.Language != after.Language)
+                    _ = Application.Current.Dispatcher.BeginInvoke(DispatcherPriority.Normal, new ThreadStart(delegate
+                    {
+                        i18n.SetCulture(userSettings.Settings.Language);
+                    }));
+
+                if (before.SysTrayIcon != after.SysTrayIcon)
+                    _ = Application.Current.Dispatcher.BeginInvoke(DispatcherPriority.Normal, new ThreadStart(delegate
+                    {
+                        sysTray.Visibility(userSettings.Settings.SysTrayIcon);
+                    }));
+
+                if (before.SystemTaskbarTheme != after.SystemTaskbarTheme)
+                    ttbService.Start(after.SystemTaskbarTheme);
+
+                if (restartRequired)
+                    _ = Application.Current.Dispatcher.BeginInvoke(DispatcherPriority.Normal, new ThreadStart(delegate
+                    {
+                        App.ChangeTheme(userSettings.Settings.ApplicationTheme);
+                    }));
+
+                if (before.ScreensaverIdleDelay != after.ScreensaverIdleDelay)
+                {
+                    if (after.ScreensaverIdleDelay == Models.Enums.ScreensaverIdleTime.none)
+                        desktopCore.StopScreensaverIdleTimer();
+                    else
+                        desktopCore.StartScreensaverIdleTimer(after.ScreensaverIdleDelay.ToMilliseconds());
+                }
+            }
             if (restartRequired)
                 await RunnerService.RestartAsync(runner);
             return new Empty();
