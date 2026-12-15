@@ -14,7 +14,7 @@ An independent engineering fork of [Lively Wallpaper](https://github.com/lively-
 
 ## Development
 
-The working branch is `core-separation`. Stage A is complete; Stage B is in progress. B1–B8 source/build/contract milestones are complete (8/12). The [B8 checkpoint](https://github.com/AEnigmatrices/lively/actions/runs/49476211103) compiled all 17 production projects, passed 595 contract tests (348 more than B7), verified 18 tracked NuGet locks and retained all release blocks. See [B8 closure](docs/implementation/B08-process-reliability.md) and [B9 storage and recovery (753 contracts verified; B9.5f copy recovery and preview save boundary candidate)](docs/implementation/B09-storage-recovery.md). Actual desktop/runtime compatibility, payload/installer acceptance and performance have not been verified.
+The working branch is `core-separation`. Stage A is complete; Stage B is in progress. B1–B8 source/build/contract milestones are complete (8/12). The [B8 checkpoint](https://github.com/AEnigmatrices/lively/actions/runs/49476211103) compiled all 17 production projects, passed 595 contract tests (348 more than B7), verified 18 tracked NuGet locks and retained all release blocks. See [B8 closure](docs/implementation/B08-process-reliability.md) and [B9 storage and recovery (759 contracts verified; B9.6a serializer characterization candidate)](docs/implementation/B09-storage-recovery.md). Actual desktop/runtime compatibility, payload/installer acceptance and performance have not been verified.
 
 See [documentation](docs/README.md), [status](docs/STATUS.md), [roadmap](docs/ROADMAP.md), [agent instructions](AGENTS.md) and [handover](docs/HANDOVER.md).
 
