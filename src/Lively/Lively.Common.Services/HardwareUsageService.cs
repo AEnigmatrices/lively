@@ -12,7 +12,7 @@ namespace Lively.Common.Services
     {
         public event EventHandler<HardwareUsageEventArgs> HWMonitor = delegate { };
         private readonly HardwareUsageEventArgs perfData = new HardwareUsageEventArgs();
-        private CancellationTokenSource ctsHwMonitor;
+        private readonly HardwareMonitorLifetime lifetime;
 
         //counter variables
         private PerformanceCounter cpuCounter = null;
@@ -23,25 +23,13 @@ namespace Lively.Common.Services
         public HardwareUsageService()
         {
             InitializePerfCounters();
+            lifetime = new HardwareMonitorLifetime(SampleAsync, ReleaseCounters,
+                error => Debug.WriteLine($"Hardware monitoring failed: {error.Message}"), TimeSpan.FromSeconds(1));
         }
 
-        public void Start()
-        {
-            if (ctsHwMonitor == null)
-            {
-                ctsHwMonitor = new CancellationTokenSource();
-                HWMonitorLoop();
-            }
-            else
-            {
-                throw new InvalidOperationException("Service once stopped cannot be restarted!");
-            }
-        }
+        public void Start() => lifetime.Start();
 
-        public void Stop()
-        {
-            ctsHwMonitor?.Cancel();
-        }
+        public void Stop() => _ = lifetime.StopAsync();
 
         private void InitializePerfCounters()
         {
@@ -76,46 +64,27 @@ namespace Lively.Common.Services
             }
         }
 
-        private async void HWMonitorLoop()
+        private async Task SampleAsync(CancellationToken token)
         {
-            try
+            token.ThrowIfCancellationRequested();
+            perfData.CurrentCpu = perfData.CurrentGpu3D = perfData.CurrentRamAvail =
+                perfData.CurrentNetUp = perfData.CurrentNetDown = 0;
+            perfData.CurrentCpu = cpuCounter?.NextValue() ?? 0f;
+            perfData.CurrentRamAvail = ramCounter?.NextValue() ?? 0f;
+            perfData.CurrentNetDown = netDownCounter?.NextValue() ?? 0f;
+            perfData.CurrentNetUp = netUpCounter?.NextValue() ?? 0f;
+            perfData.CurrentGpu3D = await GetGPUUsage(token).ConfigureAwait(false);
+            token.ThrowIfCancellationRequested();
+            HWMonitor?.Invoke(this, perfData);
+        }
+
+        private void ReleaseCounters()
+        {
+            // Attempt every release even if a native counter disposal fails.
+            foreach (var counter in new[] { cpuCounter, ramCounter, netDownCounter, netUpCounter })
             {
-                await Task.Run(async () =>
-                {
-                    while (true)
-                    {
-                        try
-                        {
-                            ctsHwMonitor.Token.ThrowIfCancellationRequested();
-                            perfData.CurrentCpu = perfData.CurrentGpu3D = perfData.CurrentRamAvail = perfData.CurrentNetUp = perfData.CurrentNetDown = 0;
-                            perfData.CurrentCpu = cpuCounter.NextValue();
-                            perfData.CurrentRamAvail = ramCounter.NextValue();
-                            perfData.CurrentNetDown = netDownCounter != null ? netDownCounter.NextValue() : 0f;
-                            perfData.CurrentNetUp = netUpCounter != null ? netUpCounter.NextValue() : 0f;
-                            //min 1sec wait required since some timers use pervious value for calculation.
-                            //ref: https://docs.microsoft.com/en-us/archive/blogs/bclteam/how-to-read-performance-counters-ryan-byington
-                            perfData.CurrentGpu3D = await GetGPUUsage();
-                        }
-                        catch (OperationCanceledException)
-                        {
-                            ctsHwMonitor.Dispose();
-                            //ctsHwMonitor = null;
-                            break;
-                        }
-                        catch
-                        {
-                            //todo: log error.
-                        }
-                        HWMonitor?.Invoke(this, perfData);
-                    }
-                });
-            }
-            finally
-            {
-                cpuCounter?.Dispose();
-                ramCounter?.Dispose();
-                netDownCounter?.Dispose();
-                netUpCounter?.Dispose();
+                try { counter?.Dispose(); }
+                catch (Exception error) { Debug.WriteLine($"Failed to release hardware counter: {error.Message}"); }
             }
         }
 
@@ -156,7 +125,9 @@ namespace Lively.Common.Services
         }
 
         //ref: https://stackoverflow.com/questions/56830434/c-sharp-get-total-usage-of-gpu-in-percentage
-        public static async Task<float> GetGPUUsage()
+        public static Task<float> GetGPUUsage() => GetGPUUsage(CancellationToken.None);
+
+        private static async Task<float> GetGPUUsage(CancellationToken token)
         {
             var gpuCounters = new List<PerformanceCounter>();
             var result = 0f;
@@ -175,6 +146,10 @@ namespace Lively.Common.Services
                             {
                                 gpuCounters.Add(counter);
                             }
+                            else
+                            {
+                                counter.Dispose();
+                            }
                         }
                     }
                 }
@@ -183,12 +158,13 @@ namespace Lively.Common.Services
                 {
                     _ = x.NextValue();
                 });
-                await Task.Delay(1000);
+                await Task.Delay(1000, token).ConfigureAwait(false);
                 gpuCounters.ForEach(x =>
                 {
                     result += x.NextValue();
                 });
             }
+            catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
             catch
             {
                 result = 0f;
@@ -197,7 +173,8 @@ namespace Lively.Common.Services
             {
                 gpuCounters.ForEach(x =>
                 {
-                    x?.Dispose();
+                    try { x?.Dispose(); }
+                    catch (Exception error) { Debug.WriteLine($"Failed to release GPU counter: {error.Message}"); }
                 });
             }
             return result;
