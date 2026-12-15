@@ -17,7 +17,7 @@ namespace Lively.Services
         private static readonly NLog.Logger Logger = NLog.LogManager.GetCurrentClassLogger();
         private readonly IDisplayManager displayManager;
         private readonly ProtectedJsonStorage<SettingsModel> settingsStorage = new(Constants.CommonPaths.UserSettingsPath);
-        private readonly ProtectedJsonStorage<List<ApplicationRulesModel>> appRulesStorage = new(Constants.CommonPaths.AppRulesPath);
+        private readonly ApplicationRulesStore appRulesStorage = new(Constants.CommonPaths.AppRulesPath);
         private readonly ProtectedJsonStorage<List<WallpaperLayoutModel>> wallpaperLayoutStorage = new(Constants.CommonPaths.WallpaperLayoutPath);
 
         public UserSettingsService(IDisplayManager displayManager)
@@ -60,7 +60,8 @@ namespace Lively.Services
         }
 
         public SettingsModel Settings { get; private set; }
-        public List<ApplicationRulesModel> AppRules { get; private set; }
+        public List<ApplicationRulesModel> AppRules => appRulesStorage.GetSnapshot();
+        public void ReplaceAppRules(IEnumerable<ApplicationRulesModel> rules) => appRulesStorage.Replace(rules);
         public List<WallpaperLayoutModel> WallpaperLayout { get; private set; }
 
         public void Save<T>()
@@ -71,7 +72,7 @@ namespace Lively.Services
             }
             else if (typeof(T) == typeof(List<ApplicationRulesModel>))
             {
-                appRulesStorage.Save(AppRules);
+                appRulesStorage.SaveCurrent();
             }
             else if (typeof(T) == typeof(List<WallpaperLayoutModel>))
             {
@@ -91,7 +92,8 @@ namespace Lively.Services
             }
             else if (typeof(T) == typeof(List<ApplicationRulesModel>))
             {
-                AppRules = LoadDocument(appRulesStorage, () => new List<ApplicationRulesModel>());
+                if (appRulesStorage.Reload() is string message)
+                    Logger.Warn(message);
             }
             else if (typeof(T) == typeof(List<WallpaperLayoutModel>))
             {

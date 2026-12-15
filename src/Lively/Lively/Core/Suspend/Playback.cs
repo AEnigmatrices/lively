@@ -444,13 +444,13 @@ namespace Lively.Core.Suspend
             var result = false;
             try
             {
-                if (userSettings.AppRules.Count == 0 || NativeMethods.GetWindowThreadProcessId(hwnd, out int pid) == 0)
+                var rules = userSettings.AppRules;
+                if (rules.Count == 0 || NativeMethods.GetWindowThreadProcessId(hwnd, out int pid) == 0)
                     return result;
 
                 using Process process = Process.GetProcessById(pid);
-                for (int i = 0; i < userSettings.AppRules.Count; i++)
+                foreach (var appRule in rules)
                 {
-                    var appRule = userSettings.AppRules[i];
                     if (string.Equals(appRule.AppName, process.ProcessName, StringComparison.OrdinalIgnoreCase))
                     {
                         result = appRule.Rule switch

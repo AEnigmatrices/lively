@@ -31,7 +31,6 @@ namespace Lively.RPC
         private readonly IResourceService i18n;
         private readonly ISystray sysTray;
 
-        private readonly object appRulesWriteLock = new object();
         private readonly object settingsWriteLock = new object();
 
         public UserSettingsServer(IDisplayManager displayManager,
@@ -67,23 +66,10 @@ namespace Lively.RPC
 
         public override Task<Empty> SetAppRulesSettings(AppRulesSettings req, ServerCallContext context)
         {
-            userSettings.AppRules.Clear();
-            foreach (var item in req.AppRules)
-            {
-                userSettings.AppRules.Add(new ApplicationRulesModel(item.AppName, (Models.Enums.AppRules)(int)item.Rule));
-            }
-
-            try
-            {
-                return Task.FromResult(new Empty());
-            }
-            finally
-            {
-                lock (appRulesWriteLock)
-                {
-                    userSettings.Save<List<ApplicationRulesModel>>();
-                }
-            }
+            var candidate = req.AppRules.Select(item =>
+                new ApplicationRulesModel(item.AppName, (Models.Enums.AppRules)(int)item.Rule)).ToList();
+            userSettings.ReplaceAppRules(candidate);
+            return Task.FromResult(new Empty());
         }
 
         public override async Task<Empty> SetSettings(SettingsDataModel req, ServerCallContext context)

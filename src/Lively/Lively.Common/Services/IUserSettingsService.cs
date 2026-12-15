@@ -9,7 +9,9 @@ namespace Lively.Common.Services
     {
         SettingsModel Settings { get; }
         //IWeatherModel WeatherSettings { get; }
+        // Detached snapshot; replace through the owner instead of mutating it.
         List<ApplicationRulesModel> AppRules { get; }
+        void ReplaceAppRules(IEnumerable<ApplicationRulesModel> rules);
         List<WallpaperLayoutModel> WallpaperLayout { get; }
         void Save<T>();
         void Load<T>();
