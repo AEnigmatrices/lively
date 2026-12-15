@@ -93,6 +93,34 @@ namespace Lively.Common.Helpers.Storage
             }
         }
 
+        // For consumers that do not own the document (e.g. Core reading
+        // the UI-owned screensaver layout). Never publish, rotate, archive,
+        // or change save admission from a read-only observation.
+        public T ReadForUse(Func<T> whenMissing, out string recoveryMessage)
+        {
+            lock (gate)
+            {
+                recoveryMessage = null;
+                ArchivePathPolicy.CheckDirectoryChain(Path.GetDirectoryName(path));
+                if (ExistsRegularFile(path))
+                {
+                    var bytes = File.ReadAllBytes(path);
+                    try { return ReadSnapshot(bytes); }
+                    catch (Exception error) when (IsDocumentError(error))
+                    {
+                        if (!ExistsRegularFile(backupPath))
+                            throw;
+                    }
+                }
+                else if (!ExistsRegularFile(backupPath))
+                    return whenMissing();
+
+                var value = ReadSnapshot(File.ReadAllBytes(backupPath));
+                recoveryMessage = $"Read application data from '{backupPath}' without changing '{path}'.";
+                return value;
+            }
+        }
+
         public void Save(T value)
         {
             lock (gate)

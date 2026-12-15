@@ -11,7 +11,6 @@ using Lively.Models.Enums;
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
-using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
 
@@ -28,6 +27,18 @@ namespace Lively.UI.Shared.ViewModels
         private readonly LibraryViewModel libraryVm;
 
         private readonly List<ScreenSaverLayoutModel> screenSaverLayout;
+        private readonly ProtectedJsonStorage<List<ScreenSaverLayoutModel>> layoutStorage = new(Constants.CommonPaths.ScreenSaverLayoutPath);
+
+        [ObservableProperty]
+        [NotifyCanExecuteChangedFor(nameof(AddScreensaverCommand))]
+        [NotifyCanExecuteChangedFor(nameof(RemoveScreensaverCommand))]
+        private bool layoutStorageAvailable;
+
+        [ObservableProperty]
+        private string layoutStorageError;
+
+        [ObservableProperty]
+        private bool hasLayoutStorageError;
 
         public ScreensaverLayoutViewModel(IUserSettingsClient userSettings,
             IDesktopCoreClient desktopCore,
@@ -144,14 +155,16 @@ namespace Lively.UI.Shared.ViewModels
             }
         }
 
-        [RelayCommand(CanExecute = nameof(IsScreensaverLayout))]
+        [RelayCommand(CanExecute = nameof(CanAddScreensaver))]
         private async Task AddScreensaver()
         {
+            if (!CanAddScreensaver())
+                return;
             try
             {
                 IsHideDialog = true;
                 var model = await libraryVm.SelectItem();
-                if (model is null)
+                if (model is null || !CanAddScreensaver())
                     return;
 
                 var layout = userSettings.Settings.ScreensaverArragement switch
@@ -220,6 +233,8 @@ namespace Lively.UI.Shared.ViewModels
         [RelayCommand(CanExecute = nameof(CanRemoveScreensaver))]
         private void RemoveScreensaver()
         {
+            if (!CanRemoveScreensaver())
+                return;
             switch (userSettings.Settings.ScreensaverArragement)
             {
                 case WallpaperArrangement.per:
@@ -251,9 +266,12 @@ namespace Lively.UI.Shared.ViewModels
             RemoveScreensaverCommand.NotifyCanExecuteChanged();
         }
 
+        private bool CanAddScreensaver() => LayoutStorageAvailable && IsScreensaverLayout;
+
         private bool CanRemoveScreensaver()
         {
-            if (userSettings.Settings.ScreensaverType != ScreensaverType.different)
+            if (!LayoutStorageAvailable || screenSaverLayout is null || SelectedItem is null ||
+                userSettings.Settings.ScreensaverType != ScreensaverType.different)
                 return false;
 
             return userSettings.Settings.ScreensaverArragement switch
@@ -335,22 +353,8 @@ namespace Lively.UI.Shared.ViewModels
                             catch (Exception ex)
                             {
                                 Logger.Error($"Screensaver {screensaver?.LivelyInfoPath} loading failed. | {ex}");
-                                // Remove screensaver from collection but not saving the state to disk since its not required here (performance reasons.) 
-                                switch (userSettings.Settings.ScreensaverArragement)
-                                {
-                                    case WallpaperArrangement.per:
-                                        if (screensaver is not null)
-                                            screenSaverLayout?.Find(x => x.Layout == WallpaperArrangement.per)?.Wallpapers?.Remove(screensaver);
-                                        break;
-                                    case WallpaperArrangement.span:
-                                        screenSaverLayout?.RemoveAll(x => x.Layout == WallpaperArrangement.span);
-                                        break;
-                                    case WallpaperArrangement.duplicate:
-                                        screenSaverLayout?.RemoveAll(x => x.Layout == WallpaperArrangement.duplicate);
-                                        break;
-                                    default:
-                                        throw new NotImplementedException();
-                                }
+                                // Preview failure is not a user request to remove a saved layout.
+                                // Preserve the reference for recovery or a later explicit edit.
                             }
 
                             ScreenItems.Add(new ScreenLayoutModel(item,
@@ -371,21 +375,41 @@ namespace Lively.UI.Shared.ViewModels
 
         private void UpdateScreensaverConfigFile()
         {
-            JsonStorage<List<ScreenSaverLayoutModel>>.StoreData(Constants.CommonPaths.ScreenSaverLayoutPath, screenSaverLayout);
-        }
-
-        private static List<ScreenSaverLayoutModel> GetScreensaverConfigFile()
-        {
+            if (!LayoutStorageAvailable)
+                return;
             try
             {
-                if (File.Exists(Constants.CommonPaths.ScreenSaverLayoutPath))
-                    return JsonStorage<List<ScreenSaverLayoutModel>>.LoadData(Constants.CommonPaths.ScreenSaverLayoutPath);
+                layoutStorage.Save(screenSaverLayout);
             }
             catch (Exception ex)
             {
-                Logger.Error(ex);
+                DisableLayoutEditing(ex);
             }
-            return [];
+        }
+
+        private List<ScreenSaverLayoutModel> GetScreensaverConfigFile()
+        {
+            try
+            {
+                var value = layoutStorage.LoadOrCreate(() => new List<ScreenSaverLayoutModel>());
+                if (layoutStorage.LastRecoveryMessage is string message)
+                    Logger.Warn(message);
+                LayoutStorageAvailable = true;
+                return value;
+            }
+            catch (Exception ex)
+            {
+                DisableLayoutEditing(ex);
+                return [];
+            }
+        }
+
+        private void DisableLayoutEditing(Exception error)
+        {
+            Logger.Error(error, "Screensaver layout storage failed.");
+            LayoutStorageAvailable = false;
+            LayoutStorageError = "Screensaver layout could not be loaded or saved. Changes are blocked; reopen this dialog after checking the configuration.";
+            HasLayoutStorageError = true;
         }
 
         private void UpdateSettingsConfigFile()

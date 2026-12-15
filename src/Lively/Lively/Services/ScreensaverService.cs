@@ -279,7 +279,12 @@ namespace Lively.Services
                     {
                         try
                         {
-                            var screensavers = JsonStorage<List<ScreenSaverLayoutModel>>.LoadData(Constants.CommonPaths.ScreenSaverLayoutPath);
+                            // The frontend owns recovery writes; activation only
+                            // reads a validated snapshot and never initializes files.
+                            var storage = new ProtectedJsonStorage<List<ScreenSaverLayoutModel>>(Constants.CommonPaths.ScreenSaverLayoutPath);
+                            var screensavers = storage.ReadForUse(() => new List<ScreenSaverLayoutModel>(), out var recovery);
+                            if (recovery is not null)
+                                Logger.Warn(recovery);
                             arrangement = userSettings.Settings.ScreensaverArragement;
                             wallpaperLayout = screensavers.Find(x => x.Layout == arrangement)?.Wallpapers;
                         }

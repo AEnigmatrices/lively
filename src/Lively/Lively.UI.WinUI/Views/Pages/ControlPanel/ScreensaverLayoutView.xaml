@@ -106,6 +106,13 @@
                 </Border.Background>
             </Border>
             <InfoBar
+                Grid.RowSpan="2"
+                VerticalAlignment="Top"
+                IsClosable="False"
+                IsOpen="{Binding HasLayoutStorageError, Mode=OneWay}"
+                Message="{Binding LayoutStorageError, Mode=OneWay}"
+                Severity="Error" />
+            <InfoBar
                 x:Uid="ScreensaverPlugin"
                 Grid.RowSpan="2"
                 VerticalAlignment="Top"
