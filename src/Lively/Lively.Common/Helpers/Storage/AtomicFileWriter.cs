@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Text;
 using Lively.Common.Helpers.Archive;
 
 namespace Lively.Common.Helpers.Storage
@@ -8,6 +9,16 @@ namespace Lively.Common.Helpers.Storage
     // primitive, not a model lock, backup policy or power-loss guarantee.
     internal static class AtomicFileWriter
     {
+        // Preserve File.WriteAllText's ordinary UTF-8/no-BOM text format.
+        internal static void WriteText(string filePath, string text)
+        {
+            Write(filePath, stream =>
+            {
+                using var writer = new StreamWriter(stream, new UTF8Encoding(false), 1024, leaveOpen: true);
+                writer.Write(text);
+            });
+        }
+
         internal static void Write(string filePath, Action<Stream> write)
         {
             var target = Path.GetFullPath(filePath);

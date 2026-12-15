@@ -8,7 +8,6 @@ using Lively.Models;
 using Lively.Models.Enums;
 using Lively.Models.LivelyControls;
 using Lively.Models.Message;
-using Newtonsoft.Json;
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
@@ -225,8 +224,7 @@ namespace Lively.UI.Shared.ViewModels
         {
             try
             {
-                var serializedJson = JsonConvert.SerializeObject(livelyControlsCopy, Formatting.Indented);
-                File.WriteAllText(currentFilePath, serializedJson);
+                LivelyPropertyUtil.SaveControls(currentFilePath, livelyControlsCopy);
             }
             catch (Exception e)
             {

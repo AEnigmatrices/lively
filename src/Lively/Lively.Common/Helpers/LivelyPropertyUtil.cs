@@ -1,4 +1,5 @@
 ﻿using Lively.Common.JsonConverters;
+using Lively.Common.Helpers.Storage;
 using Lively.Models.LivelyControls;
 using Newtonsoft.Json;
 using System;
@@ -62,6 +63,14 @@ namespace Lively.Common.Helpers
         {
             var jsonSerializerSettings = new JsonSerializerSettings { Converters = new List<JsonConverter> { new LivelyControlModelConverter() } };
             return JsonConvert.DeserializeObject<Dictionary<string, ControlModel>>(File.ReadAllText(propertyPath), jsonSerializerSettings);
+        }
+
+        // Keep the existing runtime-type serialization of the unlocalized
+        // control copy; the reader's custom converter is not a write converter.
+        public static void SaveControls(string propertyPath, Dictionary<string, ControlModel> controls)
+        {
+            var serializedJson = JsonConvert.SerializeObject(controls, Formatting.Indented);
+            AtomicFileWriter.WriteText(propertyPath, serializedJson);
         }
 
         public static void LocalizeControls(string locPath, IDictionary<string, ControlModel> controls, string languageCode = "")

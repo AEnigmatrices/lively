@@ -8,7 +8,7 @@ namespace Lively.Common.Helpers.Storage
     {
         public static void Write(string path, JObject rss)
         {
-            File.WriteAllText(path, rss.ToString());
+            AtomicFileWriter.WriteText(path, rss.ToString());
         }
 
         public static JObject ReadJObject(string path)
