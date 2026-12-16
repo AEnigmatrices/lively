@@ -14,14 +14,22 @@ namespace Lively.Common.Helpers.Storage
         private readonly string backupPath;
         private readonly object gate = new object();
         private byte[] loadedBytes;
+        private readonly Func<T, byte[]> serialize;
 
         // Diagnostic for the last successful recovery, not a data payload.
         public string LastRecoveryMessage { get; private set; }
 
-        public ProtectedJsonStorage(string path)
+        public ProtectedJsonStorage(string path) : this(path, SerializeLegacy)
+        {
+        }
+
+        // Only explicitly reviewed owners in this assembly may choose another
+        // writer. Recovery, reading and save admission remain identical.
+        internal ProtectedJsonStorage(string path, Func<T, byte[]> serialize)
         {
             this.path = Path.GetFullPath(path);
             backupPath = this.path + ".bak";
+            this.serialize = serialize ?? throw new ArgumentNullException(nameof(serialize));
         }
 
         public T LoadOrCreate(Func<T> createDefault)
@@ -80,7 +88,7 @@ namespace Lively.Common.Helpers.Storage
                         value = createDefault();
                         if (value is null)
                             throw new InvalidDataException("Default storage document is null.");
-                        bytes = Serialize(value);
+                        bytes = serialize(value);
                         Publish(path, bytes, replaceExisting: false);
                     }
                     loadedBytes = bytes;
@@ -131,7 +139,7 @@ namespace Lively.Common.Helpers.Storage
                     throw new ArgumentNullException(nameof(value));
 
                 // Complete serialization before changing either file.
-                var next = Serialize(value);
+                var next = serialize(value);
                 // Validate the exact serialized bytes using the established reader.
                 ReadSnapshot(next);
 
@@ -185,7 +193,7 @@ namespace Lively.Common.Helpers.Storage
             return JsonStorage<T>.ReadData(reader);
         }
 
-        private static byte[] Serialize(T value)
+        private static byte[] SerializeLegacy(T value)
         {
             using var stream = new MemoryStream();
             JsonStorage<T>.WriteData(stream, value);

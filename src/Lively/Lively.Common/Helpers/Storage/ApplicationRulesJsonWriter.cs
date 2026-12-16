@@ -8,9 +8,8 @@ using System.Text.Json.Serialization;
 
 namespace Lively.Common.Helpers.Storage
 {
-    // Candidate writer for the application-rule document only. Keep the
-    // established reader for historical input, recovery and IPC. No caller
-    // switches to this writer until its compatibility evidence is verified.
+    // Explicit write-side pilot for the application-rule document only.
+    // Keep the established reader for historical input, recovery and IPC.
     public static class ApplicationRulesJsonWriter
     {
         private static readonly UTF8Encoding StrictUtf8 = new UTF8Encoding(false, true);

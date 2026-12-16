@@ -15,7 +15,7 @@ namespace Lively.Common.Helpers.Storage
 
         public ApplicationRulesStore(string path)
         {
-            storage = new(path);
+            storage = new(path, ApplicationRulesJsonWriter.Serialize);
         }
 
         public string Reload()
