@@ -1,6 +1,6 @@
 # Stage B roadmap
 
-Current: B1–B8 complete at source/build/contract scope (8/12); B9 entry prepared. See [B8 evidence](implementation/B08-process-reliability.md) and [B9 plan](implementation/B09-storage-recovery.md). No release approval. Order is dependency-driven, not rigid: record reasons for deviations. P0 safety gates precede installable experimental releases.
+Current: B1–B9 complete at source/build/contract scope (9/12); B10 entry prepared. See [B8 evidence](implementation/B08-process-reliability.md), [B9 closure](implementation/B09-storage-recovery.md) and [B10 entry](implementation/B10-windows-integration.md). No release approval. Order is dependency-driven, not rigid: record reasons for deviations. P0 safety gates precede installable experimental releases.
 
 | ID | Milestone | Exit evidence |
 | --- | --- | --- |
